@@ -36,7 +36,7 @@ return [
     ],
 
     // Jeton partagé exigé par les routes API mutantes (ingestion, prédiction,
-    // Gemini, cotes). Vide = API désactivée.
+    // cotes). Vide = API désactivée.
     'api' => [
         'token' => env('API_TOKEN'),
     ],
@@ -47,20 +47,9 @@ return [
         'run_in_background' => (bool) env('SCHEDULER_RUN_IN_BACKGROUND', true),
     ],
 
-    'gemini' => [
-        'api_key' => env('GEMINI_API_KEY'),
-        'model' => env('GEMINI_MODEL', 'gemini-3.8-flash'),
-    ],
-
     'hybrid_prediction' => [
         'mode' => env('PREDICTION_HYBRID_MODE', 'ASSISTED'),
         'allow_ai_in_parlays' => env('PREDICTION_ALLOW_AI_IN_PARLAYS', true),
-        // Une alternative Gemini n'entre dans un combiné que si ce réglage est actif
-        // et après les contrôles de marché. Elle ne remplace pas le pronostic Python.
-        // Une alternative refusée par Gemini ne vaut pas validation, mais elle
-        // reste un marché calculé par Python avec sa propre probabilité : elle
-        // peut donc alimenter les combinés, contrairement à une revue échouée.
-        'allow_gemini_alternative_in_parlays' => env('PREDICTION_ALLOW_GEMINI_ALTERNATIVE_IN_PARLAYS', true),
         // Bande dans laquelle un marché peut devenir le pronostic publié.
         // Au-dessus du plafond, la ligne reste analysée mais ne masque pas
         // un autre marché déjà situé dans la bande.

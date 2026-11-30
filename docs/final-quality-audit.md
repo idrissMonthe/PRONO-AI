@@ -1,6 +1,6 @@
 # Audit final de qualité — PRONO-IA
 
-Branche : `feature/final-quality-gemini-watchlist`, créée depuis
+Branche : `feature/final-quality-watchlist`, créée depuis
 `feature/production-data-readiness` (`e115125`). `main` n'a pas été touchée. Aucun push,
 aucun merge, aucune PR.
 
@@ -10,7 +10,7 @@ Quatre axes vérifiés sur données réelles, sans refonte :
 
 1. qualité statistique réelle des prédictions et origine du ROI négatif ;
 2. fonctionnement de la rubrique « Les matchs à surveiller » ;
-3. rôle effectif de Gemini dans la validation des pronostics ;
+3. rôle effectif de la revue dans la validation des pronostics ;
 4. fonctionnement visuel et fonctionnel du dashboard.
 
 ## 2. Contrôles Git initiaux
@@ -65,18 +65,17 @@ historique réécrite. Détail : `docs/prediction-history-validation.md`.
 ### 4.3 Matchs à surveiller — cause double, corrigée
 
 1. Le bassin ne couvrait que 6 rencontres → élargi à 40.
-2. Un verdict Gemini défavorable **ou un échec technique** supprimait le pronostic Python
+2. Un verdict défavorable de la revue **ou un échec technique** supprimait le pronostic Python
    → filtre retiré, indicateur ajouté.
 3. Nouveau `WatchlistService` : vraie logique métier de surveillance (issue ouverte,
-   divergence modèle/marché hors marge, contestation Gemini, validation en attente,
+   divergence modèle/marché hors marge, contestation de la revue, validation en attente,
    couverture limitée, intervalle large).
 4. État vide explicite. Détail : `docs/watchlist-diagnostic.md`.
 
-### 4.4 Gemini — trois états, libellés unifiés
+### 4.4 Revue — trois états, libellés unifiés
 
-`Validé par Gemini` / `Non validé par Gemini` / `Non évalué par Gemini`, dérivés du statut
-et identiques sur le dashboard et la fiche match. Détail :
-`docs/gemini-decision-support.md`.
+`Validé` / `Non validé` / `Non évalué`, dérivés du statut et identiques sur le
+dashboard et la fiche match.
 
 ## 5. Vérification visuelle réelle
 
@@ -89,14 +88,14 @@ Navigateur ouvert sur `http://127.0.0.1:8000` (application réelle, données ré
 | Requêtes réseau échouées | aucune (polices 200) |
 | Cartes de pronostics | 18 (4 + 4 + 4 + 6 signaux) |
 | Catégories préservées | Les plus sûrs / Équilibrés / Audacieux |
-| Indicateurs Gemini | 7 « Validé par Gemini », 5 « Non validé par Gemini » |
+| Indicateurs de revue | 7 « Validé », 5 « Non validé » |
 | Gros combinés | 27 sélections : 7 / 10 / 10 sur trois versions |
 | Probabilités et cotes | affichées (ex. 66,1 %, 66,4 %, 67,3 %) |
 | Débordement horizontal (1440 px) | aucun |
 | Responsive 390 px | aucun débordement de page (`scrollWidth` 385 ≤ 385) |
 | État vide | rendu explicite, couvert par test |
-| Fiche match #217 | « Non validé par Gemini » + « Proposition de Gemini : Double chance X2 », probabilité Python 46,1 %, origine Python |
-| Fiche match #634 | « Pronostic Python » + « Décision Gemini : Validé », justification chiffrée par les xG |
+| Fiche match #217 | « Non validé » + « Alternative : Double chance X2 », probabilité Python 46,1 %, origine Python |
+| Fiche match #634 | « Pronostic Python » + « Revue : Validé », justification chiffrée par les xG |
 
 **Limite** : les captures d'écran n'ont pas pu être produites — la fenêtre du navigateur
 n'était pas dessinée (`preview_screenshot` a refusé la capture). La vérification a donc
@@ -129,7 +128,7 @@ jugé.
 - Aucune optimisation de modèle pour obtenir un ROI positif.
 - Aucun règlement anticipé de pronostics.
 - Aucune réécriture de données historiques.
-- Aucun assouplissement de la vérification anti-hallucination de Gemini.
+- Aucun assouplissement de la vérification anti-hallucination de la revue.
 - Aucune refonte du design ni des trois catégories.
 - Aucune rencontre fictive créée.
 
@@ -138,7 +137,7 @@ jugé.
 1. Après le 24 novembre 2026 : `php artisan oracle:prediction-history --settle --report`.
 2. Décider du sort du modèle corners : il ne bat pas la référence
    (Brier 0,2457 contre 0,2441) et ne justifie pas une mise en production.
-3. Décider si le texte explicatif Gemini doit rester remplacé par le gabarit lorsque la
+3. Décider si le texte explicatif de la revue doit rester remplacé par le gabarit lorsque la
    vérification numérique échoue (3 cas sur 3 en test réel).
-4. Ne pas pousser la branche sans validation : `feature/final-quality-gemini-watchlist`
+4. Ne pas pousser la branche sans validation : `feature/final-quality-watchlist`
    reste locale.

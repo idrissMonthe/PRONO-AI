@@ -85,8 +85,8 @@ services:
     container_name: pronoia-laravel
 
     ports:
-      # Boucle locale uniquement : le dashboard, l'historique IA et les
-      # routes qui appellent Gemini ne doivent pas être joignables du LAN.
+      # Boucle locale uniquement : le dashboard et l'historique ne doivent
+      # pas être joignables du LAN.
       - "127.0.0.1:8000:80"
 
     # Variables surchargées par rapport au .env local

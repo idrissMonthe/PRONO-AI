@@ -18,7 +18,6 @@ Le modèle central reste Dixon-Coles. Les marchés 1N2, buts, BTTS et score exac
 - API-Football : source séparée pour la CAN et les compétitions africaines
   configurées, avec identifiants externes préfixés pour éviter les collisions.
 - The Odds API : snapshots de cotes lorsqu'une ligue et un marché sont disponibles.
-- Gemini : explication ou assistance hybride selon la configuration ; il ne remplace pas les probabilités centrales du modèle.
 
 La découverte internationale appelle /competitions, respecte le catalogue réel renvoyé par le compte et est mise en cache. Elle ne fabrique aucun code. Les amicaux ne sont synchronisés que si le catalogue du fournisseur expose réellement une compétition correspondante.
 
@@ -58,7 +57,6 @@ API_FOOTBALL_SEASONS=2025
 THE_ODDS_API_KEY=...
 AI_SERVICE_URL=http://127.0.0.1:8001
 AI_SERVICE_SECRET=...
-GEMINI_API_KEY=...
 PREDICTION_HYBRID_MODE=ASSISTED
 PREDICTION_BOOTSTRAP_REPLICATES=0
 PREDICTION_BOOTSTRAP_MIN_OBSERVATIONS=20

@@ -123,6 +123,10 @@ return [
         // Codes de division tels que publiés => compétition interne.
         'competitions' => [
             'E0' => ['code' => 'PL', 'name' => 'Premier League', 'country' => 'England'],
+            // Championship : le code interne partagé avec football-data.org
+            // (ELC) évite deux compétitions pour un même championnat lors de la
+            // déduplication inter-fournisseurs.
+            'E1' => ['code' => 'ELC', 'name' => 'Championship', 'country' => 'England'],
             'SP1' => ['code' => 'PD', 'name' => 'Primera Division', 'country' => 'Spain'],
             'I1' => ['code' => 'SA', 'name' => 'Serie A', 'country' => 'Italy'],
             'D1' => ['code' => 'BL1', 'name' => 'Bundesliga', 'country' => 'Germany'],

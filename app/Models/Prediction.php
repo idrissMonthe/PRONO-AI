@@ -139,7 +139,7 @@ class Prediction extends Model
     }
 
     /**
-     * Contrat de données multimarchés et révision Gemini.
+     * Contrat de données multimarchés et revue de la sélection publiée.
      */
     public function getPythonPredictionAttribute(): ?array
     {
@@ -147,7 +147,7 @@ class Prediction extends Model
             return null;
         }
 
-        $storedPython = data_get($this->market_metrics_json, 'gemini_review.python');
+        $storedPython = data_get($this->market_metrics_json, 'review.python');
         $label = $storedPython['label'] ?? ($this->published_market . ' ' . $this->published_selection);
 
         return [
@@ -162,39 +162,39 @@ class Prediction extends Model
         ];
     }
 
-    public function getGeminiReviewStatusAttribute(): string
+    public function getReviewStatusAttribute(): string
     {
-        $status = data_get($this->market_metrics_json, 'gemini_review.status')
+        $status = data_get($this->market_metrics_json, 'review.status')
             ?: $this->review_decision;
 
         return (string) ($status ?: 'not_evaluated');
     }
 
-    public function getGeminiReasonAttribute(): ?string
+    public function getReviewReasonAttribute(): ?string
     {
-        return data_get($this->market_metrics_json, 'gemini_review.explanation')
+        return data_get($this->market_metrics_json, 'review.explanation')
             ?: data_get($this->ai_estimate_json, 'justification');
     }
 
-    public function getGeminiAlternativeMarketAttribute(): ?string
+    public function getReviewAlternativeMarketAttribute(): ?string
     {
-        return data_get($this->market_metrics_json, 'gemini_review.alternative.market')
+        return data_get($this->market_metrics_json, 'review.alternative.market')
             ?: data_get($this->ai_estimate_json, 'market');
     }
 
-    public function getGeminiAlternativeSelectionAttribute(): ?string
+    public function getReviewAlternativeSelectionAttribute(): ?string
     {
-        return data_get($this->market_metrics_json, 'gemini_review.alternative.selection')
+        return data_get($this->market_metrics_json, 'review.alternative.selection')
             ?: data_get($this->ai_estimate_json, 'selection');
     }
 
-    public function getGeminiAlternativeReasonAttribute(): ?string
+    public function getReviewAlternativeReasonAttribute(): ?string
     {
-        return data_get($this->market_metrics_json, 'gemini_review.alternative.justification')
+        return data_get($this->market_metrics_json, 'review.alternative.justification')
             ?: data_get($this->ai_estimate_json, 'justification');
     }
 
-    public function getGeminiEvaluatedAtAttribute(): ?\Carbon\Carbon
+    public function getReviewEvaluatedAtAttribute(): ?\Carbon\Carbon
     {
         return $this->reviewed_at_utc;
     }

@@ -68,6 +68,23 @@ class MarketSettlementTest extends TestCase
         $this->assertNotSame('LOST', $push->status);
     }
 
+    public function test_team_totals_python_selection_format_settles_from_the_score(): void
+    {
+        $service = app(PredictionSettlementService::class);
+
+        $won = $service->selectionOutcome('team_totals', 'home:under_2_5', 2, 1, 'home', 'Domicile', 'Extérieur');
+        $this->assertTrue($won['hit']);
+        $this->assertSame('Domicile a marqué 2', $won['actual_label']);
+
+        $lost = $service->selectionOutcome('team_totals', 'away:under_2_5', 2, 3, 'away', 'Domicile', 'Extérieur');
+        $this->assertFalse($lost['hit']);
+        $this->assertSame('Extérieur a marqué 3', $lost['actual_label']);
+
+        // L'écriture historique en majuscules reste réglée à l'identique.
+        $legacy = $service->selectionOutcome('team_totals', 'HOME_OVER_1_5', 2, 1, 'home', 'Domicile', 'Extérieur');
+        $this->assertTrue($legacy['hit']);
+    }
+
     public function test_existing_half_line_total_still_settles_as_win_or_loss(): void
     {
         $league = League::create(['name' => 'Ligue 2', 'code' => 'SE2', 'country' => 'France', 'tier' => '1', 'is_active' => true]);

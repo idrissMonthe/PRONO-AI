@@ -22,8 +22,6 @@ class ModalDataIntegrityTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        config()->set('services.gemini.api_key', 'test-key');
-        config()->set('services.gemini.model', 'test-model');
         config()->set('services.ai_service.secret', 'test-secret');
         config()->set('services.ai_service.url', 'http://127.0.0.1:8001');
         Http::fake([

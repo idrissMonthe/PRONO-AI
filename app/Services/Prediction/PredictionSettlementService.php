@@ -62,18 +62,18 @@ class PredictionSettlementService
             $this->addEvaluation($rows, $prediction, $match, $family, 'family_'.$family, (float) $prediction->published_probability, $published['label'], $published['actual_label'], $familyStatus);
         }
         }
-        $alternative = data_get($prediction->market_metrics_json, 'gemini_review.alternative');
+        $alternative = data_get($prediction->market_metrics_json, 'review.alternative');
         if (is_array($alternative) && is_string($alternative['market'] ?? null) && is_string($alternative['selection'] ?? null)) {
             $alternativeProbability = ($alternative['origin'] ?? null) === 'PYTHON'
                 ? ($alternative['probability'] ?? null)
                 : ($alternative['ai_probability'] ?? null);
             $alternativeOutcome = $this->selectionOutcome($alternative['market'], $alternative['selection'], $homeGoals, $awayGoals, $actualResult, $home, $away, $context);
             if ($alternativeOutcome && is_numeric($alternativeProbability)) {
-                $group = ($alternative['origin'] ?? null) === 'AI_ESTIMATE' ? 'GEMINI_ALT_IA' : 'GEMINI_ALT';
+                $group = ($alternative['origin'] ?? null) === 'AI_ESTIMATE' ? 'REVIEW_ALT_IA' : 'REVIEW_ALT';
                 if (! empty($alternativeOutcome['push'])) {
-                    $this->addEvaluation($rows, $prediction, $match, $group, 'gemini_alternative', (float) $alternativeProbability, $alternativeOutcome['label'], $alternativeOutcome['actual_label'], 'PUSH');
+                    $this->addEvaluation($rows, $prediction, $match, $group, 'review_alternative', (float) $alternativeProbability, $alternativeOutcome['label'], $alternativeOutcome['actual_label'], 'PUSH');
                 } else {
-                    $this->addEvaluation($rows, $prediction, $match, $group, 'gemini_alternative', (float) $alternativeProbability, $alternativeOutcome['label'], $alternativeOutcome['actual_label'], $alternativeOutcome['hit'] ? 'WON' : 'LOST');
+                    $this->addEvaluation($rows, $prediction, $match, $group, 'review_alternative', (float) $alternativeProbability, $alternativeOutcome['label'], $alternativeOutcome['actual_label'], $alternativeOutcome['hit'] ? 'WON' : 'LOST');
                 }
             }
         }
@@ -332,12 +332,14 @@ class PredictionSettlementService
             }
             $hit = $parts[1] === 'over' ? $total > $line : $total < $line;
             $actualLabel = 'Total réel '.$total;
-        } elseif ($market === 'team_totals' && preg_match('/^(home|away)_(OVER|UNDER)_(\d+(?:\.\d+)?)$/', (string) $selection, $parts)) {
-            $goals = $parts[1] === 'home' ? $homeGoals : $awayGoals;
-            $line = (float) $parts[3];
-            $hit = strtoupper($parts[2]) === 'OVER' ? $goals > $line : $goals <= $line;
-            $teamName = $parts[1] === 'home' ? $home : $away;
-            $label = $teamName.' '.($parts[2] === 'OVER' ? 'plus de ' : 'moins de ').str_replace('.', ',', $parts[3]);
+        } elseif ($market === 'team_totals' && preg_match('/^(home|away)[:_](over|under)[:_]?(\d+(?:[._]\d+)?)$/i', (string) $selection, $parts)) {
+            // Deux écritures coexistent :`HOME_OVER_2_5` (moteur historique) et
+            // `home:under_2_5` (sélections publiées par le moteur Python).
+            $goals = strtolower($parts[1]) === 'home' ? $homeGoals : $awayGoals;
+            $line = (float) str_replace('_', '.', $parts[3]);
+            $hit = strtoupper($parts[2]) === 'OVER' ? $goals > $line : $goals < $line;
+            $teamName = strtolower($parts[1]) === 'home' ? $home : $away;
+            $label = $teamName.' '.(strtoupper($parts[2]) === 'OVER' ? 'plus de ' : 'moins de ').str_replace(['.', '_'], ',', $parts[3]);
             $actualLabel = $teamName.' a marqué '.$goals;
         } elseif ($market === 'asian_team_totals' && preg_match('/^(home|away)_(OVER|UNDER)_(\d+(?:\.\d+)?)$/', (string) $selection, $parts)) {
             $goals = $parts[1] === 'home' ? $homeGoals : $awayGoals;

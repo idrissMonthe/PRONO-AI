@@ -529,14 +529,18 @@ class ParlayTest extends TestCase
                 return true;
             })
             ->assertViewHas('dailyPicks', function (array $groups) use ($match): bool {
-                $pick = collect($groups['audacieux'])->first(
-                    fn (array $candidate): bool => $candidate['match']->id === $match->id
-                );
+                $cards = collect($groups)
+                    ->flatMap(fn (array $picks, string $risk): array => array_map(
+                        fn (array $candidate): array => ['risk' => $risk] + $candidate,
+                        $picks
+                    ))
+                    ->filter(fn (array $candidate): bool => $candidate['match']->id === $match->id)
+                    ->values();
 
-                $this->assertNotNull($pick);
-                $this->assertSame('home_by_2_plus', $pick['key']);
-                $this->assertSame('Marge de buts', $pick['market']);
-                $this->assertEqualsWithDelta(0.35, $pick['prob'], 0.0001);
+                // Un même match n'apparaît qu'une seule fois dans « Sélection
+                // du jour » : la catégorie la plus sûre où il se qualifie gagne.
+                $this->assertCount(1, $cards);
+                $this->assertSame('prudent', $cards->first()['risk']);
 
                 return true;
             })

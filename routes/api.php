@@ -1,7 +1,6 @@
 <?php
 
 use App\Http\Controllers\FootballDataApiController;
-use App\Http\Controllers\GeminiController;
 use App\Http\Controllers\IntegrityApiController;
 use App\Http\Controllers\MatchController;
 use App\Http\Controllers\OddsApiController;
@@ -20,23 +19,12 @@ use Illuminate\Support\Facades\Route;
 */
 
 // Lectures publiques
-Route::prefix('gemini')->name('api.gemini.')->group(function () {
-    Route::get('/status', [GeminiController::class, 'status'])->name('status');
-    Route::get('/history', [GeminiController::class, 'history'])->name('history');
-});
-
 Route::get('/predictions/health', [PredictionApiController::class, 'health'])->name('api.predictions.health');
 Route::get('/integrity/ledger', [IntegrityApiController::class, 'verifyLedger'])->name('api.integrity.ledger');
 Route::get('/matches/live', [MatchController::class, 'liveScores'])->name('api.matches.live');
 
 // Écritures protégées par jeton
 Route::middleware([EnsureApiToken::class, 'throttle:writes'])->group(function () {
-    Route::prefix('gemini')->name('api.gemini.')->group(function () {
-        Route::post('/test', [GeminiController::class, 'testConnection'])->name('test');
-        Route::post('/explain', [GeminiController::class, 'explain'])->name('explain');
-        Route::post('/ask', [GeminiController::class, 'ask'])->name('ask');
-    });
-
     Route::prefix('predictions')->name('api.predictions.')->group(function () {
         Route::post('/', [PredictionApiController::class, 'predict'])->name('predict');
         Route::post('/evaluate', [PredictionApiController::class, 'evaluate'])->name('evaluate');

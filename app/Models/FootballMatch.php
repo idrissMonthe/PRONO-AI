@@ -84,6 +84,15 @@ class FootballMatch extends Model
         return $this->hasMany(Prediction::class, 'match_id');
     }
 
+    /**
+     * Pronostic reconstitué après coup, stocké hors des tables officielles.
+     * Il ne remplace jamais `officialPrediction`.
+     */
+    public function replayPrediction(): HasOne
+    {
+        return $this->hasOne(ReplayPrediction::class, 'match_id')->latestOfMany();
+    }
+
     public function officialPrediction(): HasOne
     {
         return $this->hasOne(Prediction::class, 'match_id')->where('is_official', true)->latestOfMany();

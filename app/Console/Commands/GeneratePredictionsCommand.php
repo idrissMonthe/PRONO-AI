@@ -334,7 +334,7 @@ class GeneratePredictionsCommand extends Command
                     $pythonCandidate = $review['python_candidate'] ?? $review['initial_candidate'] ?? null;
                     $alternative = $review['alternative'] ?? null;
                     $finalCandidate = is_array($pythonCandidate) ? $pythonCandidate : null;
-                    $decision = $review['gemini_status'] ?? PredictionRevisionService::STATUS_FAILED;
+                    $decision = $review['review_status'] ?? PredictionRevisionService::STATUS_FAILED;
                     $finalOrigin = 'PYTHON_ESTIMATE';
                     $finalIsAbstained = ! is_array($finalCandidate);
                     $storedReview = $revisionService->storedReview($review);
@@ -368,7 +368,7 @@ class GeneratePredictionsCommand extends Command
                         'warnings_json' => array_values(array_unique(array_merge($result['warnings'] ?? [], ['revision_'.$decision]))),
                         'market_metrics_json' => array_merge($initialPrediction->market_metrics_json ?? [], [
                             'revision' => ['decision' => $decision, 'provider' => $review['provider'] ?? 'local_revision_rules'],
-                            'gemini_review' => $storedReview,
+                            'review' => $storedReview,
                             'published_odds' => isset($finalCandidate['odds']) ? (float) $finalCandidate['odds'] : null,
                             // Sans provenance bookmaker, le prix ne doit jamais
                             // être présenté comme une cote de marché.
@@ -411,7 +411,7 @@ class GeneratePredictionsCommand extends Command
                         'risk_factors' => $review['risk_factors'] ?? [],
                         'validation' => [
                             'accepted' => $decision === PredictionRevisionService::STATUS_VALIDATED,
-                            'gemini_status' => $decision,
+                            'review_status' => $decision,
                             'python_preserved' => is_array($pythonCandidate),
                             'alternative_origin' => $alternative['origin'] ?? null,
                             'published_selection' => $storedReview['published_selection'] ?? null,
@@ -421,10 +421,10 @@ class GeneratePredictionsCommand extends Command
                     ]);
                     return $finalPrediction;
                 });
-                $geminiStatus = $review['gemini_status'] ?? PredictionRevisionService::STATUS_FAILED;
+                $reviewStatus = $review['review_status'] ?? PredictionRevisionService::STATUS_FAILED;
                 $analysisStatus = $prediction->is_abstained
                     ? 'LIMITED_DATA'
-                    : ($geminiStatus === PredictionRevisionService::STATUS_VALIDATED
+                    : ($reviewStatus === PredictionRevisionService::STATUS_VALIDATED
                         ? 'HYBRID_READY'
                         : 'PYTHON_READY');
                 $match->forceFill([

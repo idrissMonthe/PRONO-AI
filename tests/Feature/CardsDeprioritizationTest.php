@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Services\AIExplanation\GeminiExplanationService;
 use App\Services\Prediction\PredictionRevisionService;
 use Tests\TestCase;
 
@@ -10,8 +9,7 @@ class CardsDeprioritizationTest extends TestCase
 {
     public function test_initial_candidate_prefers_football_markets_over_cards_even_if_cards_has_higher_probability(): void
     {
-        $geminiMock = $this->createMock(GeminiExplanationService::class);
-        $service = new PredictionRevisionService($geminiMock);
+        $service = new PredictionRevisionService();
 
         $pythonResult = [
             'market_predictions' => [
@@ -54,10 +52,52 @@ class CardsDeprioritizationTest extends TestCase
         $this->assertNotSame('cards', $initial['family']);
     }
 
-    public function test_gemini_alternative_refuses_insufficient_or_trivial_markets(): void
+    public function test_initial_candidate_prefers_football_markets_over_corners_even_if_corners_has_higher_probability(): void
     {
-        $geminiMock = $this->createMock(GeminiExplanationService::class);
-        $service = new PredictionRevisionService($geminiMock);
+        $service = new PredictionRevisionService();
+
+        $pythonResult = [
+            'market_predictions' => [
+                [
+                    'market_id' => 'total_corners',
+                    'selection' => 'over_9_5',
+                    'probability' => 0.82,
+                    'coverage' => 'full',
+                    'market_status' => 'supported',
+                    'reliability' => 0.70,
+                    'family' => 'corners',
+                ],
+                [
+                    'market_id' => 'total_goals',
+                    'selection' => 'over_1_5',
+                    'probability' => 0.70,
+                    'coverage' => 'full',
+                    'market_status' => 'supported',
+                    'reliability' => 0.75,
+                    'family' => 'goals',
+                ],
+            ],
+            'markets' => [
+                '1N2' => ['home' => 0.65, 'draw' => 0.22, 'away' => 0.13],
+            ],
+        ];
+
+        $candidates = $service->candidatesFromResult($pythonResult);
+
+        $reflector = new \ReflectionClass(PredictionRevisionService::class);
+        $method = $reflector->getMethod('initialCandidate');
+        $method->setAccessible(true);
+
+        $initial = $method->invoke($service, $candidates);
+
+        $this->assertNotNull($initial);
+        $this->assertNotSame('total_corners', $initial['market']);
+        $this->assertNotSame('corners', $initial['family']);
+    }
+
+    public function test_review_alternative_refuses_insufficient_or_trivial_markets(): void
+    {
+        $service = new PredictionRevisionService();
 
         $candidates = [
             [

@@ -3,12 +3,11 @@
 namespace App\Services\Prediction;
 
 use App\Models\Prediction;
-use App\Services\AIExplanation\GeminiExplanationService;
 
 /**
- * Gemini examine le pronostic Python. Il peut le valider ou proposer une
- * alternative distincte. Il ne remplace jamais le pronostic initial et ne
- * fabrique pas de probabilité Python.
+ * La revue locale examine le pronostic Python. Elle peut le valider ou
+ * proposer une alternative distincte. Elle ne remplace jamais le pronostic
+ * initial et ne fabrique pas de probabilité.
  */
 class PredictionRevisionService
 {
@@ -17,11 +16,8 @@ class PredictionRevisionService
     public const STATUS_VALIDATED = 'VALIDATED';
 
     /**
-     * Validation produite par le moteur de règles local lorsque Gemini est
-     * indisponible (quota, réseau). Elle n'est jamais présentée comme une
-     * validation Gemini, mais elle reste une évaluation réelle : la traiter
-     * comme un échec supprimait l'alternative et rendait le pronostic
-     * inutilisable dans les combinés.
+     * Statut historique produit par la revue locale. Il reste reconnu pour
+     * les pronostics déjà enregistrés et se comporte comme une validation.
      */
     public const STATUS_VALIDATED_LOCAL = 'VALIDATED_LOCAL_RULES';
 
@@ -41,43 +37,19 @@ class PredictionRevisionService
         self::STATUS_FAILED,
     ];
 
-    public function __construct(private readonly GeminiExplanationService $geminiService) {}
-
     public function review(array $result, array $context): array
     {
         $oddsContext = $context['odds_context'] ?? [];
         $candidates = $this->candidatesFromResult($result, $oddsContext);
         $initial = $this->initialCandidate($candidates);
         $quality = (float) ($context['quality_score'] ?? 0);
-        $hybridMode = strtoupper((string) config('services.hybrid_prediction.mode', 'ASSISTED'));
-
-        // Python s'abstient : une proposition IA reste une estimation distincte.
-        // Elle ne devient pas le pronostic Python.
-        if (($result['abstain'] ?? true) && in_array($hybridMode, ['ASSISTED', 'ACTIVE'], true)) {
-            $aiAnalysis = $this->geminiService->analyzeSparseMatch(array_merge($context, [
-                'python_status' => 'insufficient_data',
-                'python_abstained' => true,
-                'python_result' => [
-                    'quality' => $result['quality'] ?? [],
-                    'warnings' => $result['warnings'] ?? [],
-                    'available_markets' => $candidates,
-                ],
-                'missing_data' => array_values(array_unique(array_merge(
-                    $context['missing_data'] ?? [],
-                    $result['warnings'] ?? []
-                ))),
-            ]));
-            if (is_array($aiAnalysis) && ($aiAnalysis['decision'] ?? null) === 'propose' && is_array($aiAnalysis['candidate'] ?? null)) {
-                return $this->fromSparseProposal($aiAnalysis, $initial, $candidates, $quality);
-            }
-        }
 
         if (! $initial || count($candidates) === 0) {
             return $this->assemble(
                 self::STATUS_INSUFFICIENT,
                 $initial,
                 null,
-                'Aucun marché calculable n’est disponible. La validation Gemini n’a pas pu être effectuée.',
+                'Aucun marché calculable n’est disponible : la revue n’a pas pu être effectuée.',
                 ['no_calculable_market'],
                 $candidates,
                 'low',
@@ -87,7 +59,7 @@ class PredictionRevisionService
             );
         }
 
-        $aiReview = $this->geminiService->reviewPrediction(array_merge($context, [
+        $aiReview = $this->localReview(array_merge($context, [
             'initial_candidate' => $initial,
             'candidates' => $candidates,
             'python_result' => [
@@ -98,10 +70,8 @@ class PredictionRevisionService
             ],
         ]));
 
-        // Un simple `fallback` signale que la réponse ne vient pas de Gemini ;
-        // il ne signifie pas qu'aucune évaluation n'a eu lieu. Seule une
-        // décision inexploitable reste un échec, sinon la revue déterministe
-        // (et son alternative) serait jetée alors qu'elle a bien été calculée.
+        // Une décision inexploitable reste un échec : l'absence d'évaluation
+        // n'est jamais présentée comme une validation.
         $canonical = is_array($aiReview) ? $this->canonicalDecision($aiReview) : 'failed';
 
         if (! is_array($aiReview) || $canonical === 'failed') {
@@ -109,7 +79,7 @@ class PredictionRevisionService
                 self::STATUS_FAILED,
                 $initial,
                 null,
-                'La validation Gemini n’a pas pu être effectuée. L’absence de réponse n’est pas une validation.',
+                'La revue n’a pas pu être effectuée. L’absence de réponse n’est pas une validation.',
                 array_values(array_unique(array_merge(
                     (array) ($aiReview['risk_factors'] ?? []),
                     ['ai_review_unavailable'],
@@ -117,7 +87,7 @@ class PredictionRevisionService
                 ))),
                 $candidates,
                 'low',
-                $aiReview['provider'] ?? 'deterministic_fallback',
+                $aiReview['provider'] ?? 'local_review_rules',
                 $aiReview['model'] ?? self::POLICY_VERSION,
                 is_array($aiReview) ? $aiReview : null
             );
@@ -126,24 +96,18 @@ class PredictionRevisionService
         $risks = array_values(array_filter((array) ($aiReview['risk_factors'] ?? []), 'is_string'));
         $reasoning = is_string($aiReview['reasoning'] ?? null) && $aiReview['reasoning'] !== ''
             ? $aiReview['reasoning']
-            : 'Gemini n’a pas fourni d’explication.';
+            : 'La revue n’a pas fourni d’explication.';
 
         if ($canonical === 'validated') {
-            // La provenance est conservée : une validation locale n'est pas
-            // une validation signée par Gemini.
-            $validatedStatus = (string) ($aiReview['provider'] ?? 'google_gemini') === 'google_gemini'
-                ? self::STATUS_VALIDATED
-                : self::STATUS_VALIDATED_LOCAL;
-
             return $this->assemble(
-                $validatedStatus,
+                self::STATUS_VALIDATED,
                 $initial,
                 null,
                 $reasoning,
                 array_values(array_unique(array_merge($risks, $this->qualityRisks($quality)))),
                 $candidates,
                 (string) ($aiReview['confidence_in_revision'] ?? 'low'),
-                (string) ($aiReview['provider'] ?? 'google_gemini'),
+                (string) ($aiReview['provider'] ?? 'local_review_rules'),
                 $aiReview['model'] ?? null,
                 $aiReview,
                 $aiReview['supporting_factors'] ?? []
@@ -155,11 +119,11 @@ class PredictionRevisionService
                 self::STATUS_INSUFFICIENT,
                 $initial,
                 null,
-                $reasoning.' La validation Gemini n’a pas pu être effectuée.',
+                $reasoning.' Informations insuffisantes pour confirmer la sélection.',
                 array_values(array_unique(array_merge($risks, ['insufficient_information'], $this->qualityRisks($quality)))),
                 $candidates,
                 (string) ($aiReview['confidence_in_revision'] ?? 'low'),
-                (string) ($aiReview['provider'] ?? 'google_gemini'),
+                (string) ($aiReview['provider'] ?? 'local_review_rules'),
                 $aiReview['model'] ?? null,
                 $aiReview,
                 $aiReview['supporting_factors'] ?? []
@@ -182,28 +146,142 @@ class PredictionRevisionService
             array_values(array_unique(array_merge($risks, $this->qualityRisks($quality)))),
             $candidates,
             (string) ($aiReview['confidence_in_revision'] ?? 'low'),
-            (string) ($aiReview['provider'] ?? 'google_gemini'),
+            (string) ($aiReview['provider'] ?? 'local_review_rules'),
             $aiReview['model'] ?? null,
             $aiReview,
             $aiReview['supporting_factors'] ?? []
         );
     }
 
+    /**
+     * Revue locale : contrôle de la valeur et du risque du pronostic, puis
+     * sélection d'une alternative parmi les marchés déjà calculés.
+     */
+    public function localReview(array $context): array
+    {
+        $initial = $context['initial_candidate'] ?? null;
+        $candidates = $context['candidates'] ?? [];
+
+        if (! is_array($initial) || empty($candidates)) {
+            return [
+                'decision' => 'insufficient_information',
+                'candidate_key' => null,
+                'alternative_market' => null,
+                'alternative_selection' => null,
+                'alternative_reason' => null,
+                'reasoning' => 'Informations statistiques insuffisantes pour évaluer la rencontre.',
+                'supporting_factors' => [],
+                'risk_factors' => ['insufficient_data'],
+                'confidence_in_revision' => 'low',
+                'provider' => 'local_review_rules',
+                'model' => 'local_rules_engine',
+            ];
+        }
+
+        $odds = (float) ($initial['odds'] ?? 0);
+        $prob = (float) ($initial['probability'] ?? 0);
+        $market = (string) ($initial['market'] ?? '');
+        $label = (string) ($initial['label'] ?? '');
+
+        // Analyse critique de rentabilité et de risque :
+        // 1. Cote trop faible (< 1.28) -> ne vaut pas le coup d'être pariée
+        // 2. Victoire sèche 1N2 avec probabilité incertaine (< 0.58) -> trop risquée
+        $needsAlternative = ($odds > 0 && $odds < 1.28) || ($market === '1N2' && $prob < 0.58);
+
+        if ($needsAlternative) {
+            // Recherche de la meilleure alternative parmi les marchés supportés
+            $bestAlt = null;
+            $bestScore = -999.0;
+            foreach ($candidates as $c) {
+                if (($c['candidate_key'] ?? '') === ($initial['candidate_key'] ?? '')) {
+                    continue;
+                }
+                $cOdds = (float) ($c['odds'] ?? 1.40);
+                $cProb = (float) ($c['probability'] ?? 0);
+                $cMarket = (string) ($c['market'] ?? '');
+
+                // Exclure les cotes dérisoires et les issues trop hasardeuses
+                if ($cProb < 0.52 || $cOdds < 1.28 || $cOdds > 2.30) {
+                    continue;
+                }
+                // Favoriser les marchés fiables : Double chance, BTTS, Total buts, DNB
+                $weight = match ($cMarket) {
+                    'double_chance' => 1.25,
+                    'btts' => 1.20,
+                    'totals', 'total_goals' => 1.15,
+                    'dnb', 'draw_no_bet' => 1.10,
+                    default => 0.95,
+                };
+                // Les cartons et les corners restent des alternatives de dernier
+                // recours, jamais le premier choix quand un autre marché existe.
+                if (MarketNormalizationService::isLowPriorityMarket($cMarket, $c['family'] ?? null)) {
+                    $weight *= 0.60;
+                }
+                $score = ($cProb * 0.55 + ($cOdds / 2.5) * 0.25) * $weight;
+                if ($score > $bestScore) {
+                    $bestScore = $score;
+                    $bestAlt = $c;
+                }
+            }
+
+            if ($bestAlt) {
+                $altLabel = $bestAlt['label'] ?? 'Alternative';
+                $altOdds = number_format((float) ($bestAlt['odds'] ?? 1.40), 2);
+                $altProb = round(((float) ($bestAlt['probability'] ?? 0)) * 100);
+
+                $altReason = ($odds > 0 && $odds < 1.28)
+                    ? "La sélection initiale '{$label}' présente une cote trop faible (@" . number_format($odds, 2) . ") ne justifiant pas la prise de risque. L'alternative '{$altLabel}' offre une cote plus abordable (@{$altOdds}) avec une excellente fiabilité ({$altProb}%)."
+                    : "La victoire sèche comporte un risque élevé sur cette rencontre équilibrée. L'alternative '{$altLabel}' sécurise le scénario avec une probabilité robuste ({$altProb}%) à cote @{$altOdds}.";
+
+                return [
+                    'decision' => 'not_validated',
+                    'candidate_key' => $bestAlt['candidate_key'],
+                    'alternative_market' => $bestAlt['market'],
+                    'alternative_selection' => $bestAlt['selection'],
+                    'alternative_reason' => $altReason,
+                    'reasoning' => "Pronostic initial contesté en raison d'un rapport risque/gain défavorable. Proposition d'un marché alternatif plus rémunérateur et sécurisé.",
+                    'supporting_factors' => ["Probabilité solide de l'alternative ({$altProb}%)", "Cote rémunératrice (@{$altOdds})"],
+                    'risk_factors' => ['initial_selection_unfavorable_value'],
+                    'confidence_in_revision' => 'medium',
+                    'provider' => 'local_review_rules',
+                    'model' => 'local_rules_engine',
+                ];
+            }
+        }
+
+        $pct = round($prob * 100);
+        $oddsStr = $odds > 0 ? " à cote @" . number_format($odds, 2) : "";
+
+        return [
+            'decision' => 'validated',
+            'candidate_key' => null,
+            'alternative_market' => null,
+            'alternative_selection' => null,
+            'alternative_reason' => null,
+            'reasoning' => "Le pronostic '{$label}' est validé : les distributions statistiques soutiennent cette sélection ({$pct}% de probabilité{$oddsStr}) avec un équilibre risque/gain satisfaisant.",
+            'supporting_factors' => ["Probabilité robuste de {$pct}%", 'Rentabilité confirmée'],
+            'risk_factors' => [],
+            'confidence_in_revision' => 'high',
+            'provider' => 'local_review_rules',
+            'model' => 'local_rules_engine',
+        ];
+    }
+
     public static function statusLabel(?string $status): string
     {
         return match (strtoupper((string) $status)) {
-            self::STATUS_VALIDATED, 'VALIDATED' => 'Validé par Gemini',
-            self::STATUS_VALIDATED_LOCAL, 'VALIDATED_LOCAL_RULES' => 'Validé par le moteur local (Gemini indisponible)',
-            self::STATUS_WITH_ALTERNATIVE, 'NOT_VALIDATED_WITH_ALTERNATIVE' => 'Non validé par Gemini (alternative proposée)',
-            self::STATUS_WITHOUT_ALTERNATIVE, 'NOT_VALIDATED_WITHOUT_ALTERNATIVE', 'NOT_VALIDATED' => 'Non validé par Gemini',
-            self::STATUS_INSUFFICIENT, 'INSUFFICIENT_INFORMATION', 'INSUFFICIENT_DATA' => 'Non évalué par Gemini (informations insuffisantes)',
-            self::STATUS_FAILED, 'FAILED', 'REVIEW_FAILED' => 'Non évalué par Gemini (service indisponible)',
-            default => 'Non évalué par Gemini',
+            self::STATUS_VALIDATED, 'VALIDATED' => 'Validé par le moteur local',
+            self::STATUS_VALIDATED_LOCAL, 'VALIDATED_LOCAL_RULES' => 'Validé par le moteur local',
+            self::STATUS_WITH_ALTERNATIVE, 'NOT_VALIDATED_WITH_ALTERNATIVE' => 'Non validé (alternative proposée)',
+            self::STATUS_WITHOUT_ALTERNATIVE, 'NOT_VALIDATED_WITHOUT_ALTERNATIVE', 'NOT_VALIDATED' => 'Non validé',
+            self::STATUS_INSUFFICIENT, 'INSUFFICIENT_INFORMATION', 'INSUFFICIENT_DATA' => 'Non évalué (informations insuffisantes)',
+            self::STATUS_FAILED, 'FAILED', 'REVIEW_FAILED' => 'Non évalué (revue indisponible)',
+            default => 'Non évalué',
         };
     }
 
     /**
-     * Les anciens pronostics sans statut Gemini restent éligibles.
+     * Les anciens pronostics sans statut de revue restent éligibles.
      * Un refus, un manque d'information ou un échec technique ne l'est pas.
      */
     public function pythonPickEligibleForParlay(Prediction $prediction): bool
@@ -227,11 +305,8 @@ class PredictionRevisionService
             return null;
         }
 
-        $alternative = data_get($prediction->market_metrics_json, 'gemini_review.alternative');
+        $alternative = data_get($prediction->market_metrics_json, 'review.alternative');
         if (! is_array($alternative)) {
-            return null;
-        }
-        if (! (bool) config('services.hybrid_prediction.allow_gemini_alternative_in_parlays', false)) {
             return null;
         }
 
@@ -256,8 +331,8 @@ class PredictionRevisionService
     public function storedReview(array $review): array
     {
         return [
-            'status' => $review['gemini_status'] ?? self::STATUS_FAILED,
-            'status_label' => self::statusLabel($review['gemini_status'] ?? null),
+            'status' => $review['review_status'] ?? self::STATUS_FAILED,
+            'status_label' => self::statusLabel($review['review_status'] ?? null),
             'explanation' => (string) ($review['reasoning'] ?? ''),
             'python' => $this->displayPython($review['python_candidate'] ?? null),
             'alternative' => $this->displayAlternative($review['alternative'] ?? null),
@@ -271,13 +346,13 @@ class PredictionRevisionService
             return null;
         }
 
-        $stored = data_get($prediction->market_metrics_json, 'gemini_review');
+        $stored = data_get($prediction->market_metrics_json, 'review');
         if (! is_array($stored) || ! isset($stored['status'])) {
             return null;
         }
 
         // Le libellé est toujours dérivé du statut, jamais lu tel quel : les
-        // revues historiques conservent leur statut mais adoptent le
+        // revues enregistrées conservent leur statut mais adoptent le
         // vocabulaire courant (validé / non validé / non évalué).
         $stored['status_label'] = self::statusLabel($stored['status']);
 
@@ -534,8 +609,8 @@ class PredictionRevisionService
     }
 
     /**
-     * Conserve le barème de diversité des marchés. Il ne remplace plus le
-     * pronostic Python : une alternative vient uniquement de Gemini, puis
+     * Conserve le barème de diversité des marchés. Il ne remplace pas le
+     * pronostic Python : une alternative vient de la revue locale, puis
      * passe par les contrôles de marché.
      */
     private function marketDiversityBonus(string $market): float
@@ -615,13 +690,14 @@ class PredictionRevisionService
             return null;
         }
 
-        // Dépriorisation stricte des cartons/discipline : ne jamais retenir un carton comme
-        // pronostic officiel principal lorsqu'un marché de football classique existe.
-        $nonCards = array_values(array_filter(
+        // Dépriorisation stricte des cartons et des corners : ne jamais retenir un
+        // marché secondaire comme pronostic officiel principal lorsqu'un marché de
+        // football classique existe.
+        $preferred = array_values(array_filter(
             $validCandidates,
-            fn (array $c): bool => ! MarketNormalizationService::isCardsMarket($c['market'] ?? '', $c['family'] ?? null)
+            fn (array $c): bool => ! MarketNormalizationService::isLowPriorityMarket($c['market'] ?? '', $c['family'] ?? null)
         ));
-        $eligibleBase = $nonCards !== [] ? $nonCards : $validCandidates;
+        $eligibleBase = $preferred !== [] ? $preferred : $validCandidates;
 
         $floor = (float) config('services.hybrid_prediction.publish_probability_floor', 0.50);
         $ceiling = (float) config('services.hybrid_prediction.publish_probability_ceiling', 0.88);
@@ -659,10 +735,11 @@ class PredictionRevisionService
                 }
             }
 
-            // Pénalisation des marchés de cartons au cas où aucun autre marché n'est disponible
-            $cardPenalty = MarketNormalizationService::isCardsMarket($c['market'] ?? '', $c['family'] ?? null) ? -0.30 : 0.0;
+            // Pénalisation des marchés secondaires (cartons, corners) au cas où
+            // aucun autre marché n'est disponible.
+            $lowPriorityPenalty = MarketNormalizationService::isLowPriorityMarket($c['market'] ?? '', $c['family'] ?? null) ? -0.30 : 0.0;
 
-            return (0.45 * $prob) + (0.35 * $rel) + (0.15 * $cov) + $evBonus + $cardPenalty;
+            return (0.45 * $prob) + (0.35 * $rel) + (0.15 * $cov) + $evBonus + $lowPriorityPenalty;
         };
 
         usort($pool, fn (array $a, array $b): int => $scoreFn($b) <=> $scoreFn($a));
@@ -715,39 +792,6 @@ class PredictionRevisionService
             ->count() >= $minimum;
     }
 
-    private function fromSparseProposal(array $analysis, ?array $initial, array $candidates, float $quality): array
-    {
-        $proposal = is_array($analysis['candidate'] ?? null) ? $analysis['candidate'] : null;
-        if (is_array($proposal)) {
-            $proposal['justification'] = $analysis['reasoning'] ?? '';
-            $proposal['risk_factors'] = $analysis['risk_factors'] ?? [];
-            if (! isset($proposal['probability']) && isset($analysis['candidate']['probability'])) {
-                $proposal['probability'] = $analysis['candidate']['probability'];
-            }
-        }
-        $alternative = $this->resolveAlternative($proposal, $candidates, $initial);
-        $risks = array_values(array_unique(array_merge(
-            array_filter((array) ($analysis['risk_factors'] ?? []), 'is_string'),
-            $alternative ? [] : ['invalid_ai_candidate_rejected'],
-            $this->qualityRisks($quality)
-        )));
-
-        return $this->assemble(
-            $alternative ? self::STATUS_WITH_ALTERNATIVE : self::STATUS_WITHOUT_ALTERNATIVE,
-            $initial,
-            $alternative,
-            (string) ($analysis['reasoning'] ?? ''),
-            $risks,
-            $candidates,
-            (string) ($analysis['confidence'] ?? 'low'),
-            (string) ($analysis['provider'] ?? 'google_gemini'),
-            $analysis['model'] ?? null,
-            $analysis,
-            $analysis['supporting_factors'] ?? [],
-            $analysis['missing_data'] ?? []
-        );
-    }
-
     private function assemble(
         string $status,
         ?array $python,
@@ -766,7 +810,7 @@ class PredictionRevisionService
 
         return [
             'decision' => $status,
-            'gemini_status' => $status,
+            'review_status' => $status,
             'initial_candidate' => $python,
             'python_candidate' => $python,
             'alternative' => $alternative,

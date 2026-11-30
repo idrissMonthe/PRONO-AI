@@ -2,7 +2,6 @@
 
 namespace Tests\Unit;
 
-use App\Services\AIExplanation\GeminiExplanationService;
 use App\Services\Prediction\MarketNormalizationService;
 use App\Services\Prediction\PredictionRevisionService;
 use PHPUnit\Framework\TestCase;
@@ -35,6 +34,20 @@ class MarketNormalizationTest extends TestCase
         $this->assertFalse(MarketNormalizationService::isCardsMarket('corners_total', 'corners'));
     }
 
+    public function test_identifies_corners_as_low_priority_markets(): void
+    {
+        $this->assertTrue(MarketNormalizationService::isCornersMarket('total_corners', 'corners'));
+        $this->assertTrue(MarketNormalizationService::isCornersMarket('corners_handicap'));
+        $this->assertTrue(MarketNormalizationService::isCornersMarket(null, 'corners'));
+        $this->assertFalse(MarketNormalizationService::isCornersMarket('1N2', 'result'));
+        $this->assertFalse(MarketNormalizationService::isCornersMarket('totals', 'goals'));
+
+        $this->assertTrue(MarketNormalizationService::isLowPriorityMarket('total_corners', 'corners'));
+        $this->assertTrue(MarketNormalizationService::isLowPriorityMarket('total_yellow_cards', 'cards'));
+        $this->assertFalse(MarketNormalizationService::isLowPriorityMarket('totals', 'goals'));
+        $this->assertFalse(MarketNormalizationService::isLowPriorityMarket('1N2', 'result'));
+    }
+
     public function test_formats_user_friendly_selection_labels(): void
     {
         $label1 = MarketNormalizationService::getSelectionLabel('1N2', 'home', 'Paris SG', 'Marseille');
@@ -50,10 +63,46 @@ class MarketNormalizationTest extends TestCase
         $this->assertSame('Les deux équipes marquent', $label4);
     }
 
+    public function test_formats_labels_for_markets_published_by_the_engine(): void
+    {
+        $this->assertSame(
+            'Moins de 2,5 buts en 2e mi-temps',
+            MarketNormalizationService::getSelectionLabel('sh_total_goals', 'under_2_5')
+        );
+        $this->assertSame(
+            'Au moins une équipe ne marque pas en 1re mi-temps',
+            MarketNormalizationService::getSelectionLabel('btts_first_half', 'no')
+        );
+        $this->assertSame(
+            'Marseille +2,5 corners',
+            MarketNormalizationService::getSelectionLabel('corners_handicap', 'away:2.5', 'Paris SG', 'Marseille')
+        );
+        $this->assertSame(
+            'Moins de 2,5 buts — Marseille',
+            MarketNormalizationService::getSelectionLabel('team_totals', 'away:under_2_5', 'Paris SG', 'Marseille')
+        );
+        // `2:home` = ligne +2 sur la différence de buts, `m2:away` = −2.
+        $this->assertSame(
+            'Paris SG +2',
+            MarketNormalizationService::getSelectionLabel('european_handicap', '2:home', 'Paris SG', 'Marseille')
+        );
+        $this->assertSame(
+            'Marseille +2',
+            MarketNormalizationService::getSelectionLabel('european_handicap', 'm2:away', 'Paris SG', 'Marseille')
+        );
+        $this->assertSame(
+            'Plus de 25 tirs',
+            MarketNormalizationService::getSelectionLabel('total_shots', 'over:25.0')
+        );
+        $this->assertSame(
+            'Moins de 9 tirs — Marseille',
+            MarketNormalizationService::getSelectionLabel('team_total_shots', 'away:under:9.0', 'Paris SG', 'Marseille')
+        );
+    }
+
     public function test_candidates_from_result_excludes_none_coverage_and_insufficient_status(): void
     {
-        $geminiMock = $this->createMock(GeminiExplanationService::class);
-        $service = new PredictionRevisionService($geminiMock);
+        $service = new PredictionRevisionService();
 
         $pythonResult = [
             'market_predictions' => [

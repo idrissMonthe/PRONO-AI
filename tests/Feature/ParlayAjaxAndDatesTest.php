@@ -23,8 +23,6 @@ class ParlayAjaxAndDatesTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        config()->set('services.gemini.api_key', 'test-key');
-        config()->set('services.gemini.model', 'test-model');
     }
 
     public function test_parlay_generate_supports_ajax_and_returns_json(): void

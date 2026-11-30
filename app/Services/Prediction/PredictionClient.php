@@ -134,7 +134,7 @@ class PredictionClient
         throw new RuntimeException('Le service d’évaluation est indisponible.');
     }
 
-    public function train(array $matches): array
+    public function train(array $matches, bool $force = false): array
     {
         if (empty($this->secret)) {
             throw new RuntimeException('AI_SERVICE_SECRET is not configured.');
@@ -143,7 +143,7 @@ class PredictionClient
         try {
             $response = Http::timeout(300)
                 ->withHeaders(['X-Service-Secret' => $this->secret])
-                ->post("{$this->baseUrl}/v1/train", ['matches' => $matches]);
+                ->post("{$this->baseUrl}/v1/train", ['matches' => $matches, 'force' => $force]);
 
             if ($response->successful()) return $response->json();
 

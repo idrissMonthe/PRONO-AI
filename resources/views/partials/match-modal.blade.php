@@ -67,23 +67,19 @@
                 </div>
             </div>
 
-            <!-- Barre de Navigation des 4 Onglets -->
+            <!-- Barre de Navigation des Onglets -->
             <div class="px-5 bg-[#141A17] border-b border-[#303A32] flex items-center gap-1 sm:gap-3 overflow-x-auto shrink-0 text-xs font-semibold mono">
                 <button type="button" onclick="switchModalTab('pronostic')" id="tab-btn-pronostic" class="modal-tab-btn py-3 px-3 border-b-2 border-[#C3A16A] text-[#C3A16A] flex items-center gap-1.5 transition-colors cursor-pointer">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path></svg>
                     <span>1. Pronostic</span>
                 </button>
-                <button type="button" onclick="switchModalTab('gemini')" id="tab-btn-gemini" class="modal-tab-btn py-3 px-3 border-b-2 border-transparent text-[#A2ACA3] hover:text-[#F0F0E8] flex items-center gap-1.5 transition-colors cursor-pointer">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
-                    <span>2. Signaux IA</span>
-                </button>
                 <button type="button" onclick="switchModalTab('cotes')" id="tab-btn-cotes" class="modal-tab-btn py-3 px-3 border-b-2 border-transparent text-[#A2ACA3] hover:text-[#F0F0E8] flex items-center gap-1.5 transition-colors cursor-pointer">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-                    <span>3. Cotes</span>
+                    <span>2. Cotes</span>
                 </button>
                 <button type="button" onclick="switchModalTab('forme')" id="tab-btn-forme" class="modal-tab-btn py-3 px-3 border-b-2 border-transparent text-[#A2ACA3] hover:text-[#F0F0E8] flex items-center gap-1.5 transition-colors cursor-pointer">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"></path></svg>
-                    <span>4. Forme</span>
+                    <span>3. Forme</span>
                 </button>
             </div>
 
@@ -93,7 +89,7 @@
                 <div class="text-xs text-[#A2ACA3] mono">Chargement des analyses en direct...</div>
             </div>
 
-            <!-- Corps Défilant du Modal (Contenu des 4 Onglets) -->
+            <!-- Corps Défilant du Modal (Contenu des Onglets) -->
             <div id="modal-body-content" class="p-5 overflow-y-auto space-y-5 hidden">
                 
                 <!-- ───────────────────────────────────────────────────────── -->
@@ -150,17 +146,6 @@
                             </div>
                         </div>
                     </div>
-
-                    <section id="modal-gemini-review" class="hidden p-4 rounded-lg bg-[#141A17] border border-[#303A32] space-y-3" aria-label="Décision Gemini">
-                        <div id="modal-gemini-python" class="space-y-1"></div>
-                        <div class="space-y-1 pt-2 border-t border-[#303A32]/60">
-                            <h3 class="text-xs font-bold uppercase tracking-wider text-[#F0F0E8]">Décision Gemini</h3>
-                            <p id="modal-gemini-status" class="text-sm text-[#C3A16A]"></p>
-                            <p id="modal-gemini-explanation" class="text-xs text-[#A2ACA3] leading-relaxed"></p>
-                            <p class="text-[11px] text-[#A2ACA3]">Une validation Gemini n’est pas une garantie de résultat.</p>
-                        </div>
-                        <div id="modal-gemini-alternative" class="hidden space-y-1 pt-2 border-t border-[#303A32]/60"></div>
-                    </section>
 
                     <!-- Grille Marchés Dérivés & Top Scores -->
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -224,50 +209,6 @@
                                 <!-- Généré dynamiquement en JS -->
                             </table>
                         </div>
-                    </div>
-                </div>
-
-                <!-- ───────────────────────────────────────────────────────── -->
-                <!-- ONGLET 2 : SIGNAUX IA GEMINI                              -->
-                <!-- ───────────────────────────────────────────────────────── -->
-                <div id="modal-tab-content-gemini" class="space-y-4 hidden">
-                    <div class="p-4 rounded-lg bg-[#141A17] border border-[#303A32] space-y-3">
-                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-[#303A32]/60">
-                            <div class="flex items-center gap-2">
-                                <span class="w-2.5 h-2.5 rounded-full bg-[#88B69A]"></span>
-                                <span class="text-xs font-bold text-[#F0F0E8]">Synthèse Explicative en Français</span>
-                            </div>
-                            <div class="flex items-center gap-2 mono text-[10px]">
-                                <span id="modal-ai-model-badge" class="px-2 py-0.5 rounded bg-[#C3A16A]/20 text-[#C3A16A] border border-[#C3A16A]/30">
-                                    gemini-2.5-flash
-                                </span>
-                                <span id="modal-ai-verified-badge" class="px-2 py-0.5 rounded bg-[#88B69A]/20 text-[#88B69A]">
-                                    ✓ Données Vérifiées
-                                </span>
-                            </div>
-                        </div>
-
-                        <!-- Texte Généré par Gemini -->
-                        <div id="modal-ai-text" class="text-xs text-[#F0F0E8] leading-relaxed whitespace-pre-line p-3.5 rounded bg-[#101513] border border-[#303A32]/60 font-sans">
-                            Analyse en cours...
-                        </div>
-
-                        <!-- Clause de Transparence -->
-                        <div class="p-2.5 rounded bg-[#101513] border border-[#303A32]/40 text-[11px] text-[#A2ACA3] flex items-center gap-2">
-                            <svg class="w-4 h-4 text-[#C3A16A] shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-                            <span>L’IA explicative ne devine aucun résultat. Elle interprète fidèlement les buts attendus et les marges calculées par les modèles mathématiques.</span>
-                        </div>
-                    </div>
-
-                    <!-- Question Interactive à Gemini -->
-                    <div class="p-4 rounded-lg bg-[#141A17] border border-[#303A32] space-y-2.5">
-                        <label class="block text-xs font-bold text-[#F0F0E8] uppercase tracking-wider mono">Poser une question sur cette rencontre</label>
-                        <form id="modal-ai-question-form" class="flex gap-2">
-                            <input type="text" id="modal-ai-question-input" placeholder="Ex: Quel est le principal facteur d'incertitude sur ce match ?" class="flex-1 bg-[#101513] border border-[#303A32] rounded-md px-3 py-2 text-xs text-[#F0F0E8] placeholder-[#A2ACA3]/50 focus:border-[#C3A16A] focus:outline-none">
-                            <button type="submit" id="modal-ai-btn-submit" class="px-4 py-2 bg-[#222B25] border border-[#303A32] hover:border-[#C3A16A] text-[#C3A16A] font-bold rounded-md text-xs transition-colors mono cursor-pointer">
-                                Analyser
-                            </button>
-                        </form>
                     </div>
                 </div>
 
@@ -411,7 +352,7 @@
     });
 
     function switchModalTab(tabName) {
-        const tabs = ['pronostic', 'gemini', 'cotes', 'forme'];
+        const tabs = ['pronostic', 'cotes', 'forme'];
         tabs.forEach(t => {
             const btn = document.getElementById(`tab-btn-${t}`);
             const content = document.getElementById(`modal-tab-content-${t}`);
@@ -467,7 +408,6 @@
     function renderModalData(data) {
         const info = data.match_info;
         const pronostic = data.pronostic;
-        const signaux = data.signaux_ia;
         const cotes = data.cotes;
         const forme = data.forme;
 
@@ -530,74 +470,6 @@
         renderProbabilityCard('home', pHome);
         renderProbabilityCard('draw', pDraw);
         renderProbabilityCard('away', pAway);
-
-        const geminiReview = pronostic.gemini_review || null;
-        const geminiBox = document.getElementById('modal-gemini-review');
-        const geminiPython = document.getElementById('modal-gemini-python');
-        const geminiAlternative = document.getElementById('modal-gemini-alternative');
-        if (geminiReview && geminiReview.status) {
-            geminiBox.classList.remove('hidden');
-            geminiPython.replaceChildren();
-            if (geminiReview.python) {
-                const title = document.createElement('h3');
-                title.className = 'text-xs font-bold uppercase tracking-wider text-[#F0F0E8]';
-                title.textContent = 'Pronostic Python';
-                const pick = document.createElement('p');
-                pick.className = 'text-sm text-[#F0F0E8]';
-                pick.textContent = geminiReview.python.label || geminiReview.python.selection || '';
-                const meta = document.createElement('p');
-                meta.className = 'text-[11px] text-[#A2ACA3] mono';
-                meta.textContent = 'Marché ' + (geminiReview.python.market || '—')
-                    + ' · sélection ' + (geminiReview.python.selection || '—')
-                    + ' · probabilité ' + (geminiReview.python.probability_label || 'Non calculée')
-                    + ' · origine ' + (geminiReview.python.origin_label || 'Python');
-                geminiPython.append(title, pick, meta);
-            }
-            document.getElementById('modal-gemini-status').textContent = geminiReview.status_label || 'Validation non effectuée';
-            document.getElementById('modal-gemini-explanation').textContent = geminiReview.explanation || '';
-            geminiAlternative.replaceChildren();
-            if (geminiReview.alternative) {
-                geminiAlternative.classList.remove('hidden');
-                const title = document.createElement('h3');
-                title.className = 'text-xs font-bold uppercase tracking-wider text-[#F0F0E8]';
-                title.textContent = 'Proposition de Gemini';
-                const pick = document.createElement('p');
-                pick.className = 'text-sm text-[#F0F0E8]';
-                pick.textContent = geminiReview.alternative.label || geminiReview.alternative.selection || '';
-                const probability = geminiReview.alternative.origin === 'PYTHON'
-                    ? (geminiReview.alternative.probability_label || 'Non calculée par Python')
-                    : (geminiReview.alternative.ai_probability_label || 'probabilité non calculée');
-                const meta = document.createElement('p');
-                meta.className = 'text-[11px] text-[#A2ACA3] mono';
-                meta.textContent = 'Marché ' + (geminiReview.alternative.market || '—')
-                    + ' · sélection ' + (geminiReview.alternative.selection || '—')
-                    + ' · ' + (geminiReview.alternative.origin === 'PYTHON' ? 'probabilité Python ' : 'estimation IA ')
-                    + probability
-                    + ' · origine ' + (geminiReview.alternative.origin_label || 'Estimation IA');
-                geminiAlternative.append(title, pick, meta);
-                if (geminiReview.alternative.justification) {
-                    const reason = document.createElement('p');
-                    reason.className = 'text-xs text-[#A2ACA3] leading-relaxed';
-                    reason.textContent = geminiReview.alternative.justification;
-                    geminiAlternative.append(reason);
-                }
-                if (Array.isArray(geminiReview.alternative.risks) && geminiReview.alternative.risks.length) {
-                    const risks = document.createElement('p');
-                    risks.className = 'text-[11px] text-[#A2ACA3]';
-                    risks.textContent = 'Risques : ' + geminiReview.alternative.risks.join(', ');
-                    geminiAlternative.append(risks);
-                }
-            } else {
-                geminiAlternative.classList.add('hidden');
-            }
-        } else {
-            geminiBox.classList.add('hidden');
-            geminiPython.replaceChildren();
-            geminiAlternative.replaceChildren();
-            geminiAlternative.classList.add('hidden');
-            document.getElementById('modal-gemini-status').textContent = '';
-            document.getElementById('modal-gemini-explanation').textContent = '';
-        }
 
         if (probs.home && probs.home.ci80 && probs.home.ci80.length === 2) {
             document.getElementById('card-ci80-home').innerText = `${Math.round(probs.home.ci80[0]*100)}% – ${Math.round(probs.home.ci80[1]*100)}%`;
@@ -721,11 +593,6 @@
             heatmap.innerHTML = '<tbody><tr><td class="p-3 text-xs text-[#A2ACA3]">Matrice indisponible</td></tr></tbody>';
         }
 
-        // ────────────────── TAB 2: SIGNAUX IA GEMINI ──────────────────
-        document.getElementById('modal-ai-text').textContent = signaux.text || 'Analyse indisponible.';
-        document.getElementById('modal-ai-model-badge').innerText = signaux.model || 'gemini-2.5-flash';
-        document.getElementById('modal-ai-verified-badge').innerText = signaux.verified ? '✓ Données Vérifiées' : 'Gabarit de Repli';
-
         // ────────────────── TAB 3: COTES RÉELLES ──────────────────
         const oddsTable = document.getElementById('modal-odds-table-body');
         oddsTable.innerHTML = '';
@@ -840,42 +707,4 @@
             h2hList.innerHTML = '<div class="text-[11px] text-[#A2ACA3] p-1">Aucune confrontation directe enregistrée dans la base actuelle.</div>';
         }
     }
-
-    // Gestion du formulaire de question interactive à Gemini dans le modal
-    document.getElementById('modal-ai-question-form').addEventListener('submit', function(e) {
-        e.preventDefault();
-        if (!currentModalMatchId) return;
-
-        const input = document.getElementById('modal-ai-question-input');
-        const q = input.value.trim();
-        if (!q) return;
-
-        const btn = document.getElementById('modal-ai-btn-submit');
-        const textContainer = document.getElementById('modal-ai-text');
-
-        btn.innerText = 'Calcul...';
-        btn.disabled = true;
-
-        fetch(`/matches/${currentModalMatchId}/ask`, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content || '',
-                'Accept': 'application/json'
-            },
-            body: JSON.stringify({ question: q, mode: 'expert' })
-        })
-        .then(res => res.json())
-        .then(data => {
-            textContainer.textContent = data.text;
-            input.value = '';
-        })
-        .catch(err => {
-            console.error('Erreur assistant IA:', err);
-        })
-        .finally(() => {
-            btn.innerText = 'Analyser';
-            btn.disabled = false;
-        });
-    });
 </script>

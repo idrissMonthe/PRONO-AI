@@ -159,16 +159,13 @@
                     </div>
                 </div>
 
-                <!-- Analyse & Avertissement de Risque de l'IA Gemini -->
+                <!-- Analyse & Avertissement de Risque du Combiné -->
                 @if(!empty($parlay->ai_analysis))
                     <div class="p-3.5 rounded bg-[#181F1B] border border-[#303A32] space-y-2">
                         <div class="flex items-center justify-between text-xs pb-1.5 border-b border-[#303A32]/40">
                             <span class="font-semibold text-[#C3A16A] flex items-center gap-1.5">
                                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
-                                Analyse du Risque par l'IA Explicative
-                            </span>
-                            <span class="text-[10px] text-[#A2ACA3] mono">
-                                {{ $parlay->ai_model_used }}
+                                Analyse du Risque du Combiné
                             </span>
                         </div>
                         <div class="text-xs text-[#F0F0E8] leading-relaxed whitespace-pre-line">

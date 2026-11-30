@@ -22,8 +22,6 @@ class MatchModalAndFiltersTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        config()->set('services.gemini.api_key', 'test-key');
-        config()->set('services.gemini.model', 'test-model');
     }
 
     public function test_matches_page_filters_by_today_in_africa_douala_timezone(): void
@@ -197,7 +195,6 @@ class MatchModalAndFiltersTest extends TestCase
         $response->assertJsonStructure([
             'match_info' => ['id', 'home_team', 'away_team', 'league', 'match_date_douala', 'status', 'data_source'],
             'pronostic' => ['expected_goals', 'probabilities', 'markets', 'top_scores', 'model'],
-            'signaux_ia' => ['text', 'provider', 'verified'],
             'cotes' => ['has_odds', 'summary'],
             'forme' => ['home_form_letters', 'away_form_letters'],
         ]);

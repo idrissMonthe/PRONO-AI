@@ -32,7 +32,6 @@ class CoverageExpansionTest extends TestCase
         config()->set('services.prediction.allow_limited_data', true);
         config()->set('services.hybrid_prediction.mode', 'ASSISTED');
         config()->set('services.hybrid_prediction.allow_ai_in_parlays', true);
-        config()->set('services.gemini.api_key', null);
         config()->set('services.ai_service.secret', 'test-ai-secret');
         config()->set('services.ai_service.url', 'http://127.0.0.1:8001');
     }
@@ -491,7 +490,7 @@ class CoverageExpansionTest extends TestCase
         $this->assertGreaterThanOrEqual(0.55, (float) $published->published_probability);
         $this->assertLessThanOrEqual(0.85, (float) $published->published_probability);
         // Le statut porte l'origine réelle de l'analyse : Python seul ou
-        // Python enrichi par la revue Gemini.
+        // Python enrichi par la revue locale.
         $this->assertContains($match->fresh()->analysis_status, ['PYTHON_READY', 'HYBRID_READY']);
     }
 }

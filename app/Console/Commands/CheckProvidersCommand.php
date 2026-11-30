@@ -18,7 +18,7 @@ class CheckProvidersCommand extends Command
     protected $signature = 'oracle:check-providers
                             {--json : Sortie JSON pour les scripts de déploiement}';
 
-    protected $description = 'Teste la connectivité sortante vers football-data.org, API-Football, The Odds API et Gemini';
+    protected $description = 'Teste la connectivité sortante vers football-data.org, API-Football et The Odds API';
 
     public function handle(): int
     {
@@ -45,14 +45,6 @@ class CheckProvidersCommand extends Command
                 'headers' => [],
                 'query' => array_filter(['apiKey' => (string) config('services.the_odds_api.api_key')]),
                 'configured' => (string) config('services.the_odds_api.api_key') !== '',
-            ],
-            [
-                'provider' => 'Google Gemini',
-                'domain' => 'generativelanguage.googleapis.com',
-                'url' => 'https://generativelanguage.googleapis.com/v1beta/models',
-                'headers' => [],
-                'query' => array_filter(['key' => (string) config('services.gemini.api_key')]),
-                'configured' => (string) config('services.gemini.api_key') !== '',
             ],
         ];
 

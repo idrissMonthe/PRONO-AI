@@ -67,6 +67,34 @@ class MarketNormalizationService
     ];
 
     /**
+     * Familles de marchés considérées comme corners.
+     */
+    public const CORNERS_FAMILIES = [
+        'corners',
+    ];
+
+    public const SHOTS_MARKET_IDS = [
+        'shots_total',
+        'shots_on_target_total',
+        'team_total_shots',
+        'team_shots_on_target_total',
+        'shots_handicap',
+    ];
+
+    public const CORNERS_MARKET_IDS = [
+        'total_corners',
+        'corners_total',
+        'team_total_corners',
+        'corners_handicap',
+        'most_corners',
+        'first_corner',
+        'last_corner',
+        'corner_intervals',
+        'ht_corners',
+        'corners_result_combo',
+    ];
+
+    /**
      * Normalise un identifiant de marché vers la forme canonique Laravel.
      */
     public static function normalizeMarketId(string $marketId): string
@@ -96,6 +124,59 @@ class MarketNormalizationService
         }
 
         return false;
+    }
+
+    /**
+     * Vérifie si un marché ou une famille correspond à des tirs.
+     */
+    public static function isShotsMarket(?string $marketId, ?string $family = null): bool
+    {
+        if ($family !== null && strtolower($family) === 'shots') {
+            return true;
+        }
+
+        if ($marketId !== null) {
+            $m = strtolower(trim($marketId));
+            if (in_array($m, self::SHOTS_MARKET_IDS, true)) {
+                return true;
+            }
+            if (str_contains($m, 'shot') || str_contains($m, 'tir')) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Vérifie si un marché ou une famille correspond à des corners.
+     */
+    public static function isCornersMarket(?string $marketId, ?string $family = null): bool
+    {
+        if ($family !== null && in_array(strtolower($family), self::CORNERS_FAMILIES, true)) {
+            return true;
+        }
+
+        if ($marketId !== null) {
+            $m = strtolower(trim($marketId));
+            if (in_array($m, self::CORNERS_MARKET_IDS, true)) {
+                return true;
+            }
+            if (str_contains($m, 'corner')) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Marchés secondaires (cartons, corners) : ils restent disponibles mais ne
+     * doivent jamais passer devant un marché de football classique.
+     */
+    public static function isLowPriorityMarket(?string $marketId, ?string $family = null): bool
+    {
+        return self::isCardsMarket($marketId, $family) || self::isCornersMarket($marketId, $family);
     }
 
     /**
@@ -166,6 +247,9 @@ class MarketNormalizationService
             },
             'totals' => self::formatTotalsLabel($selection, $line),
             'team_totals' => self::formatTeamTotalsLabel($selection, $home, $away),
+            'team_total_shots' => self::formatTeamCountLabel('tirs', $selection, $home, $away),
+            'european_handicap' => self::formatEuropeanHandicapLabel($selection, $home, $away),
+            'corners_handicap' => self::formatCornersHandicapLabel($selection, $home, $away),
             'half_time_result' => match ($selection) {
                 'home' => $home.' mène à la mi-temps',
                 'draw' => 'Match nul à la mi-temps',
@@ -173,6 +257,12 @@ class MarketNormalizationService
                 default => null,
             },
             'half_time_totals' => self::formatHalfTimeTotalsLabel($selection, $line),
+            'btts_first_half' => match ($selection) {
+                'yes' => 'Les deux équipes marquent en 1re mi-temps',
+                'no' => 'Au moins une équipe ne marque pas en 1re mi-temps',
+                default => null,
+            },
+            'sh_total_goals' => self::formatSecondHalfTotalsLabel($selection, $line),
             'half_time_double_chance' => match ($selection) {
                 '1X' => $home.' ou nul à la mi-temps',
                 'X2' => $away.' ou nul à la mi-temps',
@@ -245,20 +335,94 @@ class MarketNormalizationService
             return $prefix.str_replace('.', ',', $parts[3]).' buts — '.$team;
         }
 
+        // Les moteurs écrivent aussi la sélection sous la forme `home:over_2_5`.
+        if (preg_match('/^(home|away)[:_](over|under)[:_]?(\d+(?:[._]\d+)?)$/i', $selection, $parts)) {
+            $team = strtolower($parts[1]) === 'home' ? $home : $away;
+            $prefix = strtolower($parts[2]) === 'over' ? 'Plus de ' : 'Moins de ';
+
+            return $prefix.self::formatLineNumber($parts[3]).' buts — '.$team;
+        }
+
         return null;
     }
 
     private static function formatCountLabel(string $item, string $selection, ?float $line): ?string
     {
-        if (preg_match('/^(over|under)_(\d+(?:\.\d+)?)$/', $selection, $m)) {
+        if (preg_match('/^(over|under)[:_](\d+(?:[._]\d+)?)$/', $selection, $m)) {
             $prefix = $m[1] === 'over' ? 'Plus de ' : 'Moins de ';
 
-            return $prefix.str_replace('.', ',', $m[2]).' '.$item;
+            return $prefix.self::formatLineNumber($m[2]).' '.$item;
         }
         if ($line !== null && in_array($selection, ['over', 'under'], true)) {
             $prefix = $selection === 'over' ? 'Plus de ' : 'Moins de ';
 
             return $prefix.str_replace('.', ',', (string) $line).' '.$item;
+        }
+
+        return null;
+    }
+
+    /** Écriture française d'une ligne : `2_5` et `2.5` deviennent « 2,5 », `25.0` devient « 25 ». */
+    private static function formatLineNumber(string $raw): string
+    {
+        $normalized = str_replace(['_', '.'], ',', $raw);
+
+        return str_contains($normalized, ',') ? rtrim(rtrim($normalized, '0'), ',') : $normalized;
+    }
+
+    private static function formatTeamCountLabel(string $item, string $selection, string $home, string $away): ?string
+    {
+        if (preg_match('/^(home|away)[:_](over|under)[:_]?(\d+(?:[._]\d+)?)$/i', $selection, $parts)) {
+            $team = strtolower($parts[1]) === 'home' ? $home : $away;
+            $prefix = strtolower($parts[2]) === 'over' ? 'Plus de ' : 'Moins de ';
+
+            return $prefix.self::formatLineNumber($parts[3]).' '.$item.' — '.$team;
+        }
+
+        return null;
+    }
+
+    private static function formatSecondHalfTotalsLabel(string $selection, ?float $line): ?string
+    {
+        $base = self::formatTotalsLabel($selection, $line);
+
+        return $base ? $base.' en 2e mi-temps' : null;
+    }
+
+    /**
+     * Handicap européen : `EH_HOME_-2` ou `2:home` / `m2:away`.
+     * La ligne porte sur la différence de buts du domicile, `m2` = −2 :
+     * même convention que le règlement des pronostics.
+     */
+    private static function formatEuropeanHandicapLabel(string $selection, string $home, string $away): ?string
+    {
+        if (preg_match('/^EH_(HOME|AWAY|DRAW)_(-?\d+)$/', $selection, $parts)) {
+            $value = (int) $parts[2];
+
+            return match ($parts[1]) {
+                'HOME' => $home.' '.($value >= 0 ? '+' : '').$value.' (handicap européen)',
+                'AWAY' => $away.' '.($value >= 0 ? '+' : '').$value.' (handicap européen)',
+                default => 'Match nul '.($value >= 0 ? '+' : '').$value.' (handicap européen)',
+            };
+        }
+
+        if (preg_match('/^(m?\d+(?:_\d+)?):(home|draw|away)$/', $selection, $parts)) {
+            $line = (float) str_replace(['m', '_'], ['-', '.'], $parts[1]);
+
+            return match ($parts[2]) {
+                'home' => $home.' '.($line >= 0 ? '+' : '').$line,
+                'away' => $away.' '.(-$line >= 0 ? '+' : '').(-$line),
+                default => 'Handicap nul '.($line >= 0 ? '+' : '').$line,
+            };
+        }
+
+        return null;
+    }
+
+    private static function formatCornersHandicapLabel(string $selection, string $home, string $away): ?string
+    {
+        if (preg_match('/^(home|away):(-?\d+(?:\.\d+)?)$/', $selection, $parts)) {
+            return ($parts[1] === 'home' ? $home : $away).' '.($parts[2] >= 0 ? '+' : '').str_replace('.', ',', $parts[2]).' corners';
         }
 
         return null;

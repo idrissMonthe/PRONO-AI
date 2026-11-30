@@ -2,7 +2,6 @@
 
 namespace App\Providers;
 
-use App\Services\AIExplanation\GeminiExplanationService;
 use App\Services\FootballData\FootballDataService;
 use App\Services\Integrity\HashChainService;
 use App\Services\Odds\OddsService;
@@ -35,15 +34,9 @@ class AppServiceProvider extends ServiceProvider
             return new OddsService($app->make(PredictionClient::class));
         });
 
-        // Google Gemini AI explanation service
-        $this->app->singleton(GeminiExplanationService::class, function ($app) {
-            return new GeminiExplanationService();
-        });
-
         // Combinés & parlays probabilistes
         $this->app->singleton(ParlayService::class, function ($app) {
             return new ParlayService(
-                $app->make(GeminiExplanationService::class),
                 $app->make(PredictionRevisionService::class),
                 $app->make(MarketDiversitySelector::class)
             );
@@ -65,8 +58,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        // Les routes qui interrogent Gemini ou lancent un calcul lourd
-        // consomment du crédit fournisseur : on les borne par IP.
+        // Les routes qui lancent un calcul lourd sont bornées par IP.
         RateLimiter::for('ai', fn (Request $request) => Limit::perMinute(8)->by($request->ip()));
         RateLimiter::for('heavy', fn (Request $request) => Limit::perMinute(4)->by($request->ip()));
         RateLimiter::for('writes', fn (Request $request) => Limit::perMinute(30)->by($request->ip()));

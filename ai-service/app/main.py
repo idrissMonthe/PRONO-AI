@@ -320,7 +320,7 @@ def train(req: TrainRequest):
     try:
         ordered = sorted(training_rows, key=lambda row: row.days_ago)
         accepted = True
-        if champion_model.is_fitted and len(ordered) >= 25:
+        if champion_model.is_fitted and len(ordered) >= 25 and not req.force:
             split = max(5, len(ordered) // 5)
             recent, older = ordered[:split], ordered[split:]
             if len(older) >= 5:

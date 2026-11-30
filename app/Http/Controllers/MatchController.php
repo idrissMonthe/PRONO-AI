@@ -6,8 +6,8 @@ use App\Models\FootballMatch;
 use App\Models\League;
 use App\Models\OddsSnapshot;
 use App\Models\Prediction;
-use App\Services\AIExplanation\GeminiExplanationService;
 use App\Services\Odds\OddsService;
+use App\Services\Prediction\MarketNormalizationService;
 use App\Services\Prediction\PredictionClient;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -218,10 +218,9 @@ class MatchController extends Controller
     public function modalData(
         int $id,
         OddsService $oddsService,
-        PredictionClient $predictionClient,
-        GeminiExplanationService $geminiService
+        PredictionClient $predictionClient
     ): JsonResponse {
-        $data = $this->prepareMatchFullData($id, $oddsService, $predictionClient, $geminiService);
+        $data = $this->prepareMatchFullData($id, $oddsService, $predictionClient);
 
         return response()->json($data);
     }
@@ -232,19 +231,19 @@ class MatchController extends Controller
     public function show(
         int $id,
         OddsService $oddsService,
-        PredictionClient $predictionClient,
-        GeminiExplanationService $geminiService
+        PredictionClient $predictionClient
     ) {
-        $data = $this->prepareMatchFullData($id, $oddsService, $predictionClient, $geminiService);
+        $data = $this->prepareMatchFullData($id, $oddsService, $predictionClient);
 
         return view('matches.show', [
             'match'         => $data['match_model'],
             'prediction'    => $data['match_model']->officialPrediction,
+            'publishedPick' => $this->publishedPick($data['match_model'], $data['match_model']->officialPrediction),
+            'replayPick'    => $this->replayPick($data['match_model']),
             'predData'      => $data['pronostic'],
             'scoreMatrix'   => $data['score_matrix'],
             'devigAnalysis' => $data['cotes']['devig_analysis'] ?? null,
             'marketOdds'    => $data['cotes']['markets'] ?? [],
-            'aiExplanation' => $data['signaux_ia'],
             'homeRating'    => $data['forme']['home_elo'] ?? null,
             'awayRating'    => $data['forme']['away_elo'] ?? null,
             'homeForm'      => $data['forme']['home_form_string'] ?? 'Non mesurée',
@@ -253,13 +252,89 @@ class MatchController extends Controller
     }
 
     /**
+     * Sélection réellement publiée avant le coup d'envoi, telle qu'elle a été
+     * enregistrée : la fiche match n'affichait que les probabilités recalculées,
+     * jamais le pronostic qui a produit le verdict de la page résultats.
+     */
+    private function publishedPick(FootballMatch $match, ?Prediction $prediction): ?array
+    {
+        if (! $prediction) {
+            return null;
+        }
+
+        $market = (string) ($prediction->published_market ?? '');
+        $selection = (string) ($prediction->published_selection ?? '');
+
+        if ($market === '' || $selection === '') {
+            return null;
+        }
+
+        $home = (string) ($match->homeTeam->name ?? $match->homeTeam->short_name ?? 'Domicile');
+        $away = (string) ($match->awayTeam->name ?? $match->awayTeam->short_name ?? 'Extérieur');
+        $line = $prediction->published_line !== null ? (float) $prediction->published_line : null;
+
+        $label = MarketNormalizationService::getSelectionLabel($market, $selection, $home, $away, $line)
+            ?? ucfirst(str_replace(['_', ':'], ' ', $market.' '.$selection));
+
+        $evaluation = $prediction->evaluations->firstWhere('market_key', 'published');
+        $status = $evaluation && in_array($evaluation->status, ['WON', 'LOST', 'PUSH'], true)
+            ? (string) $evaluation->status
+            : null;
+
+        $probability = $prediction->published_probability !== null
+            ? (float) $prediction->published_probability
+            : null;
+
+        return [
+            'label' => $label,
+            'market' => $market,
+            'selection' => $selection,
+            'probability' => ($probability !== null && $probability > 0 && $probability < 1) ? $probability : null,
+            'status' => $status,
+            'actual_label' => $evaluation->actual_label ?? null,
+            'published_at' => $prediction->created_at,
+        ];
+    }
+
+    /**
+     * Pronostic reconstitué après coup pour une rencontre qui n'avait reçu
+     * aucun pronostic officiel. Il est présenté séparément : ce n'est ni une
+     * publication d'avant-match, ni une ligne des statistiques officielles.
+     */
+    private function replayPick(FootballMatch $match): ?array
+    {
+        $replay = $match->replayPrediction;
+
+        if (! $replay) {
+            return null;
+        }
+
+        $probability = $replay->probability !== null ? (float) $replay->probability : null;
+
+        return [
+            'label' => $replay->label,
+            'market' => $replay->market,
+            'selection' => $replay->selection,
+            'probability' => ($probability !== null && $probability > 0 && $probability < 1) ? $probability : null,
+            'verdict' => $replay->verdict,
+            'verdict_label' => $replay->verdictLabel(),
+            'actual_label' => $replay->actual_label,
+            'is_abstention' => $replay->isAbstention(),
+            'model_version' => $replay->model_version,
+            'quality_tier' => $replay->quality_tier,
+            'confidence_tier' => $replay->confidence_tier,
+            'cutoff' => $replay->data_cutoff_utc,
+            'replayed_at' => $replay->created_at,
+        ];
+    }
+
+    /**
      * Prépare l'ensemble des données d'un match réparties sur les 4 onglets fonctionnels.
      */
     protected function prepareMatchFullData(
         int $id,
         OddsService $oddsService,
-        PredictionClient $predictionClient,
-        GeminiExplanationService $geminiService
+        PredictionClient $predictionClient
     ): array {
         $tz = 'Africa/Douala';
 
@@ -270,12 +345,20 @@ class MatchController extends Controller
             'season',
             'officialPrediction.hashChain',
             'officialPrediction.modelVersion',
+            'officialPrediction.evaluations',
+            'replayPrediction',
             'oddsSnapshots.bookmaker',
             'oddsSnapshots.market',
             'stats',
         ])->findOrFail($id);
 
         $prediction = $match->officialPrediction;
+
+        // Les JSON internes de la prédiction et les métriques historiques de
+        // version ne sont pas des données d'affichage : ils ne sont jamais
+        // sérialisés dans la charge du modal.
+        $prediction?->makeHidden(['market_metrics_json']);
+        $prediction?->modelVersion?->makeHidden(['validation_metrics']);
 
         // ─────────────────────────────────────────────────────────────────────
         // TAB 1: PRONOSTIC (Calculs modèles Python Dixon-Coles / Poisson)
@@ -322,7 +405,7 @@ class MatchController extends Controller
                 'status'          => $prediction->is_abstained ? 'insufficient_data' : 'ok',
                 'availability_status' => $match->analysis_status ?? 'LIMITED_DATA',
                 'prediction_origin' => $prediction->prediction_origin ?? 'PYTHON_ESTIMATE',
-                'gemini_review' => \App\Services\Prediction\PredictionRevisionService::presentationFromPrediction($prediction),
+                'review' => \App\Services\Prediction\PredictionRevisionService::presentationFromPrediction($prediction),
                 'source_model' => $prediction->source_model,
                 'missing_data' => $prediction->missing_data_json ?? [],
                 'uncertainty' => $prediction->uncertainty_tier ?? 'low',
@@ -336,21 +419,6 @@ class MatchController extends Controller
         // La grille n'est affichée que si le moteur l'a réellement fournie.
         // Aucun xG de repli et aucun rho inventé ne servent à la reconstruire.
         $scoreMatrix = $this->providedScoreMatrix($predData);
-
-        // ─────────────────────────────────────────────────────────────────────
-        // TAB 2: SIGNAUX IA GEMINI (Contextuel, contrôlé et sourcé)
-        // ─────────────────────────────────────────────────────────────────────
-        $aiContext = [
-            'home_team'      => $match->homeTeam->name,
-            'away_team'      => $match->awayTeam->name,
-            'match_date'     => $match->match_date_utc->timezone($tz)->format('d/m/Y à H:i') . ' (WAT)',
-            'expected_goals' => $predData['expected_goals'],
-            'probabilities'  => $predData['probabilities'],
-            'top_scores'     => $predData['top_scores'],
-            'quality'        => $predData['quality'],
-        ];
-
-        $aiExplanation = $geminiService->explainMatch($aiContext, 'beginner');
 
         // ─────────────────────────────────────────────────────────────────────
         // TAB 3: COTES RÉELLES & DÉVIGEAGE (Shin / Multiplicatif)
@@ -454,12 +522,20 @@ class MatchController extends Controller
         $awayForm = $buildTeamForm($match->away_team_id);
 
         // Confrontations directes (H2H)
+        // Les deux orientations doivent être regroupées : sans parenthèses,
+        // SQL lisait « A OR (B AND status = FINISHED) » et laissait remonter
+        // la rencontre en cours dans l'historique des confrontations.
         $h2hMatches = FootballMatch::where(function ($q) use ($match) {
-            $q->where('home_team_id', $match->home_team_id)->where('away_team_id', $match->away_team_id);
-        })->orWhere(function ($q) use ($match) {
-            $q->where('home_team_id', $match->away_team_id)->where('away_team_id', $match->home_team_id);
+            $q->where(function ($oriented) use ($match) {
+                $oriented->where('home_team_id', $match->home_team_id)->where('away_team_id', $match->away_team_id);
+            })->orWhere(function ($oriented) use ($match) {
+                $oriented->where('home_team_id', $match->away_team_id)->where('away_team_id', $match->home_team_id);
+            });
         })
+        ->where('id', '!=', $match->id)
         ->where('status', 'FINISHED')
+        ->whereNotNull('home_score')
+        ->whereNotNull('away_score')
         ->orderByDesc('match_date_utc')
         ->take(5)
         ->get()
@@ -494,7 +570,6 @@ class MatchController extends Controller
             ],
             'pronostic'    => $predData,
             'score_matrix' => $scoreMatrix,
-            'signaux_ia'   => $aiExplanation,
             'cotes'        => [
                 'has_odds'       => ($homeOdds && $drawOdds && $awayOdds),
                 'summary'        => $oddsSummary,
@@ -513,47 +588,6 @@ class MatchController extends Controller
                 'h2h'               => $h2hMatches,
             ],
         ];
-    }
-
-    public function askAssistant(Request $request, int $id, GeminiExplanationService $geminiService)
-    {
-        $data = $request->validate([
-            'question' => ['nullable', 'string', 'max:1000'],
-            'mode' => ['nullable', 'in:beginner,expert'],
-        ]);
-        $match = FootballMatch::with(['homeTeam', 'awayTeam', 'officialPrediction'])->findOrFail($id);
-        $pred = $match->officialPrediction;
-
-        $context = [
-            'home_team'      => $match->homeTeam->name,
-            'away_team'      => $match->awayTeam->name,
-            'expected_goals' => [
-                'home' => $this->nonNegativeNumber($pred?->home_lambda),
-                'away' => $this->nonNegativeNumber($pred?->away_lambda),
-            ],
-            'probabilities' => [
-                'home' => ['p' => $this->unitProbability($pred?->prob_home)],
-                'draw' => ['p' => $this->unitProbability($pred?->prob_draw)],
-                'away' => ['p' => $this->unitProbability($pred?->prob_away)],
-            ],
-            'top_scores' => is_array($pred?->top_scores_json) ? $pred->top_scores_json : [],
-            'quality'    => ['score' => $this->nonNegativeNumber($pred?->quality_score)],
-            'missing_data' => array_values(array_filter([
-                $this->nonNegativeNumber($pred?->home_lambda) === null ? 'expected_goals_home' : null,
-                $this->nonNegativeNumber($pred?->away_lambda) === null ? 'expected_goals_away' : null,
-                $this->unitProbability($pred?->prob_home) === null ? 'probability_home' : null,
-                $this->unitProbability($pred?->prob_draw) === null ? 'probability_draw' : null,
-                $this->unitProbability($pred?->prob_away) === null ? 'probability_away' : null,
-                ! is_array($pred?->top_scores_json) || $pred->top_scores_json === [] ? 'top_scores' : null,
-            ])),
-        ];
-
-        $mode = $data['mode'] ?? 'beginner';
-        $question = $data['question'] ?? null;
-
-        $res = $geminiService->explainMatch($context, $mode, $question);
-
-        return response()->json($res);
     }
 
     public function simulateWhatIf(Request $request, int $id, PredictionClient $predictionClient)

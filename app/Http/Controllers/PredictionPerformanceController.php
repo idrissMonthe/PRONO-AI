@@ -17,7 +17,10 @@ class PredictionPerformanceController extends Controller
             'market' => ['nullable', 'string', 'max:30'],
         ]);
 
+        // Les évaluations d'alternatives ne portent pas sur un marché publié :
+        // elles ne font pas partie des statistiques de performance.
         $query = PredictionEvaluation::with(['match.homeTeam', 'match.awayTeam', 'match.league', 'prediction.modelVersion'])
+            ->where('market_group', 'not like', '%_ALT%')
             ->orderByDesc('evaluated_at_utc');
 
         if (! empty($data['status'])) {
@@ -37,6 +40,7 @@ class PredictionPerformanceController extends Controller
 
         $marketStats = PredictionEvaluation::query()
             ->whereIn('status', ['WON', 'LOST'])
+            ->where('market_group', 'not like', '%_ALT%')
             ->selectRaw("market_group, COUNT(*) as total, SUM(CASE WHEN status = 'WON' THEN 1 ELSE 0 END) as won")
             ->groupBy('market_group')
             ->orderByDesc('total')
@@ -55,14 +59,16 @@ class PredictionPerformanceController extends Controller
             ->orderByDesc('updated_at')
             ->get()
             ->flatMap(function (ModelVersion $model): array {
-                return collect($model->validation_metrics['markets'] ?? [])->map(fn (array $metrics, string $market) => [
-                    'model' => $model->version_name,
-                    'market' => $market,
-                    'sample_size' => $metrics['sample_size'] ?? 0,
-                    'brier' => $metrics['brier'] ?? null,
-                    'log_loss' => $metrics['log_loss'] ?? null,
-                    'ece' => $metrics['ece'] ?? null,
-                ])->all();
+                return collect($model->validation_metrics['markets'] ?? [])
+                    ->reject(fn ($metrics, string $market): bool => str_contains($market, '_ALT'))
+                    ->map(fn (array $metrics, string $market) => [
+                        'model' => $model->version_name,
+                        'market' => $market,
+                        'sample_size' => $metrics['sample_size'] ?? 0,
+                        'brier' => $metrics['brier'] ?? null,
+                        'log_loss' => $metrics['log_loss'] ?? null,
+                        'ece' => $metrics['ece'] ?? null,
+                    ])->all();
             })->values();
 
         $coverageStats = FootballMatch::query()

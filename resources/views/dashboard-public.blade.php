@@ -240,58 +240,6 @@
                                         </div>
                                     </div>
 
-                                    <!-- Bloc Verdict et Alternative Gemini : rendu uniquement
-                                         lorsqu'une revue porte sur la sélection affichée. -->
-                                    @if(($pick['gemini']['state'] ?? '') !== 'not_applicable')
-                                        @php
-                                            $badge = $pick['gemini'] ?? ['state' => 'not_evaluated', 'label' => 'Non évalué par Gemini'];
-                                            $badgeClass = match ($badge['state']) {
-                                                'validated' => 'bg-[#88B69A]/20 text-[#88B69A] border border-[#88B69A]/40',
-                                                'validated_local' => 'bg-[#C3A16A]/15 text-[#C3A16A] border border-[#C3A16A]/40',
-                                                'not_validated' => 'bg-[#D68D86]/20 text-[#D68D86] border border-[#D68D86]/40',
-                                                default => 'bg-[#A2ACA3]/15 text-[#A2ACA3] border border-[#A2ACA3]/30',
-                                            };
-                                            $badgeText = match ($badge['state']) {
-                                                'validated' => 'VALIDÉ',
-                                                'validated_local' => 'VALIDÉ LOCAL',
-                                                'not_validated' => 'NON VALIDÉ',
-                                                default => 'NON ÉVALUÉ',
-                                            };
-                                        @endphp
-                                    <div class="pt-2 border-t border-[#303A32]/40 space-y-1.5 text-xs">
-                                        <div class="flex items-center justify-between gap-1.5">
-                                            <span class="text-[10px] uppercase font-semibold text-[#A2ACA3] mono">Verdict Gemini :</span>
-                                            <span class="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider mono {{ $badgeClass }}" title="{{ $badge['label'] }}">
-                                                {{ $badgeText }}
-                                            </span>
-                                        </div>
-
-                                        @if(!empty($badge['explanation']))
-                                            <p class="text-[10px] text-[#A2ACA3] italic leading-tight">
-                                                {{ $badge['explanation'] }}
-                                            </p>
-                                        @endif
-
-                                        @if(!empty($pick['gemini_alternative']))
-                                            <div class="p-2 rounded bg-[#101513] border border-[#C3A16A]/30 space-y-1">
-                                                <div class="flex items-center justify-between gap-1">
-                                                    <span class="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider mono bg-[#C3A16A]/20 text-[#C3A16A] border border-[#C3A16A]/40">Alternative Gemini</span>
-                                                    @if(!empty($pick['gemini_alternative']['probability']))
-                                                        <span class="mono text-[10px] text-[#C3A16A] font-bold">{{ round($pick['gemini_alternative']['probability'] * 100) }}%</span>
-                                                    @endif
-                                                </div>
-                                                <div class="text-[11px] font-bold text-[#F0F0E8]">
-                                                    {{ $pick['gemini_alternative']['label'] }}
-                                                </div>
-                                                @if(!empty($pick['gemini_alternative']['justification']))
-                                                    <p class="text-[10px] text-[#A2ACA3] leading-tight italic">
-                                                        Justification : {{ $pick['gemini_alternative']['justification'] }}
-                                                    </p>
-                                                @endif
-                                            </div>
-                                        @endif
-                                    </div>
-                                    @endif
                                     <div class="pick-footer"><span class="reliability">{{ $pick['source'] }} · {{ $pick['market'] }}</span><span class="score-pill">{{ $group['title'] }}</span></div>
                                 </a>
                             @endforeach

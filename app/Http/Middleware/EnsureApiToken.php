@@ -8,7 +8,7 @@ use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Protège les routes API mutantes (ingestion, prédiction, Gemini, cotes).
+ * Protège les routes API mutantes (ingestion, prédiction, cotes).
  *
  * L'application est mono-utilisateur : un jeton partagé, défini dans
  * API_TOKEN, suffit à empêcher un poste du réseau (ou un site web visité,

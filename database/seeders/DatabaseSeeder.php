@@ -26,7 +26,7 @@ class DatabaseSeeder extends Seeder
             'devig_method' => ['value' => 'shin', 'desc' => 'Méthode par défaut de retrait de la marge (shin, power, proportional)'],
             'kelly_simulator_enabled' => ['value' => false, 'desc' => 'Simulateur pédagogique de critère de Kelly (désactivé par défaut)'],
             'analysis_only_mode' => ['value' => false, 'desc' => 'Mode analyse seule masquant cotes et paris virtuels (CDC 28.4)'],
-            'llm_provider' => ['value' => 'gemini', 'desc' => 'Fournisseur d\'explications IA (gemini ou deterministic_template)'],
+            'llm_provider' => ['value' => 'deterministic_template', 'desc' => 'Mode des explications textuelles (gabarit déterministe)'],
         ];
 
         foreach ($defaultSettings as $key => $data) {

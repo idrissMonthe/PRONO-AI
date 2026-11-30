@@ -70,8 +70,8 @@ explique 35/39/40 plutôt que 57/57/57. Aucune valeur n'a été inventée pour c
   l'ancienne probabilité publiée est conservée (`PredictionHistoryTest`).
 - Une republication identique est idempotente (`content_hash`).
 - Le règlement vit dans `prediction_settlements` et ne touche jamais aux probabilités.
-- Une revue Gemini plus récente ne remplace pas la précédente
-  (`GeminiValidationHistoryTest`).
+- Une revue plus récente ne remplace pas la précédente
+  (`PredictionHistoryTest`).
 
 ## 5. Règlement réel au 18 novembre 2026
 

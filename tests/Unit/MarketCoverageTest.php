@@ -2,7 +2,6 @@
 
 namespace Tests\Unit;
 
-use App\Services\AIExplanation\GeminiExplanationService;
 use App\Services\Prediction\PredictionRevisionService;
 use Tests\TestCase;
 
@@ -10,11 +9,7 @@ class MarketCoverageTest extends TestCase
 {
     private function service(): PredictionRevisionService
     {
-        $gemini = $this->createMock(GeminiExplanationService::class);
-        $gemini->method('reviewPrediction')->willReturn(['fallback' => true]);
-        $gemini->method('analyzeSparseMatch')->willReturn(['decision' => 'no_prediction']);
-
-        return new PredictionRevisionService($gemini);
+        return new PredictionRevisionService();
     }
 
     public function test_matrix_markets_become_candidates_without_invented_prices(): void
@@ -58,7 +53,7 @@ class MarketCoverageTest extends TestCase
         $this->assertSame([], $candidates);
         $review = $this->service()->review(['markets' => [], 'abstain' => false], ['quality_score' => 80]);
         $this->assertNull($review['python_candidate']);
-        $this->assertSame(PredictionRevisionService::STATUS_INSUFFICIENT, $review['gemini_status']);
+        $this->assertSame(PredictionRevisionService::STATUS_INSUFFICIENT, $review['review_status']);
     }
 
     public function test_matches_can_publish_different_markets(): void

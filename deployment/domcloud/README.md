@@ -34,12 +34,12 @@ Navigateur ──HTTPS──> Laravel (PHP-FPM)
 
 | Contrainte | Conséquence pour le projet |
 |---|---|
-| **Pare-feu sortant avec liste blanche** | Gemini et PyPI passent. **football-data.org, API-Football et The Odds API sont bloqués** (voir §6). |
+| **Pare-feu sortant avec liste blanche** | PyPI passe. **football-data.org, API-Football et The Odds API sont bloqués** (voir §6). |
 | **Docker interdit** (Kit/Pro seulement) | Déploiement natif PHP-FPM + Passenger. |
 | **Processus détachés tués** (Sudokill) | `SCHEDULER_RUN_IN_BACKGROUND=false` : les tâches `schedule:run` s'exécutent dans le processus courant. |
 | **3 instances web max** | Deux sites suffisent ; aucun besoin d'en créer d'autres. |
 | **1,5 Go de stockage** | `node_modules` supprimé après build ; `vendor/` ~40 Mo ; dépendances Python ~250–350 Mo. |
-| **2 Go de trafic sortant/mois** | Suffisant pour les cotes et Gemini ; à surveiller avec le panneau Info. |
+| **2 Go de trafic sortant/mois** | Suffisant pour les cotes ; à surveiller avec le panneau Info. |
 | **Pas de cron système** | Cron utilisateur via SSH, **au plus une fois par heure** (voir §5). |
 | **Base MariaDB partagée** | `DB_HOST=localhost`, identifiants dans Manage → Database. |
 
@@ -241,7 +241,7 @@ Conséquences sur le forfait gratuit, sans contournement :
 
 - les synchronisations échouent avec une erreur réseau explicite, journalisée ;
 - les pages continuent de fonctionner avec les données déjà en base ;
-- Gemini, le microservice FastAPI et la base restent opérationnels ;
+- le microservice FastAPI et la base restent opérationnels ;
 - `php artisan oracle:check-providers` affiche « bloqué » pour ces trois domaines.
 
 **Pour les activer** : upgrade Lite (une fois, 4,5 $) puis désactiver le

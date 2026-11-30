@@ -3,7 +3,6 @@
 use App\Http\Controllers\ComparatorController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DataManagementController;
-use App\Http\Controllers\GeminiController;
 use App\Http\Controllers\MatchController;
 use App\Http\Controllers\OddsMarketController;
 use App\Http\Controllers\ParlayController;
@@ -21,7 +20,6 @@ Route::prefix('matches')->name('matches.')->group(function () {
     Route::get('/', [MatchController::class, 'index'])->name('index');
     Route::get('/{id}/modal-data', [MatchController::class, 'modalData'])->name('modal-data');
     Route::get('/{id}', [MatchController::class, 'show'])->name('show');
-    Route::post('/{id}/ask', [MatchController::class, 'askAssistant'])->middleware('throttle:ai')->name('ask');
     Route::post('/{id}/whatif', [MatchController::class, 'simulateWhatIf'])->middleware('throttle:heavy')->name('whatif');
 });
 
@@ -62,13 +60,4 @@ Route::prefix('settings')->name('settings.')->group(function () {
     Route::get('/', [SettingsController::class, 'index'])->name('index');
     Route::post('/update', [SettingsController::class, 'update'])->name('update');
     Route::post('/verify-ledger', [SettingsController::class, 'verifyLedger'])->name('verify-ledger');
-});
-
-// 8. Assistant IA Gemini (Appels Web & Diagnostics)
-Route::prefix('gemini')->name('gemini.')->group(function () {
-    Route::get('/status', [GeminiController::class, 'status'])->name('status');
-    Route::post('/test', [GeminiController::class, 'testConnection'])->middleware('throttle:heavy')->name('test');
-    Route::post('/explain', [GeminiController::class, 'explain'])->middleware('throttle:ai')->name('explain');
-    Route::post('/ask', [GeminiController::class, 'ask'])->middleware('throttle:ai')->name('ask');
-    Route::get('/history', [GeminiController::class, 'history'])->name('history');
 });

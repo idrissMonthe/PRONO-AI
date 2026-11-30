@@ -9,6 +9,7 @@ use App\Models\SystemAlert;
 use App\Services\Integrity\HashChainService;
 use App\Services\Odds\OddsService;
 use App\Services\Parlay\MarketDiversitySelector;
+use App\Services\Parlay\ParlayResultsService;
 use App\Services\Parlay\ParlayService;
 use App\Services\Prediction\MarketNormalizationService;
 use App\Services\Prediction\PredictionClient;
@@ -24,14 +25,14 @@ class DashboardController extends Controller
         private readonly MarketDiversitySelector $diversitySelector
     ) {}
 
-    public function results(Request $request)
+    public function results(Request $request, ParlayResultsService $parlayResults)
     {
         $data = $request->validate([
             'league' => ['nullable', 'string', 'max:100'],
             'date' => ['nullable', 'date_format:Y-m-d'],
         ]);
 
-        $query = FootballMatch::with(['homeTeam', 'awayTeam', 'league', 'officialPrediction.evaluations'])
+        $query = FootballMatch::with(['homeTeam', 'awayTeam', 'league', 'officialPrediction.evaluations', 'replayPrediction'])
             ->where('status', 'FINISHED')
             ->whereNotNull('home_score')
             ->whereNotNull('away_score')
@@ -47,7 +48,12 @@ class DashboardController extends Controller
 
         $results = $query->paginate(24)->withQueryString();
 
-        return view('results.index', compact('results'));
+        // Les gros combinés publiés sont rejoués contre les scores réels :
+        // c'est la seule vue qui montre, sélection par sélection, ce que le
+        // modèle avait annoncé et ce qui s'est passé.
+        $bigParlays = $parlayResults->bigParlays(10);
+
+        return view('results.index', compact('results', 'bigParlays'));
     }
 
     public function index(
@@ -266,10 +272,8 @@ class DashboardController extends Controller
                 continue;
             }
 
-            // Python reste souverain : un verdict Gemini défavorable, une
-            // validation en attente ou une indisponibilité technique ne
-            // supprime jamais le pronostic Python. Le verdict accompagne la
-            // sélection sous forme d'indicateur, il ne la remplace pas.
+            // Python reste souverain : un verdict défavorable de la revue
+            // locale ne supprime jamais le pronostic Python.
 
             // Les familles étendues (corners, cartons, périodes…) sont
             // classées par le moteur Python. Elles enrichissent les catégories
@@ -285,12 +289,13 @@ class DashboardController extends Controller
                 $published = $this->publishedPick($match, $prediction);
                 if (! $published) continue;
 
-                // Cartons/discipline : ne peuvent JAMAIS entrer dans "Les plus sûrs" (prudent)
-                $isCard = MarketNormalizationService::isCardsMarket(
+                // Cartons et corners : marchés secondaires, ils ne peuvent JAMAIS
+                // entrer dans "Les plus sûrs" (prudent).
+                $isLowPriority = MarketNormalizationService::isLowPriorityMarket(
                     $prediction->published_market,
                     $prediction->published_family ?? null
                 );
-                if ($isCard) {
+                if ($isLowPriority) {
                     $risk = 'equilibre';
                 } else {
                     $risk = $published['prob'] >= 0.65 ? 'prudent' : ($published['prob'] >= 0.50 ? 'equilibre' : 'audacieux');
@@ -298,11 +303,11 @@ class DashboardController extends Controller
 
                 $groups[$risk][] = array_merge($published, [
                     'match' => $match,
-                    'market_family' => $prediction->published_family ?? ($isCard ? 'cards' : null),
+                    'market_family' => $prediction->published_family ?? ($isLowPriority ? 'low_priority' : null),
                     'source' => $prediction->prediction_origin === 'AI_ESTIMATE'
                         ? 'Estimation IA'
                         : ($prediction->review_decision === PredictionRevisionService::STATUS_VALIDATED
-                            ? 'Statistiques Python · revue Gemini : validé'
+                            ? 'Statistiques Python · revue validée'
                             : ($prediction->prediction_origin === 'AI_ASSISTED_PYTHON' ? 'Hybride' : 'Statistiques Python')),
                 ]);
                 continue;
@@ -427,118 +432,61 @@ class DashboardController extends Controller
             }
         }
 
-        // Cartons/discipline : strictement exclus de "prudent" ("Les plus sûrs")
-        // et plafonnés à 1 seule sélection au maximum sur l'ensemble du dashboard.
-        $totalCardsCount = 0;
+        // Cartons et corners : strictement exclus de "prudent" ("Les plus sûrs")
+        // et plafonnés à 1 seule sélection secondaire au maximum sur l'ensemble
+        // du dashboard.
+        $totalLowPriorityCount = 0;
         foreach (['prudent', 'equilibre', 'audacieux'] as $risk) {
             $filtered = [];
             foreach ($groups[$risk] as $pick) {
-                $isCard = MarketNormalizationService::isCardsMarket(
+                $isLowPriority = MarketNormalizationService::isLowPriorityMarket(
                     $pick['key'] ?? $pick['market'] ?? '',
                     $pick['market_family'] ?? null
                 );
-                if ($isCard) {
+                if ($isLowPriority) {
                     if ($risk === 'prudent') {
                         continue;
                     }
-                    if ($totalCardsCount >= 1) {
+                    if ($totalLowPriorityCount >= 1) {
                         continue;
                     }
-                    $totalCardsCount++;
+                    $totalLowPriorityCount++;
                 }
                 $filtered[] = $pick;
             }
 
             $groups[$risk] = collect($filtered)
                 ->sortByDesc('prob')
-                // Un même match peut apporter deux familles distinctes, jamais
-                // la même sélection répétée.
+                // Deux familles du même match ne produisent qu'une carte : la
+                // déduplication finale se fait par match, plus bas.
                 ->unique(fn (array $pick) => $pick['match']->id.'|'.($pick['market'] ?? ''))
                 ->take(4)
-                ->map(function (array $pick): array {
-                    $prediction = $pick['match']->officialPrediction ?? null;
-                    // La revue Gemini porte sur la sélection publiée. L'attacher
-                    // à une autre sélection du même match faisait citer dans la
-                    // justification un marché que la carte n'affichait pas.
-                    // Hors sélection publiée, la vue n'affiche rien : pas de badge
-                    // à construire, donc aucun libellé à porter ici.
-                    $reviewed = $prediction && ! empty($pick['published']);
-                    $pick['gemini'] = $reviewed ? $this->geminiBadge($prediction) : ['state' => 'not_applicable'];
-                    $pick['gemini_alternative'] = $reviewed ? $this->geminiAlternative($prediction) : null;
-
-                    return $pick;
-                })
                 ->values()
                 ->all();
         }
 
+        // Un même match ne doit apparaître qu'une fois dans « Sélection du
+        // jour » : deux cartes du même pronostic sur des sélections
+        // différentes (1re/2e mi-temps, cartons…) doublonnaient la rubrique.
+        // La catégorie la plus sûre l'emporte, puis la probabilité la plus
+        // élevée à l'intérieur de cette catégorie.
+        $seenMatches = [];
+        foreach ($groups as $risk => $picks) {
+            $groups[$risk] = array_values(array_filter(
+                $picks,
+                function (array $pick) use (&$seenMatches): bool {
+                    $matchId = (int) $pick['match']->id;
+                    if (isset($seenMatches[$matchId])) {
+                        return false;
+                    }
+                    $seenMatches[$matchId] = true;
+
+                    return true;
+                }
+            ));
+        }
+
         return $groups;
-    }
-
-    /**
-     * Les trois états de validation Gemini, sans jamais confondre une
-     * indisponibilité technique avec un rejet statistique.
-     *
-     * @return array{state: string, label: string, explanation: string}
-     */
-    private function geminiBadge(Prediction $prediction): array
-    {
-        $badge = match ((string) ($prediction->review_decision ?? '')) {
-            PredictionRevisionService::STATUS_VALIDATED => [
-                'state' => 'validated',
-                'label' => 'Validé par Gemini',
-            ],
-            // Validation produite par le moteur de règles local quand Gemini
-            // est indisponible : évaluation réelle, mais jamais attribuée à Gemini.
-            PredictionRevisionService::STATUS_VALIDATED_LOCAL => [
-                'state' => 'validated_local',
-                'label' => 'Validé par le moteur local (Gemini indisponible)',
-            ],
-            PredictionRevisionService::STATUS_WITH_ALTERNATIVE,
-            PredictionRevisionService::STATUS_WITHOUT_ALTERNATIVE => [
-                'state' => 'not_validated',
-                'label' => 'Non validé par Gemini',
-            ],
-            // Échec technique, informations insuffisantes, ou revue non
-            // effectuée : ce n'est pas un refus statistique.
-            default => [
-                'state' => 'not_evaluated',
-                'label' => 'Non évalué par Gemini',
-            ],
-        };
-
-        // Explication de la revue sur la sélection publiée : c'est le seul
-        // texte qui décrit le marché de la carte, l'alternative étant
-        // présentée séparément.
-        $badge['explanation'] = (string) data_get($prediction->market_metrics_json, 'gemini_review.explanation', '');
-
-        return $badge;
-    }
-
-    /**
-     * Proposition alternative de Gemini, lorsqu'elle existe. Elle ne remplace
-     * jamais la sélection Python et ne porte aucune probabilité inventée.
-     *
-     * @return array{label: string, market: string, justification: string, origin: string}|null
-     */
-    private function geminiAlternative(Prediction $prediction): ?array
-    {
-        // Case-insensitive comparison to handle status variants
-        if (strcasecmp((string) $prediction->review_decision, PredictionRevisionService::STATUS_WITH_ALTERNATIVE) !== 0) {
-            return null;
-        }
-
-        $alternative = data_get($prediction->market_metrics_json, 'gemini_review.alternative');
-        if (! is_array($alternative) || empty($alternative['selection'])) {
-            return null;
-        }
-
-        return [
-            'label' => (string) ($alternative['label'] ?? $alternative['selection']),
-            'market' => (string) ($alternative['market'] ?? ''),
-            'justification' => (string) ($alternative['justification'] ?? ''),
-            'origin' => (string) ($alternative['origin'] ?? 'AI_ESTIMATE'),
-        ];
     }
 
     /**
@@ -586,8 +534,9 @@ class DashboardController extends Controller
                 if (($item['coverage'] ?? 'none') === 'none') {
                     continue;
                 }
-                // Les cartons/discipline ne peuvent JAMAIS entrer dans la catégorie prudent ("Les plus sûrs")
-                if ($risk === 'prudent' && MarketNormalizationService::isCardsMarket($item['market_id'] ?? '', $item['family'] ?? null)) {
+                // Les cartons et les corners ne peuvent JAMAIS entrer dans la
+                // catégorie prudent ("Les plus sûrs").
+                if ($risk === 'prudent' && MarketNormalizationService::isLowPriorityMarket($item['market_id'] ?? '', $item['family'] ?? null)) {
                     continue;
                 }
                 $picks[$risk] = [
@@ -712,7 +661,7 @@ class DashboardController extends Controller
 
         return [
             // Marqueur utilisé par les cartes : seule cette sélection est
-            // celle que la revue Gemini a réellement examinée.
+            // celle que la revue a réellement examinée.
             'published' => true,
             'key' => $selection,
             'label' => $label,

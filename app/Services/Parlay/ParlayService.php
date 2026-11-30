@@ -6,7 +6,6 @@ use App\Models\FootballMatch;
 use App\Models\OddsSnapshot;
 use App\Models\Parlay;
 use App\Models\Prediction;
-use App\Services\AIExplanation\GeminiExplanationService;
 use App\Services\Prediction\PredictionRevisionService;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
@@ -18,7 +17,6 @@ class ParlayService
     private array $marketIdCache = [];
 
     public function __construct(
-        protected GeminiExplanationService $geminiService,
         protected PredictionRevisionService $revisionService,
         protected MarketDiversitySelector $diversitySelector
     ) {}
@@ -603,8 +601,8 @@ class ParlayService
         }
 
         $pythonEligible = $this->revisionService->pythonPickEligibleForParlay($prediction);
-        $geminiAlternative = $this->revisionService->alternativeForParlay($prediction);
-        if (! $pythonEligible && $geminiAlternative === null) {
+        $reviewAlternative = $this->revisionService->alternativeForParlay($prediction);
+        if (! $pythonEligible && $reviewAlternative === null) {
             return [];
         }
 
@@ -668,29 +666,30 @@ class ParlayService
             ];
         };
 
-        if (! $pythonEligible && is_array($geminiAlternative)) {
-            $probability = ($geminiAlternative['origin'] ?? '') === 'AI_ESTIMATE'
-                ? ($geminiAlternative['ai_probability'] ?? null)
-                : ($geminiAlternative['probability'] ?? null);
+        if (! $pythonEligible && is_array($reviewAlternative)) {
+            $probability = ($reviewAlternative['origin'] ?? '') === 'AI_ESTIMATE'
+                ? ($reviewAlternative['ai_probability'] ?? null)
+                : ($reviewAlternative['probability'] ?? null);
             $add(
-                (string) ($geminiAlternative['selection'] ?? 'alternative'),
-                (string) ($geminiAlternative['label'] ?? 'Alternative Gemini'),
-                (string) ($geminiAlternative['market'] ?? 'alternative'),
+                (string) ($reviewAlternative['selection'] ?? 'alternative'),
+                (string) ($reviewAlternative['label'] ?? 'Alternative du modèle'),
+                (string) ($reviewAlternative['market'] ?? 'alternative'),
                 $probability
             );
             if ($options !== []) {
-                $options[0]['source'] = ($geminiAlternative['origin'] ?? '') === 'AI_ESTIMATE' ? 'AI_ESTIMATE' : 'PYTHON_ESTIMATE';
-                $options[0]['is_ai_estimate'] = ($geminiAlternative['origin'] ?? '') === 'AI_ESTIMATE';
-                $options[0]['gemini_status'] = PredictionRevisionService::STATUS_WITH_ALTERNATIVE;
+                $options[0]['source'] = ($reviewAlternative['origin'] ?? '') === 'AI_ESTIMATE' ? 'AI_ESTIMATE' : 'PYTHON_ESTIMATE';
+                $options[0]['is_ai_estimate'] = ($reviewAlternative['origin'] ?? '') === 'AI_ESTIMATE';
+                $options[0]['review_status'] = PredictionRevisionService::STATUS_WITH_ALTERNATIVE;
             }
 
             return $options;
         }
 
-        // Les coupons intègrent la sélection Python officielle si elle existe et n'est pas un carton,
-        // tout en laissant les autres marchés multimarchés participer au combiné.
+        // Les coupons intègrent la sélection Python officielle si elle existe et ne
+        // relève pas d'un marché secondaire (cartons, corners), tout en laissant les
+        // autres marchés multimarchés participer au combiné.
         if ($pythonEligible && $prediction->published_market && $prediction->published_selection) {
-            if (! \App\Services\Prediction\MarketNormalizationService::isCardsMarket($prediction->published_market, $prediction->published_family ?? null)) {
+            if (! \App\Services\Prediction\MarketNormalizationService::isLowPriorityMarket($prediction->published_market, $prediction->published_family ?? null)) {
                 $published = collect($this->revisionService->candidatesFromResult([
                     'markets' => $markets,
                     'top_scores' => $prediction->top_scores_json ?? [],
@@ -981,7 +980,7 @@ class ParlayService
 
         $modelVersion = $selections[0]['model_version'] ?? 'M3_DIXON_COLES';
 
-        // Préparation du contexte pour explication Gemini
+        // Contexte de l'analyse textuelle du combiné
         $context = [
             'parlay_title'            => $title,
             'risk_level'              => $riskLevel,
@@ -996,7 +995,7 @@ class ParlayService
             'independence_assumption' => $independence,
         ];
 
-        $aiResult = $this->geminiService->explainParlay($context);
+        $aiText = $this->deterministicParlayAnalysis($context);
 
         $parlay = Parlay::create([
             'title'           => $title,
@@ -1008,8 +1007,8 @@ class ParlayService
             'expected_value'  => $expectedValue,
             'selections_json' => $selections,
             'model_version'   => $modelVersion,
-            'ai_analysis'     => $aiResult['text'] ?? null,
-            'ai_model_used'   => $aiResult['model'] ?? 'deterministic_template',
+            'ai_analysis'     => $aiText,
+            'ai_model_used'   => 'deterministic_template',
             'status'          => 'PENDING',
         ]);
 
@@ -1022,6 +1021,27 @@ class ParlayService
         }
 
         return $parlay;
+    }
+
+    /**
+     * Analyse textuelle déterministe du combiné, construite uniquement à
+     * partir des probabilités et des cotes déjà calculées.
+     */
+    private function deterministicParlayAnalysis(array $context): string
+    {
+        $combOdds = $context['combined_odds'] ?? 2.0;
+        $combProb = round(($context['combined_prob'] ?? 0.35) * 100, 1);
+        $riskScore = $context['risk_score'] ?? 6.5;
+        $count = count($context['selections'] ?? []);
+        $modelPriced = ($context['pricing_basis'] ?? null) === 'cotes justes indicatives du modèle';
+        $pricingNote = $modelPriced
+            ? 'La cote cumulée est une cote juste théorique déduite des probabilités du modèle, pas une cote bookmaker ; aucune EV n’est calculée.'
+            : 'Les cotes répertoriées proviennent des relevés des bookmakers indiqués.';
+
+        return "### Analyse Statistique du Combiné ({$count} sélections)\n\n"
+            . "Ce combiné présente une cote totale cumulée de **{$combOdds}** pour une probabilité produit de **{$combProb}%** (hypothèse d’indépendance, indice de risque : **{$riskScore}/10**).\n\n"
+            . "**Hypothèse d’indépendance** : ce pourcentage est le produit des probabilités, pas une probabilité jointe exacte lorsque des sélections partagent une ligue ou un même week-end. " . ($context['independence_assumption'] ?? '') . "\n\n"
+            . "> **Transparence éthique** : {$pricingNote} Ce combiné est un outil d'observation statistique pédagogique sans garantie de résultat.";
     }
 
     /**

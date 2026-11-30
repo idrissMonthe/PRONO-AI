@@ -4,7 +4,6 @@ namespace App\Http\Controllers;
 
 use App\Models\AppSetting;
 use App\Models\AuditEvent;
-use App\Services\AIExplanation\GeminiExplanationService;
 use App\Services\Integrity\HashChainService;
 use App\Services\Prediction\PredictionClient;
 use Illuminate\Http\Request;
@@ -13,8 +12,7 @@ class SettingsController extends Controller
 {
     public function index(
         HashChainService $hashService,
-        PredictionClient $predictionClient,
-        GeminiExplanationService $geminiService
+        PredictionClient $predictionClient
     ) {
         $settings = AppSetting::all()->pluck('value_json', 'key')->toArray();
 
@@ -24,7 +22,6 @@ class SettingsController extends Controller
         // System health checks (CDC 14.3 & 15.2)
         $aiServiceOnline = $predictionClient->checkHealth();
         $aiModelLoaded = (bool) ($predictionClient->modelReadiness()['model_loaded'] ?? false);
-        $geminiConfigured = $geminiService->isConfigured();
         $oddsApiFailure = AuditEvent::where('event_type', 'ODDS_API_FAILURE')
             ->latest('occurred_at_utc')
             ->first();
@@ -44,11 +41,6 @@ class SettingsController extends Controller
                     ? 'Alerte : dernière synchronisation en échec'
                     : (!empty(config('services.the_odds_api.api_key')) ? 'Actif · snapshots conservés' : 'Non configuré'),
             ],
-            'google_gemini' => [
-                'name' => 'Google Gemini (Assistant IA)',
-                'configured' => $geminiConfigured,
-                'status' => $geminiConfigured ? 'Clé présente (' . config('services.gemini.model', 'gemini-2.5-flash') . ')' : 'Non configuré (repli déterministe)',
-            ],
             'ai_service_local' => [
                 'name' => 'FastAPI Moteur IA Local (127.0.0.1:8001)',
                 'configured' => $aiServiceOnline,
@@ -66,7 +58,6 @@ class SettingsController extends Controller
             'integrity',
             'aiServiceOnline',
             'aiModelLoaded',
-            'geminiConfigured',
             'oddsApiAlert',
             'providers',
             'auditLogs'

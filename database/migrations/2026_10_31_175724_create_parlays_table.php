@@ -19,7 +19,7 @@ return new class extends Migration
             $table->decimal('expected_value', 6, 4)->nullable()->comment('Espérance mathématique (EV)');
             $table->json('selections_json')->comment('Liste structurée des sélections réelles avec sources de cotes et versions modèle');
             $table->string('model_version', 64)->default('M3_DIXON_COLES');
-            $table->text('ai_analysis')->nullable()->comment('Analyse probabiliste transparente générée par Gemini');
+            $table->text('ai_analysis')->nullable()->comment('Analyse probabiliste transparente du combiné');
             $table->string('ai_model_used', 64)->nullable();
             $table->enum('status', ['PENDING', 'WON', 'LOST', 'VOID', 'EXPIRED'])->default('PENDING');
             $table->timestamps();

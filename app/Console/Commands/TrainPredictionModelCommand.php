@@ -11,7 +11,7 @@ use Throwable;
 
 class TrainPredictionModelCommand extends Command
 {
-    protected $signature = 'oracle:train-model {--limit=5000 : Nombre maximal de matchs historiques}';
+    protected $signature = 'oracle:train-model {--limit=5000 : Nombre maximal de matchs historiques} {--force : Impose le réentraînement malgré la garde de validité chronologique}';
     protected $description = 'Entraîne le modèle Dixon-Coles sur les matchs terminés disponibles.';
 
     public function handle(PredictionClient $predictionClient): int
@@ -63,7 +63,12 @@ class TrainPredictionModelCommand extends Command
         }
 
         try {
-            $result = $predictionClient->train($matches);
+            $forced = (bool) $this->option('force');
+            if ($forced) {
+                $this->warn('Entraînement forcé : la garde de holdout chronologique est ignorée pour ce passage.');
+            }
+
+            $result = $predictionClient->train($matches, $forced);
             $modelLabels = [
                 'dixon_coles' => 'Dixon-Coles',
                 'elo' => 'Elo',

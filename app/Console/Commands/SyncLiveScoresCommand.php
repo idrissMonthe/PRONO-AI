@@ -17,8 +17,15 @@ class SyncLiveScoresCommand extends Command
     public function handle(FootballDataService $service): int
     {
         try {
-            $date = Carbon::now('Africa/Douala')->toDateString();
-            $result = $service->syncFromFootballDataOrg($date, $date);
+            // Fenêtre glissante : un match qui se termine après minuit, ou dont
+            // le score n'était pas encore publié, doit être actualisé le
+            // lendemain. Une requête limitée à la seule date du jour laissait
+            // ces rencontres définitivement sans résultat.
+            $now = Carbon::now('Africa/Douala');
+            $result = $service->syncFromFootballDataOrg(
+                $now->copy()->subDay()->toDateString(),
+                $now->copy()->addDay()->toDateString()
+            );
             $settled = app(PredictionSettlementService::class)->settleFinishedPredictions();
             $result['evaluations'] = $settled;
             $this->info("Scores live actualisés : {$result['imported']} match(s).");

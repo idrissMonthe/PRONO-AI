@@ -304,7 +304,7 @@ class FootballDataService
         $team = Team::create([
             'league_id'  => $league?->id,
             'name'       => $normalized,
-            'short_name' => Str::substr($normalized, 0, 15),
+            'short_name' => $this->abbreviateTeamName($normalized),
             'country'    => $league?->country ?? 'Europe',
         ]);
 
@@ -753,6 +753,54 @@ class FootballDataService
         }
 
         return strtoupper($code);
+    }
+
+    /**
+     * Abrège un nom d'équipe sur une frontière de mot.
+     *
+     * L'ancienne règle coupait les 15 premiers caractères, ce qui produisait
+     * « Racing Club de », « Borussia Dortmu » ou « Real Sociedad d » : des
+     * fragments sans mot distinctif. Les mots génériques (FC, Club, Calcio…)
+     * sont écartés en premier, puis on garde les mots entiers qui tiennent.
+     */
+    public function abbreviateTeamName(string $name, int $limit = 18): string
+    {
+        $name = trim(preg_replace('/\s+/u', ' ', $name) ?? $name);
+        if ($name === '' || Str::length($name) <= $limit) {
+            return $name;
+        }
+
+        $generic = ['fc', 'cf', 'sc', 'ac', 'afc', 'club', 'calcio', 'de', 'del', 'of', 'the', '&', '1907', '1899', '1913'];
+        $words = preg_split('/\s+/u', $name) ?: [];
+        $words = array_values(array_filter(
+            $words,
+            fn (string $word): bool => trim($word) !== ''
+                && ! in_array(Str::lower(trim($word, '&.')), $generic, true)
+        ));
+
+        if ($words === []) {
+            return Str::substr($name, 0, $limit);
+        }
+
+        $trimmed = implode(' ', $words);
+        if (Str::length($trimmed) <= $limit) {
+            return $trimmed;
+        }
+
+        $short = '';
+        foreach ($words as $word) {
+            $candidate = $short === '' ? $word : $short.' '.$word;
+            if (Str::length($candidate) > $limit) {
+                break;
+            }
+            $short = $candidate;
+        }
+
+        if ($short === '') {
+            return Str::substr($words[0], 0, $limit);
+        }
+
+        return $short;
     }
 
     private function recordProviderMapping(FootballMatch $match, string $source, ?string $externalId): void

@@ -9,7 +9,7 @@ return [
     |
     | Seule l'application elle-même peut appeler l'API depuis un navigateur.
     | Un joker `*` permettrait à n'importe quel site visité de déclencher des
-    | synchronisations ou de consommer le crédit Gemini.
+    | synchronisations ou de consommer du crédit fournisseur.
     |
     */
 

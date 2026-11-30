@@ -27,7 +27,7 @@
                 État des services
             </h2>
 
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
                 <!-- Statut de la Chaîne -->
                 <div class="p-4 rounded bg-[#222B25] border border-[#303A32] space-y-2">
                     <div class="text-[#A2ACA3]">Intégrité des analyses</div>
@@ -46,24 +46,6 @@
                         {{ !$aiServiceOnline ? 'Indisponible' : ($aiModelLoaded ? 'Prêt' : 'En attente du modèle') }}
                     </div>
                     <div class="text-[10px] text-[#A2ACA3]">{{ $aiModelLoaded ? 'Analyses calculées normalement' : 'Les résultats sont indiqués comme non validés' }}</div>
-                </div>
-
-                <!-- Assistant Gemini -->
-                <div class="p-4 rounded bg-[#222B25] border border-[#303A32] space-y-2 flex flex-col justify-between">
-                    <div>
-                        <div class="text-[#A2ACA3] mono">Assistant Explicatif IA</div>
-                        <div class="text-lg font-bold flex items-center gap-2 {{ $geminiConfigured ? 'text-[#88B69A]' : 'text-[#A2ACA3]' }}">
-                            <span class="w-2.5 h-2.5 rounded-full {{ $geminiConfigured ? 'bg-[#88B69A]' : 'bg-[#A2ACA3]' }}"></span>
-                            {{ $geminiConfigured ? 'Configuré · test à lancer' : 'Explication standard' }}
-                        </div>
-                        <div class="text-[10px] text-[#A2ACA3]">Réponse expliquée sur la fiche match · chiffres vérifiés contre son contexte</div>
-                    </div>
-                    <div class="pt-2">
-                        <button type="button" id="btn-test-gemini" onclick="testGeminiConnection()" class="w-full py-1.5 px-3 rounded bg-[#181F1B] border border-[#303A32] hover:border-[#C3A16A] text-[11px] font-semibold text-[#C3A16A] transition-colors mono">
-                          Tester l'appel Gemini
-                        </button>
-                        <div id="gemini-test-result" class="text-[10px] mt-1.5 hidden"></div>
-                    </div>
                 </div>
             </div>
         </div>
@@ -181,44 +163,5 @@
             </div>
         </div>
     </div>
-
-    <script>
-        async function testGeminiConnection() {
-            const btn = document.getElementById('btn-test-gemini');
-            const resDiv = document.getElementById('gemini-test-result');
-
-            btn.disabled = true;
-            btn.innerText = 'Appel en cours...';
-            resDiv.className = 'text-[10px] mt-1.5 mono text-[#A2ACA3]';
-            resDiv.innerText = 'Interrogation de Google Gemini en direct...';
-            resDiv.classList.remove('hidden');
-
-            try {
-                const response = await fetch('/gemini/test', {
-                    method: 'POST',
-                    headers: {
-                        'X-CSRF-TOKEN': '{{ csrf_token() }}',
-                        'Accept': 'application/json',
-                    }
-                });
-
-                const data = await response.json();
-
-                if (data.success) {
-                    resDiv.className = 'text-[10px] mt-1.5 mono text-[#88B69A]';
-                    resDiv.innerText = `✓ Connecté (${data.latency_ms}ms) · ${data.model}`;
-                } else {
-                    resDiv.className = 'text-[10px] mt-1.5 mono text-[#D68D86]';
-                    resDiv.innerText = `✕ Erreur : ${data.message || 'Échec de réponse'}`;
-                }
-            } catch (err) {
-                resDiv.className = 'text-[10px] mt-1.5 mono text-[#D68D86]';
-                resDiv.innerText = '✕ Erreur réseau lors du test.';
-            } finally {
-                btn.disabled = false;
-                btn.innerText = '⚡ Tester l\'appel Gemini';
-            }
-        }
-    </script>
 </x-app-layout>
 

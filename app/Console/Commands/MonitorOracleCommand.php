@@ -64,6 +64,41 @@ class MonitorOracleCommand extends Command
             SystemAlert::resolve('predictions.abstention_rate');
         }
 
+        // Trou de couverture : le générateur ne prédit que les matchs encore
+        // à venir, donc un match terminé sans pronostic officiel a franchi le
+        // coup d'envoi sans passer par lui. La fenêtre est courte (48 h) pour
+        // signaler le trou du lendemain sans ressasser l'historique antérieur
+        // au démarrage du pipeline.
+        $orphanWindowHours = 48;
+        $orphans = FootballMatch::with(['homeTeam:id,name', 'awayTeam:id,name'])
+            ->where('status', 'FINISHED')
+            ->where('match_date_utc', '>=', $now->copy()->subHours($orphanWindowHours))
+            ->whereDoesntHave('officialPrediction')
+            ->orderBy('match_date_utc')
+            ->get(['id', 'home_team_id', 'away_team_id', 'match_date_utc']);
+
+        if ($orphans->isNotEmpty()) {
+            $count = $orphans->count();
+            $sample = $orphans->take(3)
+                ->map(fn (FootballMatch $match): string => trim(($match->homeTeam?->name ?? '?').' – '.($match->awayTeam?->name ?? '?'))
+                    .' ('.$match->match_date_utc->format('d/m H:i').')')
+                ->implode(', ');
+
+            SystemAlert::raise(
+                'predictions.official_missing',
+                "{$count} match(s) terminé(s) ces dernières {$orphanWindowHours} h sans pronostic officiel : {$sample}".($count > 3 ? '…' : ''),
+                'warning',
+                'prediction-engine',
+                [
+                    'count' => $count,
+                    'window_hours' => $orphanWindowHours,
+                    'match_ids' => $orphans->pluck('id')->take(20)->values()->all(),
+                ]
+            );
+        } else {
+            SystemAlert::resolve('predictions.official_missing');
+        }
+
         $this->info('Surveillance Oracle terminée.');
         return self::SUCCESS;
     }

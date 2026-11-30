@@ -188,6 +188,10 @@ class TrainingMatch(BaseModel):
 
 class TrainRequest(BaseModel):
     matches: List[TrainingMatch] = Field(min_length=5, max_length=50000)
+    # Ignore la comparaison de holdout chronologique et impose le
+    # réentraînement : utile quand l'historique gagne une compétition entière,
+    # que l'ancien modèle ne peut pas évaluer équitablement.
+    force: bool = False
 
 
 class TrainedModelStatus(BaseModel):

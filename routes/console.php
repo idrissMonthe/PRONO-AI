@@ -1,6 +1,7 @@
 <?php
 
 use App\Console\Commands\GenerateParlaysCommand;
+use App\Console\Commands\ImportFootballDataUkCommand;
 use App\Console\Commands\SyncMatchesCommand;
 use App\Console\Commands\TrainPredictionModelCommand;
 use App\Console\Commands\GeneratePredictionsCommand;
@@ -16,6 +17,8 @@ use App\Console\Commands\RecalculateQualityCommand;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schedule;
 
 Artisan::command('inspire', function () {
@@ -44,12 +47,46 @@ $task = function (Event $event) use ($runInBackground): Event {
     return $event;
 };
 
+/**
+ * Génération déclenchée dans la foulée d'un import de calendrier.
+ *
+ * Le cron de quinze minutes laisse passer jusqu'à 15 min : un match importé
+ * peu avant son coup d'envoi pouvait ainsi rester sans pronostic officiel.
+ * Le verrou évite de doubler une génération déjà en cours (cron ou autre
+ * import simultané) : la suivante reprendra le travail restant.
+ */
+$generatePredictionsAfterImport = function (): void {
+    $lock = Cache::lock('oracle:generate-predictions.after-import', 900);
+
+    if (! $lock->get()) {
+        Log::info('oracle:generate-predictions (post-import) ignoré : une génération est déjà en cours.');
+
+        return;
+    }
+
+    try {
+        $exitCode = Artisan::call(GeneratePredictionsCommand::class);
+        Log::info('oracle:generate-predictions (post-import) terminé', [
+            'exit_code' => $exitCode,
+            'output' => mb_substr(trim(Artisan::output()), 0, 2000),
+        ]);
+    } catch (Throwable $exception) {
+        // L'import reste réussi : la génération sera retentée par le cron.
+        Log::error('oracle:generate-predictions (post-import) échoué', [
+            'exception' => $exception->getMessage(),
+        ]);
+    } finally {
+        $lock->release();
+    }
+};
+
 // Synchronisation quotidienne des matchs football-data.org
 // 3 fois par jour pour capturer les mises à jour de statuts et d'horaires
 $task(Schedule::command(SyncMatchesCommand::class)
     ->dailyAt('06:00')
     ->timezone('Africa/Douala')
     ->withoutOverlapping())
+    ->then($generatePredictionsAfterImport)
     ->appendOutputTo(storage_path('logs/oracle-sync.log'));
 
 // The Odds API : 3 passages par jour (08:00, 14:00, 20:00). Un run coûte
@@ -72,7 +109,18 @@ $task(Schedule::command(SyncFootballDataUkFixturesCommand::class)
     ->cron('30 13,18 * * *')
     ->timezone('Europe/London')
     ->withoutOverlapping())
+    ->then($generatePredictionsAfterImport)
     ->appendOutputTo(storage_path('logs/oracle-odds-fixtures.log'));
+
+// Résultats des divisions non couvertes par football-data.org (Eredivisie,
+// Primeira Liga, Pro League, Süper Lig, Super League) : le fichier de
+// résultats de Football-Data.co.uk est réimporté chaque soir pour que ces
+// rencontres passent de « programmées » à « terminées » avec leur score.
+$task(Schedule::command(ImportFootballDataUkCommand::class, ['--season' => ['2627']])
+    ->dailyAt('22:15')
+    ->timezone('Europe/London')
+    ->withoutOverlapping())
+    ->appendOutputTo(storage_path('logs/oracle-football-data-uk.log'));
 
 $task(Schedule::command(UpdateOddsMovementCommand::class)
     ->everyTenMinutes()
@@ -149,12 +197,14 @@ $task(Schedule::command(SyncMatchesCommand::class)
     ->dailyAt('12:00')
     ->timezone('Africa/Douala')
     ->withoutOverlapping())
+    ->then($generatePredictionsAfterImport)
     ->appendOutputTo(storage_path('logs/oracle-sync.log'));
 
 $task(Schedule::command(SyncMatchesCommand::class)
     ->dailyAt('18:00')
     ->timezone('Africa/Douala')
     ->withoutOverlapping())
+    ->then($generatePredictionsAfterImport)
     ->appendOutputTo(storage_path('logs/oracle-sync.log'));
 
 // Génération quotidienne des combinés (après la sync du matin)

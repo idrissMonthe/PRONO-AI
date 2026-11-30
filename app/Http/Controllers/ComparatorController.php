@@ -40,11 +40,22 @@ class ComparatorController extends Controller
         // Head-to-head past matches
         $h2hMatches = [];
         if ($teamA && $teamB) {
+            // Confrontations passées uniquement : même regroupement des deux
+            // orientations que sur la fiche match, sinon la priorité SQL
+            // AND/OR ramenait les rencontres programmées.
             $h2hMatches = FootballMatch::where(function ($q) use ($teamA, $teamB) {
-                $q->where('home_team_id', $teamA->id)->where('away_team_id', $teamB->id);
-            })->orWhere(function ($q) use ($teamA, $teamB) {
-                $q->where('home_team_id', $teamB->id)->where('away_team_id', $teamA->id);
-            })->orderBy('match_date_utc', 'desc')->take(6)->get();
+                $q->where(function ($oriented) use ($teamA, $teamB) {
+                    $oriented->where('home_team_id', $teamA->id)->where('away_team_id', $teamB->id);
+                })->orWhere(function ($oriented) use ($teamA, $teamB) {
+                    $oriented->where('home_team_id', $teamB->id)->where('away_team_id', $teamA->id);
+                });
+            })
+                ->where('status', 'FINISHED')
+                ->whereNotNull('home_score')
+                ->whereNotNull('away_score')
+                ->orderBy('match_date_utc', 'desc')
+                ->take(6)
+                ->get();
         }
 
         return view('comparator.index', compact('teams', 'teamA', 'teamB', 'simulation', 'simulationError', 'h2hMatches'));

@@ -84,6 +84,114 @@
         </div>
     </div>
 
+    <!-- Pronostic publié avant le coup d'envoi (sélection archivée, jamais recalculée) -->
+    <div class="lab-panel p-5 space-y-3">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+                <h2 class="text-sm font-bold text-[#F0F0E8]">Pronostic publié par le modèle</h2>
+                <p class="text-[11px] text-[#A2ACA3]">Sélection enregistrée avant le coup d'envoi ; elle n'est pas recalculée après le match.</p>
+            </div>
+            @if($publishedPick && $publishedPick['status'])
+                @php
+                    $statusStyles = [
+                        'WON' => 'bg-[#88B69A]/20 text-[#88B69A] border-[#88B69A]/30',
+                        'LOST' => 'bg-[#D68D86]/20 text-[#D68D86] border-[#D68D86]/30',
+                        'PUSH' => 'bg-[#C3A16A]/20 text-[#C3A16A] border-[#C3A16A]/30',
+                    ];
+                    $statusLabels = ['WON' => 'Pronostic correct', 'LOST' => 'À revoir', 'PUSH' => 'Remboursé'];
+                @endphp
+                <span class="px-2.5 py-1 rounded text-[11px] font-bold border {{ $statusStyles[$publishedPick['status']] ?? 'border-[#303A32] text-[#A2ACA3]' }}">
+                    {{ $statusLabels[$publishedPick['status']] ?? $publishedPick['status'] }}
+                </span>
+            @elseif($publishedPick && $match->status === 'FINISHED')
+                <span class="px-2.5 py-1 rounded text-[11px] font-bold border border-[#303A32] text-[#A2ACA3]">Verdict non disponible</span>
+            @endif
+        </div>
+
+        @if($publishedPick)
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+                <div>
+                    <div class="text-[10px] uppercase tracking-widest text-[#A2ACA3]">Sélection</div>
+                    <div class="text-base font-bold text-[#F0F0E8] mt-1">{{ $publishedPick['label'] }}</div>
+                </div>
+                <div>
+                    <div class="text-[10px] uppercase tracking-widest text-[#A2ACA3]">Probabilité publiée</div>
+                    <div class="text-base font-bold mono text-[#88B69A] mt-1">
+                        {{ $publishedPick['probability'] !== null ? round($publishedPick['probability'] * 100, 1).' %' : 'Non renseignée' }}
+                    </div>
+                </div>
+                <div>
+                    <div class="text-[10px] uppercase tracking-widest text-[#A2ACA3]">Publié le</div>
+                    <div class="text-base font-bold mono text-[#F0F0E8] mt-1">
+                        {{ $publishedPick['published_at'] ? $publishedPick['published_at']->timezone('Africa/Douala')->format('d/m/Y H:i') : '—' }}
+                    </div>
+                </div>
+            </div>
+            @if($publishedPick['actual_label'])
+                <p class="text-[11px] text-[#A2ACA3]" role="status">Résultat constaté : <strong class="text-[#F0F0E8]">{{ $publishedPick['actual_label'] }}</strong></p>
+            @endif
+        @elseif($prediction && $prediction->is_abstained)
+            <p class="text-xs text-[#C3A16A]" role="status">Le moteur s'est abstenu sur ce match : aucune sélection n'a été publiée.</p>
+        @else
+            <p class="text-xs text-[#A2ACA3]" role="status">Aucune sélection n'a été publiée pour cette rencontre.</p>
+        @endif
+    </div>
+
+    <!-- Rejeu isolé : rencontre sans pronostic publié avant le coup d'envoi -->
+    @if($replayPick)
+        <div class="lab-panel p-5 space-y-3 border border-dashed border-[#C3A16A]/40">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                    <h2 class="text-sm font-bold text-[#F0F0E8]">Rejeu du modèle (hors statistiques officielles)</h2>
+                    <p class="text-[11px] text-[#A2ACA3]">
+                        Aucun pronostic n'avait été publié avant le coup d'envoi : cette sélection a été reconstituée après coup,
+                        avec les seules données antérieures au {{ $replayPick['cutoff'] ? $replayPick['cutoff']->timezone('Africa/Douala')->format('d/m/Y H:i') : '—' }}.
+                        Elle ne compte pas dans les statistiques officielles et ne remplace pas un pronostic publié.
+                    </p>
+                </div>
+                @php
+                    $replayStyles = [
+                        'WON' => 'bg-[#88B69A]/20 text-[#88B69A] border-[#88B69A]/30',
+                        'LOST' => 'bg-[#D68D86]/20 text-[#D68D86] border-[#D68D86]/30',
+                        'PUSH' => 'bg-[#C3A16A]/20 text-[#C3A16A] border-[#C3A16A]/30',
+                    ];
+                @endphp
+                <span class="px-2.5 py-1 rounded text-[11px] font-bold border {{ $replayStyles[$replayPick['verdict']] ?? 'border-[#303A32] text-[#A2ACA3]' }}">
+                    {{ $replayPick['verdict_label'] }}
+                </span>
+            </div>
+
+            @if($replayPick['is_abstention'])
+                <p class="text-xs text-[#C3A16A]" role="status">Sur les données antérieures au match, le modèle n'aurait publié aucune sélection.</p>
+            @else
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+                    <div>
+                        <div class="text-[10px] uppercase tracking-widest text-[#A2ACA3]">Sélection rejouée</div>
+                        <div class="text-base font-bold text-[#F0F0E8] mt-1">{{ $replayPick['label'] ?? '—' }}</div>
+                    </div>
+                    <div>
+                        <div class="text-[10px] uppercase tracking-widest text-[#A2ACA3]">Probabilité rejouée</div>
+                        <div class="text-base font-bold mono text-[#88B69A] mt-1">
+                            {{ $replayPick['probability'] !== null ? round($replayPick['probability'] * 100, 1).' %' : 'Non renseignée' }}
+                        </div>
+                    </div>
+                    <div>
+                        <div class="text-[10px] uppercase tracking-widest text-[#A2ACA3]">Rejoué le</div>
+                        <div class="text-base font-bold mono text-[#F0F0E8] mt-1">
+                            {{ $replayPick['replayed_at'] ? $replayPick['replayed_at']->timezone('Africa/Douala')->format('d/m/Y H:i') : '—' }}
+                        </div>
+                    </div>
+                </div>
+                <p class="text-[11px] text-[#A2ACA3]">
+                    Modèle {{ $replayPick['model_version'] ?? 'inconnu' }} · confiance {{ $replayPick['confidence_tier'] ?? 'non renseignée' }}
+                    @if($replayPick['actual_label'])
+                        · Résultat constaté : <strong class="text-[#F0F0E8]">{{ $replayPick['actual_label'] }}</strong>
+                    @endif
+                </p>
+            @endif
+        </div>
+    @endif
+
     <!-- 1. Résumé Probabiliste 1N2 avec Intervalles de Crédibilité (CDC 3.10 & 6.9) -->
     <div class="space-y-4">
         <div class="flex items-center justify-between">
@@ -101,11 +209,6 @@
         @if(!empty($predData['abstain']))
             <p class="text-xs text-[#D68D86]" role="status">Analyse non recommandée : le moteur est en mode abstention. Les valeurs brutes ne constituent pas une prédiction validée.</p>
         @endif
-        @if(($predData['prediction_origin'] ?? null) === 'AI_ESTIMATE')
-            <p class="text-xs text-[#C3A16A]" role="status">Cette estimation provient de l’IA complémentaire. Elle n’est pas une probabilité statistique Python calibrée.</p>
-        @endif
-
-        @include('partials.gemini-review', ['review' => $predData['gemini_review'] ?? null])
 
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
             <!-- Victoire Domicile -->
@@ -539,35 +642,6 @@
                 </div>
             </form>
         </div>
-
-        <!-- Assistant IA Gemini (Section 9) -->
-        <div class="lab-panel p-5 space-y-4">
-            <div class="flex items-center justify-between">
-                <div>
-                    <h3 class="text-sm font-bold text-[#F0F0E8] flex items-center gap-2">
-                        <span>Assistant IA Explicatif</span>
-                        <span class="text-[10px] px-2 py-0.5 rounded bg-[#C3A16A]/20 text-[#C3A16A] mono">
-                            {{ !empty($aiExplanation['is_fallback']) ? 'Gabarit de secours' : ($aiExplanation['model'] ?? 'Gabarit déterministe') }}
-                        </span>
-                    </h3>
-                    <p class="text-[11px] text-[#A2ACA3]">Les chiffres sont contrôlés par rapport aux données du match; le moteur statistique reste la source de vérité.</p>
-                </div>
-            </div>
-
-            <!-- Contenu Généré -->
-            <div id="ai-text-container" class="p-3.5 rounded bg-[#101513] border border-[#303A32] text-xs leading-relaxed text-[#F0F0E8] space-y-2 min-h-[140px] whitespace-pre-wrap prose prose-invert prose-xs">
-                {!! nl2br(e($aiExplanation['text'])) !!}
-            </div>
-
-            <!-- Question personnalisée -->
-            <form id="ai-question-form" class="flex gap-2">
-                @csrf
-                <input type="text" id="ai-user-prompt" placeholder="Ex: Quel est l'impact de l'avantage domicile ?" class="flex-1 bg-[#222B25] border border-[#303A32] rounded-md px-3 py-2 text-xs text-[#F0F0E8] placeholder-[#A2ACA3]/50 focus:border-[#C3A16A] focus:outline-none">
-                <button type="submit" id="ai-submit-btn" class="px-4 py-2 bg-[#222B25] border border-[#303A32] hover:border-[#C3A16A] text-[#C3A16A] font-semibold rounded-md text-xs transition-colors">
-                    Demander
-                </button>
-            </form>
-        </div>
     </div>
 
     <!-- Script Interactif pour What-If et Assistant IA -->
@@ -612,39 +686,5 @@
         laSlider.addEventListener('input', updateWhatIf);
         neutralCheck.addEventListener('change', updateWhatIf);
 
-        // Interactive AI Assistant Prompt
-        const aiForm = document.getElementById('ai-question-form');
-        const aiPrompt = document.getElementById('ai-user-prompt');
-        const aiContainer = document.getElementById('ai-text-container');
-        const aiSubmit = document.getElementById('ai-submit-btn');
-
-        aiForm.addEventListener('submit', function(e) {
-            e.preventDefault();
-            const q = aiPrompt.value.trim();
-            if (!q) return;
-
-            aiSubmit.innerText = 'Calcul...';
-            aiSubmit.disabled = true;
-
-            fetch(`/matches/${matchId}/ask`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-CSRF-TOKEN': csrfToken
-                },
-                body: JSON.stringify({ question: q, mode: 'expert' })
-            })
-            .then(res => res.json())
-            .then(data => {
-                aiContainer.textContent = data.text;
-                aiPrompt.value = '';
-                aiSubmit.innerText = 'Demander';
-                aiSubmit.disabled = false;
-            })
-            .catch(err => {
-                aiSubmit.innerText = 'Demander';
-                aiSubmit.disabled = false;
-            });
-        });
     </script>
 </x-app-layout>
