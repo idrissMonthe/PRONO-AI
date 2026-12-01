@@ -128,8 +128,12 @@ return [
             // déduplication inter-fournisseurs.
             'E1' => ['code' => 'ELC', 'name' => 'Championship', 'country' => 'England'],
             'SP1' => ['code' => 'PD', 'name' => 'Primera Division', 'country' => 'Spain'],
+            // Deuxième division espagnole : code interne distinct de PD pour ne
+            // jamais fusionner un club de Segunda avec son homologue de Liga.
+            'SP2' => ['code' => 'PD2', 'name' => 'Segunda División', 'country' => 'Spain'],
             'I1' => ['code' => 'SA', 'name' => 'Serie A', 'country' => 'Italy'],
             'D1' => ['code' => 'BL1', 'name' => 'Bundesliga', 'country' => 'Germany'],
+            'D2' => ['code' => 'BL2', 'name' => '2. Bundesliga', 'country' => 'Germany'],
             'F1' => ['code' => 'FL1', 'name' => 'Ligue 1', 'country' => 'France'],
             'N1' => ['code' => 'OF-NL1', 'name' => 'Eredivisie', 'country' => 'Netherlands'],
             'P1' => ['code' => 'OF-PT1', 'name' => 'Primeira Liga', 'country' => 'Portugal'],

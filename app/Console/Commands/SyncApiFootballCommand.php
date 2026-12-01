@@ -21,6 +21,16 @@ class SyncApiFootballCommand extends Command
 
     public function handle(ApiFootballService $service): int
     {
+        // Sans clé, chaque passage échouait et levait une alerte critique
+        // visible sur le tableau de bord public : le fournisseur n'est pas en
+        // panne, il n'est simplement pas configuré.
+        if (blank(config('services.api_football.api_key'))) {
+            SystemAlert::resolve('provider.api-football.unavailable');
+            $this->info('API-Football ignoré : aucune clé (API_FOOTBALL_KEY) configurée.');
+
+            return self::SUCCESS;
+        }
+
         try {
             if ($this->option('refresh-catalogue')) {
                 $service->catalog(true);
@@ -69,9 +79,21 @@ class SyncApiFootballCommand extends Command
             // Une synchronisation dont toutes les compétitions échouent ne doit
             // jamais être rapportée comme un succès.
             if (($result['succeeded'] ?? 0) === 0 && ($result['failed'] ?? 0) > 0) {
+                $errorText = implode(' | ', array_slice((array) ($result['errors'] ?? []), 0, 3));
+
+                // Un abonnement qui n'ouvre pas ces saisons n'est pas une
+                // panne : aucune alerte critique, aucun échec de tâche. Les
+                // autres sources continuent d'alimenter le calendrier.
+                if ($this->isPlanRestriction($errorText)) {
+                    SystemAlert::resolve('provider.api-football.unavailable');
+                    $this->warn('API-Football : abonnement sans accès à ces saisons — fournisseur ignoré ('.$errorText.')');
+
+                    return self::SUCCESS;
+                }
+
                 SystemAlert::raise(
                     'provider.api-football.unavailable',
-                    'API-Football n’a fourni aucune compétition exploitable : '.implode(' | ', array_slice((array) ($result['errors'] ?? []), 0, 3)),
+                    'API-Football n’a fourni aucune compétition exploitable : '.$errorText,
                     'critical',
                     'api-football'
                 );
@@ -82,6 +104,13 @@ class SyncApiFootballCommand extends Command
 
             return self::SUCCESS;
         } catch (Throwable $exception) {
+            if ($this->isPlanRestriction($exception->getMessage())) {
+                SystemAlert::resolve('provider.api-football.unavailable');
+                $this->warn('API-Football : abonnement sans accès à ces saisons — fournisseur ignoré.');
+
+                return self::SUCCESS;
+            }
+
             SystemAlert::raise(
                 'provider.api-football.unavailable',
                 'API-Football est indisponible : '.$exception->getMessage(),
@@ -91,5 +120,17 @@ class SyncApiFootballCommand extends Command
             $this->error($exception->getMessage());
             return self::FAILURE;
         }
+    }
+
+    /**
+     * Erreur de plan tarifaire (saison ou compétition non incluse) : le
+     * fournisseur répond, il n'est pas en panne.
+     */
+    private function isPlanRestriction(string $message): bool
+    {
+        $haystack = mb_strtolower($message);
+
+        return str_contains($haystack, 'plan')
+            && (str_contains($haystack, 'access') || str_contains($haystack, 'subscri') || str_contains($haystack, 'season'));
     }
 }

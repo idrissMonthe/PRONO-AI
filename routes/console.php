@@ -150,6 +150,9 @@ $task(Schedule::command(SyncLiveScoresCommand::class)
 $task(Schedule::command(SyncApiFootballCommand::class, ['--live'])
     ->everyThirtyMinutes()
     ->timezone('Africa/Douala')
+    // Sans clé API le fournisseur ne peut rien renvoyer : ne pas l'appeler
+    // évite une alerte critique toutes les 30 minutes.
+    ->when(fn (): bool => filled(config('services.api_football.api_key')))
     ->withoutOverlapping(20))
     ->appendOutputTo(storage_path('logs/oracle-api-football-live.log'));
 
@@ -159,6 +162,7 @@ $task(Schedule::command(SyncApiFootballCommand::class, ['--live'])
 $task(Schedule::command(SyncApiFootballCommand::class)
     ->dailyAt('06:30')
     ->timezone('Africa/Douala')
+    ->when(fn (): bool => filled(config('services.api_football.api_key')))
     ->withoutOverlapping())
     ->appendOutputTo(storage_path('logs/oracle-api-football.log'));
 

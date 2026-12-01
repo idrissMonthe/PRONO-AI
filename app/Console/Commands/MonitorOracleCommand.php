@@ -75,7 +75,14 @@ class MonitorOracleCommand extends Command
             ->where('match_date_utc', '>=', $now->copy()->subHours($orphanWindowHours))
             ->whereDoesntHave('officialPrediction')
             ->orderBy('match_date_utc')
-            ->get(['id', 'home_team_id', 'away_team_id', 'match_date_utc']);
+            ->get(['id', 'home_team_id', 'away_team_id', 'match_date_utc', 'created_at'])
+            // Un calendrier importé après le coup d'envoi (nouvelle division,
+            // rattrapage historique) n'a jamais pu recevoir de pronostic : ce
+            // n'est pas un trou du générateur et le signaler à chaque passage
+            // masquait les vraies absences.
+            ->filter(fn (FootballMatch $match): bool => $match->created_at === null
+                || $match->created_at->copy()->utc()->lt($match->match_date_utc))
+            ->values();
 
         if ($orphans->isNotEmpty()) {
             $count = $orphans->count();
