@@ -234,18 +234,12 @@ aside nav a[href*="/comparator"], aside nav a[href*="/odds"], aside nav a[href*=
         transition-timing-function: var(--ease-fluid);
     }
 
-    /* Enfoncement au clic. Une carte cliquable ne s'enfonce pas en plus
-       quand c'est le bouton qu'elle contient qui est pressé. */
-    :where(a[href], button, summary, [role="button"], label[for]):active,
-    :where([onclick]):active:not(:has(:active)) {
-        transform: scale(.985);
-        transition-duration: 80ms;
-    }
 }
 
-/* Continuité avec l'effet de survol de ces composants (pas de retour sec). */
-.primary-btn:active { transform: translateY(0) scale(.985); }
-.pick-card:active { transform: translateY(0) scale(.985); }
+/* L'enfoncement au clic se fait via la Web Animations API (voir layouts/app) :
+   une animation additive sur `transform` ne redéclare aucune transition, donc
+   les utilitaires Tailwind (transition-colors, duration-300, transition-transform
+   du tiroir) gardent la main sur l'élément. */
 
 /* Même douceur au clavier qu'à la souris. */
 :where(a[href], button, summary, [role="button"], [onclick], input, select, textarea):focus-visible {
@@ -299,9 +293,6 @@ footer.site-footer { view-transition-name: site-footer; }
 @media (prefers-reduced-motion: reduce) {
     :where(a[href], button, summary, [role="button"], label[for], [onclick]) {
         transition-duration: .01ms;
-    }
-    :where(a[href], button, summary, [role="button"], label[for], [onclick]):active {
-        transform: none;
     }
     #mobile-drawer,
     #mobile-drawer-backdrop,

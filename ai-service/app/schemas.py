@@ -202,6 +202,10 @@ class TrainedModelStatus(BaseModel):
 
 class TrainResponse(BaseModel):
     trained: bool
+    accepted: bool = True
+    decision_reason: Optional[str] = None
+    holdout_log_loss: Optional[float] = None
+    baseline_log_loss: Optional[float] = None
     match_count: int
     team_count: int
     training_hash: str

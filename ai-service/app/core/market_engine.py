@@ -184,15 +184,13 @@ class MarketEngine:
             self._add(match_id, "double_chance", key, label, markets["double_chance"][key], "full",
                       justification="Somme des issues exclues de la matrice.")
         for side, team in (("home", home_name), ("away", away_name)):
-            self._add(match_id, "draw_no_bet", side, f"Draw No Bet {team}", markets["dnb"][side], "full",
-                      justification="Issue conditionnelle hors match nul.")
             self._add(match_id, "clean_sheet", side, f"{team} garde sa cage inviolée",
                       markets["clean_sheet"][side], "full")
             win_to_nil = float(np.sum(matrix[1:, 0])) if side == "home" else float(np.sum(matrix[0, 1:]))
             self._add(match_id, "win_to_nil", side, f"{team} gagne sans encaisser",
                       win_to_nil, "full",
                       justification="Cellules gagnantes avec score adverse nul.")
-        self._mark("result", 8)
+        self._mark("result", 6)
 
         # Handicaps européens (trois issues, remboursement possible non compté).
         for key, entry in markets["european_handicap"].items():

@@ -7,11 +7,17 @@ import json
 import os
 import secrets
 import time
+from copy import deepcopy
 from datetime import date, datetime, timedelta, timezone
+from functools import wraps
 from pathlib import Path
+from threading import RLock
 from typing import Dict, List, Optional
 from dotenv import load_dotenv
 import numpy as np
+import sklearn
+from sklearn.calibration import calibration_curve
+from sklearn.metrics import brier_score_loss, log_loss
 from fastapi import Depends, FastAPI, Header, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -69,6 +75,7 @@ ALLOW_LIMITED_DATA_PREDICTIONS = os.getenv(
 ).strip().lower() not in {"0", "false", "no", "off"}
 
 app = FastAPI(
+    telemetry={"tracing": False, "metrics": False, "logs": False},
     title="ORACLE FOOT Predictive API",
     version="2.0.0",
     docs_url="/docs",
@@ -189,7 +196,7 @@ def load_model_state() -> None:
 
 def save_model_state() -> None:
     MODEL_STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    MODEL_STATE_PATH.write_text(json.dumps({
+    state = {
         "teams": champion_model.teams,
         "model_version": MODEL_VERSION,
         "mu": champion_model.mu,
@@ -236,7 +243,39 @@ def save_model_state() -> None:
             }
             for row in xg_builder.matches()
         ],
-    }), encoding="utf-8")
+    }
+    temporary_path = MODEL_STATE_PATH.with_name(MODEL_STATE_PATH.name + ".tmp")
+    temporary_path.write_text(json.dumps(state), encoding="utf-8")
+    os.replace(temporary_path, MODEL_STATE_PATH)
+
+
+_model_state_lock = RLock()
+
+
+def serialized_model_state(rollback_on_error: bool = False):
+    """Serialize training and predictions; roll back all model heads on failure."""
+    def decorate(function):
+        @wraps(function)
+        def wrapped(*args, **kwargs):
+            with _model_state_lock:
+                snapshot = None
+                if rollback_on_error:
+                    snapshot = {
+                        "champion_model": deepcopy(champion_model),
+                        "elo_ratings": deepcopy(elo_ratings),
+                        "recent_form": deepcopy(recent_form),
+                        "market_specialists": deepcopy(market_specialists),
+                        "period_profile": deepcopy(period_profile),
+                        "xg_builder": deepcopy(xg_builder),
+                    }
+                try:
+                    return function(*args, **kwargs)
+                except Exception:
+                    if snapshot is not None:
+                        globals().update(snapshot)
+                    raise
+        return wrapped
+    return decorate
 
 
 load_model_state()
@@ -305,6 +344,7 @@ def model_info():
 
 
 @app.post("/v1/train", response_model=TrainResponse, dependencies=[Depends(require_internal_secret)])
+@serialized_model_state(rollback_on_error=True)
 def train(req: TrainRequest):
     training_rows = [
         MatchData(
@@ -320,27 +360,91 @@ def train(req: TrainRequest):
     try:
         ordered = sorted(training_rows, key=lambda row: row.days_ago)
         accepted = True
-        if champion_model.is_fitted and len(ordered) >= 25 and not req.force:
-            split = max(5, len(ordered) // 5)
-            recent, older = ordered[:split], ordered[split:]
-            if len(older) >= 5:
-                probe = DixonColesModel(
-                    xi=champion_model.xi,
-                    l2_reg=champion_model.l2_reg,
-                    rho=champion_model.rho,
-                )
-                try:
-                    probe.fit(older)
-                    probe_loss = probe.mean_1n2_log_loss(recent)
-                    baseline_loss = champion_model.mean_1n2_log_loss(recent)
-                    accepted = probe_loss <= baseline_loss + 0.03
-                except RuntimeError:
-                    accepted = True
+        holdout_loss = None
+        baseline_loss = None
+        decision_reason = "initial_training"
+        if champion_model.is_fitted and not req.force:
+            if len(ordered) < 25:
+                accepted = False
+                decision_reason = "insufficient_chronological_holdout"
+            else:
+                split = max(5, len(ordered) // 5)
+                recent, older = ordered[:split], ordered[split:]
+                if len(older) < 5:
+                    accepted = False
+                    decision_reason = "insufficient_chronological_training_rows"
+                else:
+                    probe = DixonColesModel(
+                        xi=champion_model.xi,
+                        l2_reg=champion_model.l2_reg,
+                        rho=champion_model.rho,
+                    )
+                    try:
+                        probe.fit(older)
+                        holdout_loss = probe.mean_1n2_log_loss(recent)
+                        # Compare against a prior estimated from the training
+                        # fold only. The fitted champion may already contain
+                        # these holdout matches, so scoring it here would leak
+                        # the answers into the validation baseline.
+                        outcome_counts = np.ones(3, dtype=float)  # Laplace smoothing
+                        for row in older:
+                            outcome_index = (
+                                0 if row.home_goals > row.away_goals
+                                else 2 if row.home_goals < row.away_goals
+                                else 1
+                            )
+                            outcome_counts[outcome_index] += 1
+                        baseline_probabilities = outcome_counts / outcome_counts.sum()
+                        outcome_indices = [
+                            (
+                                0 if row.home_goals > row.away_goals
+                                else 2 if row.home_goals < row.away_goals
+                                else 1
+                            )
+                            for row in recent
+                        ]
+                        baseline_loss = float(-np.mean(np.log(baseline_probabilities[outcome_indices])))
+                        accepted = (
+                            np.isfinite(holdout_loss)
+                            and np.isfinite(baseline_loss)
+                            and holdout_loss <= baseline_loss + 0.03
+                        )
+                        decision_reason = "chronological_holdout_accepted" if accepted else "chronological_holdout_rejected"
+                    except (RuntimeError, ValueError, FloatingPointError):
+                        accepted = False
+                        decision_reason = "chronological_holdout_failed"
         if accepted:
             champion_model.fit(training_rows)
         else:
-            champion_model.fit_success = True
-            champion_model.fit_message = "Chronological holdout did not improve log loss; previous parameters kept"
+            # Keep the complete champion state. Updating Elo, specialists, xG,
+            # period shares, or its training hash from a rejected candidate
+            # would create a mixed model that was never validated together.
+            return {
+                "trained": champion_model.is_fitted,
+                "accepted": False,
+                "decision_reason": decision_reason,
+                "holdout_log_loss": holdout_loss,
+                "baseline_log_loss": baseline_loss,
+                "match_count": len(training_rows),
+                "team_count": len(champion_model.team_match_counts),
+                "training_hash": champion_model.training_hash,
+                "models": {
+                    "dixon_coles": {
+                        "trained": champion_model.is_fitted,
+                        "item_count": len(champion_model.teams),
+                        "observed_count": len(champion_model.team_match_counts),
+                    },
+                    "elo": {"trained": len(elo_ratings) >= 2, "item_count": len(elo_ratings)},
+                    "market_specialists": {
+                        "trained": market_specialists.is_fitted,
+                        "item_count": market_specialists.sample_count,
+                    },
+                },
+            }
+        if req.force:
+            decision_reason = "forced_training"
+        elif decision_reason == "initial_training":
+            decision_reason = "initial_training_accepted"
     except RuntimeError as exc:
         # The model keeps its previous valid state; expose the real failure to
         # the caller instead of claiming that retraining succeeded.
@@ -401,6 +505,10 @@ def train(req: TrainRequest):
     bootstrap_cache.clear()
     return {
         "trained": champion_model.is_fitted,
+        "accepted": True,
+        "decision_reason": decision_reason,
+        "holdout_log_loss": holdout_loss,
+        "baseline_log_loss": baseline_loss,
         "match_count": len(training_rows),
         "team_count": len(champion_model.team_match_counts),
         "training_hash": champion_model.training_hash,
@@ -423,6 +531,7 @@ def train(req: TrainRequest):
 
 
 @app.post("/v1/predict", response_model=PredictResponse, dependencies=[Depends(require_internal_secret)])
+@serialized_model_state()
 def predict(req: PredictRequest):
     t0 = time.perf_counter()
 
@@ -777,6 +886,57 @@ def evaluate_predictions(req: EvaluateRequest):
 
     multiclass_ece = calculate_multiclass_ece(probability_rows, outcomes, n_bins=10, adaptive=True)
     ece = multiclass_ece["global_ece"]
+    sklearn_labels = ["HOME", "DRAW", "AWAY"]
+    sklearn_probabilities = np.asarray(probability_rows, dtype=float)
+    outcome_aliases = {"1": "HOME", "N": "DRAW", "2": "AWAY"}
+    sklearn_outcomes = np.asarray([
+        outcome_aliases.get(str(outcome).upper(), str(outcome).upper())
+        for outcome in outcomes
+    ], dtype=str)
+    sklearn_brier = float(brier_score_loss(
+        sklearn_outcomes,
+        sklearn_probabilities,
+        labels=sklearn_labels,
+        scale_by_half=False,
+    ))
+    sklearn_log_loss = float(log_loss(
+        sklearn_outcomes,
+        sklearn_probabilities,
+        labels=sklearn_labels,
+    ))
+    sklearn_calibration = {}
+    for index, outcome_name in enumerate(sklearn_labels):
+        binary_outcomes = (sklearn_outcomes == outcome_name).astype(int)
+        positive_count = int(binary_outcomes.sum())
+        negative_count = int(len(binary_outcomes) - positive_count)
+        if positive_count == 0 or negative_count == 0:
+            sklearn_calibration[outcome_name.lower()] = {
+                "available": False,
+                "reason": "holdout_contains_only_one_class",
+                "positive_count": positive_count,
+                "negative_count": negative_count,
+                "bins": [],
+            }
+            continue
+
+        observed_frequency, mean_probability = calibration_curve(
+            binary_outcomes,
+            sklearn_probabilities[:, index],
+            n_bins=min(10, max(2, len(binary_outcomes) // 10)),
+            strategy="quantile",
+        )
+        sklearn_calibration[outcome_name.lower()] = {
+            "available": True,
+            "positive_count": positive_count,
+            "negative_count": negative_count,
+            "bins": [
+                {
+                    "mean_predicted_probability": round(float(predicted), 6),
+                    "observed_frequency": round(float(observed), 6),
+                }
+                for predicted, observed in zip(mean_probability, observed_frequency)
+            ],
+        }
 
     return {
         "sample_size": len(req.items),
@@ -790,6 +950,13 @@ def evaluate_predictions(req: EvaluateRequest):
             "ece_home": multiclass_ece["ece_home"],
             "ece_draw": multiclass_ece["ece_draw"],
             "ece_away": multiclass_ece["ece_away"],
+            "scikit_learn": {
+                "version": sklearn.__version__,
+                "log_loss": round(sklearn_log_loss, 6),
+                "brier_score": round(sklearn_brier, 6),
+                "brier_scale": "multiclass_0_to_2",
+                "calibration": sklearn_calibration,
+            },
             "min_rps": round(float(min(rps_list)), 5),
             "max_rps": round(float(max(rps_list)), 5),
         },

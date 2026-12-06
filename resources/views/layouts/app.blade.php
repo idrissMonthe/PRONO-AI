@@ -292,6 +292,62 @@
             }
             syncThemeButton();
 
+            // Enfoncement au clic : une animation additive (Web Animations API)
+            // ne redéclare aucune transition CSS, donc les utilitaires Tailwind
+            // (transition-colors, duration-300, transition-transform du tiroir)
+            // gardent la main. Un seul enfoncement : le contrôle le plus proche.
+            const PRESSABLE = 'a[href], button, summary, [role="button"], label[for], [onclick]';
+            const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+            const pressAnimations = new WeakMap();
+            const pressed = new Set();
+
+            function releasePress(target) {
+                const animation = pressAnimations.get(target);
+                if (!animation) return;
+                pressAnimations.delete(target);
+                pressed.delete(target);
+                // Remonte en douceur depuis la position courante (même clic bref).
+                animation.reverse();
+                animation.finished.then(() => animation.cancel()).catch(() => {});
+            }
+
+            // Relâchement manqué (fenêtre quittée, onglet masqué) : on ne doit
+            // jamais laisser un élément enfoncé.
+            function releaseAllPresses() {
+                [...pressed].forEach(releasePress);
+            }
+
+            window.addEventListener('blur', releaseAllPresses);
+            document.addEventListener('visibilitychange', function() {
+                if (document.visibilityState === 'hidden') releaseAllPresses();
+            });
+
+            document.addEventListener('pointerdown', function(event) {
+                if (event.button !== 0 || reducedMotion.matches) return;
+                const target = event.target.closest(PRESSABLE);
+                if (!target || target.matches(':disabled')) return;
+                pressAnimations.get(target)?.cancel();
+                pressed.add(target);
+                pressAnimations.set(target, target.animate(
+                    [{ transform: 'scale(1)' }, { transform: 'scale(.985)' }],
+                    {
+                        duration: 90,
+                        easing: 'cubic-bezier(.22, .61, .36, 1)',
+                        // S'ajoute au transform existant (survol) au lieu de le remplacer.
+                        composite: 'add',
+                        fill: 'both'
+                    }
+                ));
+            }, { passive: true });
+
+            ['pointerup', 'pointercancel'].forEach(function(type) {
+                document.addEventListener(type, function(event) {
+                    if (event.button !== 0) return;
+                    const target = event.target.closest(PRESSABLE);
+                    if (target) releasePress(target);
+                }, { passive: true });
+            });
+
             // Fermer si redimensionnement vers desktop
             window.addEventListener('resize', function() {
                 if (window.innerWidth >= 1024) {

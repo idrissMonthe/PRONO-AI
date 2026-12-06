@@ -2,12 +2,16 @@
 
 use App\Console\Commands\GenerateParlaysCommand;
 use App\Console\Commands\ImportFootballDataUkCommand;
+use App\Console\Commands\ImportOpenFootballWorldCommand;
+use App\Console\Commands\ImportOpenLigaDbCommand;
+use App\Console\Commands\SyncOpenLigaDbLiveCommand;
 use App\Console\Commands\SyncMatchesCommand;
 use App\Console\Commands\TrainPredictionModelCommand;
 use App\Console\Commands\GeneratePredictionsCommand;
 use App\Console\Commands\SyncOddsCommand;
 use App\Console\Commands\SyncFootballDataUkFixturesCommand;
 use App\Console\Commands\SyncLiveScoresCommand;
+use App\Console\Commands\SyncTheSportsDbKickoffsCommand;
 use App\Console\Commands\SyncApiFootballCommand;
 use App\Console\Commands\SettlePredictionsCommand;
 use App\Console\Commands\MonitorOracleCommand;
@@ -112,6 +116,46 @@ $task(Schedule::command(SyncFootballDataUkFixturesCommand::class)
     ->then($generatePredictionsAfterImport)
     ->appendOutputTo(storage_path('logs/oracle-odds-fixtures.log'));
 
+// Calendrier du Championship 2026-27 (openfootball/england) : le fichier
+// contient les 552 rencontres de la saison, jouées et à venir. Un passage
+// quotidien alimente les matchs futurs, puis leurs pronostics sont générés.
+$task(Schedule::command(ImportOpenFootballWorldCommand::class, ['--league' => ['championship-2026-27']])
+    ->dailyAt('04:40')
+    ->timezone('Africa/Douala')
+    ->withoutOverlapping())
+    ->then($generatePredictionsAfterImport)
+    ->appendOutputTo(storage_path('logs/oracle-openfootball.log'));
+
+// Calendriers récents et historiques des ligues européennes sous-couvertes.
+$europeanCurrentSchedules = [
+    'belgium-pro-2026-27', 'netherlands-eredivisie-2026-27', 'portugal-primeira-liga-2026-27',
+];
+$task(Schedule::command(ImportOpenFootballWorldCommand::class, ['--league' => $europeanCurrentSchedules])
+    ->dailyAt('04:50')
+    ->timezone('Africa/Douala')
+    ->withoutOverlapping())
+    ->then($generatePredictionsAfterImport)
+    ->appendOutputTo(storage_path('logs/oracle-european-leagues.log'));
+
+// OpenLigaDB apporte le calendrier de 2. Bundesliga et ses scores officiels.
+$task(Schedule::command(ImportOpenLigaDbCommand::class)
+    ->dailyAt('05:10')
+    ->timezone('Africa/Douala')
+    ->withoutOverlapping())
+    ->then($generatePredictionsAfterImport)
+    ->appendOutputTo(storage_path('logs/oracle-openligadb.log'));
+
+// TheSportsDB complète les heures absentes du calendrier OpenFootball. Cette
+// tâche passe après l'import du calendrier et ne déplace jamais un match d'un
+// jour ni ne remplace une heure déjà connue.
+$task(Schedule::command(SyncTheSportsDbKickoffsCommand::class, ['--league' => ['ELC']])
+    ->dailyAt('05:30')
+    ->timezone('Africa/Douala')
+    ->when(fn (): bool => (bool) config('imports.thesportsdb.enabled', false))
+    ->withoutOverlapping())
+    ->then($generatePredictionsAfterImport)
+    ->appendOutputTo(storage_path('logs/oracle-thesportsdb.log'));
+
 // Résultats des divisions non couvertes par football-data.org (Eredivisie,
 // Primeira Liga, Pro League, Süper Lig, Super League) : le fichier de
 // résultats de Football-Data.co.uk est réimporté chaque soir pour que ces
@@ -142,6 +186,16 @@ $task(Schedule::command(SyncLiveScoresCommand::class)
     // Verrou court : un conteneur tué ne bloque pas le live pendant 24 h.
     ->withoutOverlapping(5))
     ->appendOutputTo(storage_path('logs/oracle-live.log'));
+
+// Scores OpenLigaDB des matchs proches du coup d'envoi : une requête par
+// rencontre toutes les deux minutes, avec un plafond prudent pour respecter
+// la limite publique du fournisseur.
+$task(Schedule::command(SyncOpenLigaDbLiveCommand::class)
+    ->everyTwoMinutes()
+    ->timezone('Africa/Douala')
+    ->when(fn (): bool => (bool) config('imports.openligadb.enabled', false))
+    ->withoutOverlapping(3))
+    ->appendOutputTo(storage_path('logs/oracle-openligadb-live.log'));
 
 // API-Football : une requête live globale toutes les 30 minutes pour rester
 // sous le quota gratuit de 100 requêtes/jour.

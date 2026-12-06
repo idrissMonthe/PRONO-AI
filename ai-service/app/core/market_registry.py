@@ -104,8 +104,6 @@ MARKETS: List[MarketDefinition] = [
             source="observed"),
     _market("double_chance", "result", "Double chance 1X / X2 / 12", "full",
             ["1X", "X2", "12"], [SCORE_MATRIX], "score_matrix", "supported"),
-    _market("draw_no_bet", "result", "Draw No Bet", "full",
-            ["home", "away"], [SCORE_MATRIX], "score_matrix", "supported"),
     _market("european_handicap", "handicap", "Handicap européen", "full",
             ["home", "draw", "away"], [SCORE_MATRIX], "score_matrix", "supported",
             parameters={"line": "-2..+2"}),

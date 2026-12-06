@@ -202,12 +202,7 @@ def extract_match_markets_from_matrix(matrix: np.ndarray) -> Dict[str, any]:
     p_x2 = p_draw + p_away
     p_12 = p_home + p_away
 
-    # 3. Draw No Bet (DNB)
-    # P(home | non-nul) = p_home / (1 - p_draw)
-    p_dnb_home = p_home / (1.0 - p_draw) if p_draw < 0.999 else 0.5
-    p_dnb_away = p_away / (1.0 - p_draw) if p_draw < 0.999 else 0.5
-
-    # 4. Over / Under Totals. All probabilities are direct sums of the same
+    # 3. Over / Under Totals. All probabilities are direct sums of the same
     # score matrix, so the market families remain mathematically coherent.
     # Total goals k = i + j
     totals = {}
@@ -334,7 +329,7 @@ def extract_match_markets_from_matrix(matrix: np.ndarray) -> Dict[str, any]:
             }
     # Home -0.5 is same as Home win (goal_diff >= 1)
     # Home +0.5 is same as 1X (goal_diff >= 0)
-    # Home 0.0 is DNB
+    # Home 0.0 est remboursé en cas de match nul (règle asiatique)
 
     # 8. Top Exact Scores
     # Flatten and sort top 10 scores
@@ -367,11 +362,6 @@ def extract_match_markets_from_matrix(matrix: np.ndarray) -> Dict[str, any]:
             "1X": round(p_1x, 4),
             "X2": round(p_x2, 4),
             "12": round(p_12, 4),
-        },
-        "dnb": {
-            "home": round(p_dnb_home, 4),
-            "away": round(p_dnb_away, 4),
-            "push_prob": round(p_draw, 4),
         },
         "goal_margin": goal_margin,
         "european_handicap": european_handicap,

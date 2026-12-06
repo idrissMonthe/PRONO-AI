@@ -20,8 +20,8 @@ use Illuminate\Support\Facades\Route;
 
 // Lectures publiques
 Route::get('/predictions/health', [PredictionApiController::class, 'health'])->name('api.predictions.health');
-Route::get('/integrity/ledger', [IntegrityApiController::class, 'verifyLedger'])->name('api.integrity.ledger');
-Route::get('/matches/live', [MatchController::class, 'liveScores'])->name('api.matches.live');
+Route::get('/integrity/ledger', [IntegrityApiController::class, 'verifyLedger'])->middleware('throttle:heavy')->name('api.integrity.ledger');
+Route::get('/matches/live', [MatchController::class, 'liveScores'])->middleware('throttle:ai')->name('api.matches.live');
 
 // Écritures protégées par jeton
 Route::middleware([EnsureApiToken::class, 'throttle:writes'])->group(function () {

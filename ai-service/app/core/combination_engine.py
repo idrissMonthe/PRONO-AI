@@ -46,8 +46,6 @@ def selection_mask(prediction: Dict[str, Any], matrix: np.ndarray) -> Optional[n
         return masks.get(selection)
     if market_id == "double_chance":
         return {"1X": diff >= 0, "X2": diff <= 0, "12": diff != 0}.get(selection)
-    if market_id == "draw_no_bet":
-        return masks.get(selection)
     if market_id == "btts":
         return (i >= 1) & (j >= 1) if selection == "yes" else (i == 0) | (j == 0)
     if market_id == "btts_first_half":
