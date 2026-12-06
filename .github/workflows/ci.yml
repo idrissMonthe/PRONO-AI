@@ -1,0 +1,83 @@
+name: CI
+
+# Chaque push et chaque pull request exécutent la suite : un test rouge se voit
+# avant le merge, pas après.
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  phpunit:
+    name: PHPUnit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Installer PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          # phpunit.xml exécute la suite sur sqlite en mémoire.
+          extensions: mbstring, dom, fileinfo, pdo_sqlite, sqlite3, bcmath
+          coverage: none
+
+      - name: Cache Composer
+        uses: actions/cache@v4
+        with:
+          path: ~/.composer/cache/files
+          key: composer-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-
+
+      - name: Installer les dépendances PHP
+        run: composer install --prefer-dist --no-interaction --no-progress
+
+      - name: Préparer la clé d'application
+        run: |
+          cp .env.example .env
+          php artisan key:generate --no-interaction
+
+      - name: Lancer PHPUnit
+        run: ./vendor/bin/phpunit
+
+  pytest:
+    name: pytest (ai-service)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ai-service
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Installer Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: ai-service/requirements.txt
+
+      - name: Installer les dépendances Python
+        run: pip install -r requirements.txt
+
+      - name: Lancer pytest
+        run: python -m pytest -q
+
+  build:
+    name: Build Vite
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Installer Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Installer les dépendances front
+        run: npm ci
+
+      - name: Construire les assets
+        run: npm run build
