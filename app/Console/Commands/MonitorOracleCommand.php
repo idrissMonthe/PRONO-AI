@@ -81,8 +81,11 @@ class MonitorOracleCommand extends Command
             // rattrapage historique) n'a jamais pu recevoir de pronostic : ce
             // n'est pas un trou du générateur et le signaler à chaque passage
             // masquait les vraies absences.
+            // Un calendrier importé dans les heures qui suivent le coup
+            // d'envoi (rattrapage du jour même) a bien manqué le générateur :
+            // seuls les imports plus tardifs sont historiques.
             ->filter(fn (FootballMatch $match): bool => $match->created_at === null
-                || $match->created_at->copy()->utc()->lt($match->match_date_utc))
+                || $match->created_at->copy()->utc()->lt($match->match_date_utc->copy()->addHours(12)))
             ->values();
 
         if ($orphans->isNotEmpty()) {

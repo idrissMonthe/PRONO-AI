@@ -34,12 +34,18 @@ class PredictionHistoryTest extends TestCase
         $home = Team::firstOrCreate(['name' => 'Arsenal'], ['short_name' => 'ARS']);
         $away = Team::firstOrCreate(['name' => 'Chelsea'], ['short_name' => 'CHE']);
 
+        // Un match terminé est forcément daté dans le passé : le moteur ne
+        // règle jamais un résultat daté après le coup d'envoi (le snapshot
+        // resterait en attente).
+        $status = (string) ($attributes['status'] ?? 'SCHEDULED');
+        $defaultKickoff = $status === 'FINISHED' ? now()->subHours(2) : now()->addDay();
+
         return FootballMatch::create(array_merge([
             'league_id' => $league->id,
             'season_id' => $season->id,
             'home_team_id' => $home->id,
             'away_team_id' => $away->id,
-            'match_date_utc' => now()->addDay(),
+            'match_date_utc' => $defaultKickoff,
             'status' => 'SCHEDULED',
             'data_source' => 'football-data-uk',
         ], $attributes));

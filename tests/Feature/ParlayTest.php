@@ -179,7 +179,7 @@ class ParlayTest extends TestCase
                 'season_id' => $baseMatch->season_id,
                 'home_team_id' => $baseMatch->home_team_id,
                 'away_team_id' => $baseMatch->away_team_id,
-                'match_date_utc' => now()->utc()->addDays(10 + $index),
+                'match_date_utc' => now()->utc()->addHours(6 + $index * 3),
                 'status' => 'SCHEDULED',
                 'quality_score' => 92.5,
                 'quality_tier' => 'usable',

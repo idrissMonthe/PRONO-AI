@@ -621,11 +621,6 @@ class TheOddsApiService
             return;
         }
 
-        if (strcasecmp($team->name, $externalName) === 0
-            || ($team->short_name && strcasecmp($team->short_name, $externalName) === 0)) {
-            return;
-        }
-
         $cleanStored = $this->cleanTeamName($team->name);
         $cleanExternal = $this->cleanTeamName($externalName);
 

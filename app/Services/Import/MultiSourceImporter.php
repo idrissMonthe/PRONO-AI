@@ -127,7 +127,9 @@ class MultiSourceImporter
                 // Certains calendriers publiés contiennent des scores pour
                 // des dates futures : les conserver fausserait l'historique,
                 // les analyses et l'entraînement du modèle.
-                if ($match->kickoffUtc->isFuture()) {
+                // Une rencontre déjà terminée garde son résultat : un
+                // calendrier réapparu ne doit pas effacer un score réel.
+                if ($match->kickoffUtc->isFuture() && $existing?->status !== 'FINISHED') {
                     $record['status'] = 'SCHEDULED';
                     $record['home_score'] = null;
                     $record['away_score'] = null;

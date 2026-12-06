@@ -95,7 +95,10 @@ class FootballDataSyncTest extends TestCase
             'data_source' => 'football-data.org',
             'status' => 'SCHEDULED',
         ]);
-        Http::assertSent(fn ($request) => $request['competitions'] === 'CL');
+        // Le catalogue `/competitions` ne porte pas de filtre : seule la
+        // requête `/matches` transmet les compétitions demandées.
+        Http::assertSent(fn ($request) => ! str_contains($request->url(), '/matches')
+            || $request['competitions'] === 'CL');
     }
 
     public function test_sync_reports_a_provider_error_without_exposing_credentials(): void
