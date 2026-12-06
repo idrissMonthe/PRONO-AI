@@ -62,7 +62,7 @@ FROM team_match_stats;
 
 Pour une rencontre dont les deux équipes ont un historique Dixon-Coles :
 
-- 1X2, double chance 1X/X2/12, Draw No Bet ;
+- 1X2, double chance 1X/X2/12 ;
 - handicap européen (−2…+2), handicap asiatique (0, ±0,25, ±0,5, ±1, ±1,5, ±2) ;
 - total de buts (lignes générées), total par équipe, total asiatique ;
 - BTTS, clean sheet, win to nil, aucun but ;

@@ -76,6 +76,10 @@ RUN rm -f bootstrap/cache/packages.php bootstrap/cache/services.php \
 COPY docker/entrypoint.sh /usr/local/bin/pronoia-entrypoint.sh
 RUN chmod +x /usr/local/bin/pronoia-entrypoint.sh
 
+# Le tableau de bord construit les combinés à partir de tous les matchs à
+# venir : 128 Mo ne suffisent plus avec le calendrier ELC complet.
+COPY docker/php.ini /usr/local/etc/php/conf.d/zz-pronoia.ini
+
 ENTRYPOINT ["pronoia-entrypoint.sh"]
 CMD ["apache2-foreground"]
 

@@ -19,7 +19,7 @@
                 <div>
                     <span class="eyebrow">GROS COMBINÉS</span>
                     <h2>Ce que le modèle annonçait, et ce qui est arrivé</h2>
-                    <p>Chaque gros combiné est rejoué sélection par sélection. Les marchés qu'un score final ne tranche pas (mi-temps, tirs, corners, cartons, lignes asiatiques) restent « sans verdict » plutôt que d'être devinés.</p>
+                    <p>Chaque gros combiné est rejoué sélection par sélection. Les marchés qu'un score final ne tranche pas (mi-temps, corners, cartons, lignes asiatiques) restent « sans verdict » plutôt que d'être devinés.</p>
                 </div>
                 <span class="big-parlay-meta">{{ $comboStats['legs_won'] }} / {{ $comboStats['legs_settled'] }} sélections gagnantes</span>
             </div>

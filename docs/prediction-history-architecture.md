@@ -48,7 +48,7 @@ Vérifié en production locale : 57 snapshots créés lors de la première gén�
 `PredictionHistoryService::settlePending()`
 
 - Résultat lu depuis la rencontre (`status = FINISHED` et scores non nuls). Aucune autre source n'est utilisée pour valider un pronostic.
-- Règles réutilisées depuis `PredictionSettlementService::selectionOutcome()` : 1N2, double chance, draw no bet, BTTS, Plus/Moins, Plus/Moins asiatique, totaux par équipe, totaux asiatiques par équipe, score exact, combinés internes.
+- Règles réutilisées depuis `PredictionSettlementService::selectionOutcome()` : 1N2, double chance, BTTS, Plus/Moins, Plus/Moins asiatique, totaux par équipe, totaux asiatiques par équipe, score exact, combinés internes. Le règlement de l'ancien marché Draw No Bet reste accepté uniquement pour les snapshots déjà enregistrés avant son retrait.
 - Handicap asiatique traité dans le service d'historique, quarts de ligne compris : gain, demi-gain, remboursement, demi-perte, perte.
 - **Résultat absent → `PENDING`**, avec note explicative. Un marché que les données ne permettent pas de régler reste également `PENDING`. Aucun résultat n'est inventé.
 - Combinés : `WON` si toutes les jambes gagnent, `LOST` dès une perte, `VOID` si tout est remboursé, `PARTIAL` en cas de mélange, `PENDING` si une jambe n'est pas réglée.

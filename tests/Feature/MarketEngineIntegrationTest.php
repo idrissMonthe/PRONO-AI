@@ -131,14 +131,17 @@ class MarketEngineIntegrationTest extends TestCase
         $this->assertArrayHasKey('market_coverage', $prediction->derived_markets_json);
 
         // Le libellé remonte dans la catégorie correspondante du dashboard
-        // lorsque la revue n'invalide pas le pronostic.
+        // lorsque la revue n'invalide pas le pronostic. Les corners restent
+        // exclus de « prudent » et sont reclassés dans « equilibre ».
         $prediction->forceFill([
             'review_decision' => \App\Services\Prediction\PredictionRevisionService::STATUS_VALIDATED,
         ])->save();
         $response = $this->get('/')->assertOk();
         $picks = $response->viewData('dailyPicks');
-        $labels = collect($picks['prudent'] ?? [])->pluck('label')->all();
-        $this->assertContains('Plus de 8,5 corners', $labels, 'Picks : '.json_encode($picks).' | abstained='.var_export($prediction->is_abstained, true).' published='.var_export($prediction->published_market, true));
+        $prudentLabels = collect($picks['prudent'] ?? [])->pluck('label')->all();
+        $equilibreLabels = collect($picks['equilibre'] ?? [])->pluck('label')->all();
+        $this->assertNotContains('Plus de 8,5 corners', $prudentLabels, 'Picks : '.json_encode($picks));
+        $this->assertContains('Plus de 8,5 corners', $equilibreLabels, 'Picks : '.json_encode($picks).' | abstained='.var_export($prediction->is_abstained, true).' published='.var_export($prediction->published_market, true));
         $response->assertSee('Plus de 8,5 corners', false);
     }
 

@@ -73,6 +73,7 @@ class MonitorOracleCommand extends Command
         $orphans = FootballMatch::with(['homeTeam:id,name', 'awayTeam:id,name'])
             ->where('status', 'FINISHED')
             ->where('match_date_utc', '>=', $now->copy()->subHours($orphanWindowHours))
+            ->where('match_date_utc', '<=', $now)
             ->whereDoesntHave('officialPrediction')
             ->orderBy('match_date_utc')
             ->get(['id', 'home_team_id', 'away_team_id', 'match_date_utc', 'created_at'])

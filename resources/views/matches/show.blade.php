@@ -1,11 +1,11 @@
 <x-app-layout>
     <!-- En-tête Fiche Match (CDC Section 6.1 & 6.9) -->
-    <div class="consumer-page space-y-4 pb-4 border-b border-[#303A32]">
-        <div class="flex flex-wrap items-center justify-between gap-3 text-xs text-[#A2ACA3]">
+    <div class="consumer-page space-y-4 pb-4 border-b border-line">
+        <div class="flex flex-wrap items-center justify-between gap-3 text-xs text-ink-muted">
             <div class="flex items-center gap-2">
-                <a href="{{ route('matches.index') }}" class="hover:text-[#F0F0E8] transition-colors">← Retour au calendrier</a>
+                <a href="{{ route('matches.index') }}" class="hover:text-ink transition-colors">← Retour au calendrier</a>
                 <span>/</span>
-                <span class="text-[#F0F0E8] font-medium">{{ $match->league->name }}</span>
+                <span class="text-ink font-medium">{{ $match->league->name }}</span>
                 <span>·</span>
                 <span class="mono">{{ $match->match_date_utc->timezone('Africa/Douala')->translatedFormat('d F Y à H:i') }} WAT</span>
             </div>
@@ -26,39 +26,39 @@
                             : 'Non estimable';
                     };
                 @endphp
-                <span class="px-2.5 py-1 rounded text-[11px] font-bold border border-[#303A32] text-[#A2ACA3]">
+                <span class="px-2.5 py-1 rounded text-[11px] font-bold border border-line text-ink-muted">
                     {{ $analysisLabels[$analysisStatus] ?? $analysisStatus }}
                 </span>
                 <!-- Badge Qualité Données -->
-                <span class="px-2.5 py-1 rounded text-[11px] font-bold mono {{ $match->quality_score >= 80 ? 'bg-[#88B69A]/20 text-[#88B69A] border border-[#88B69A]/30' : 'bg-[#C3A16A]/20 text-[#C3A16A] border border-[#C3A16A]/30' }}">
+                <span class="px-2.5 py-1 rounded text-[11px] font-bold mono {{ $match->quality_score >= 80 ? 'bg-success/20 text-success border border-success/30' : 'bg-bronze/20 text-bronze border border-bronze/30' }}">
                     Qualité Données : {{ round($match->quality_score) }}/100 ({{ $match->quality_tier }})
                 </span>
             </div>
         </div>
 
-        <div class="grid grid-cols-1 md:grid-cols-3 items-center gap-4 sm:gap-6 py-4 px-4 sm:px-6 rounded-lg bg-[#141A17] border border-[#303A32]">
+        <div class="grid grid-cols-1 md:grid-cols-3 items-center gap-4 sm:gap-6 py-4 px-4 sm:px-6 rounded-lg bg-card border border-line">
             <!-- Domicile -->
             <div class="text-center md:text-right">
-                <h1 class="text-xl sm:text-2xl font-black text-[#F0F0E8] tracking-tight">{{ $match->homeTeam->name }}</h1>
-                <div class="text-xs text-[#A2ACA3] mt-1">Forme récente : {{ $homeForm }}</div>
-                <div class="text-sm font-bold text-[#88B69A] mono mt-1">
+                <h1 class="text-xl sm:text-2xl font-black text-ink tracking-tight">{{ $match->homeTeam->name }}</h1>
+                <div class="text-xs text-ink-muted mt-1">Forme récente : {{ $homeForm }}</div>
+                <div class="text-sm font-bold text-success mono mt-1">
                     Buts attendus : {{ $predData['expected_goals']['home'] }}
                 </div>
             </div>
 
             <!-- Score Réel ou VS / Résumé Central -->
-            <div class="flex flex-col items-center justify-center text-center px-2 sm:px-4 py-2 md:py-0 border-y md:border-y-0 border-[#303A32]/50">
+            <div class="flex flex-col items-center justify-center text-center px-2 sm:px-4 py-2 md:py-0 border-y md:border-y-0 border-line/50">
                 @if($match->status === 'FINISHED')
-                    <div class="text-3xl sm:text-4xl font-extrabold mono text-[#C3A16A] tracking-wider px-4 py-1 rounded bg-[#101513] border border-[#303A32]">
+                    <div class="text-3xl sm:text-4xl font-extrabold mono text-bronze tracking-wider px-4 py-1 rounded bg-canvas border border-line">
                         {{ $match->home_score }} - {{ $match->away_score }}
                     </div>
-                    <div class="text-[11px] text-[#A2ACA3] mono mt-1">Score Final Officiel</div>
+                    <div class="text-[11px] text-ink-muted mono mt-1">Score Final Officiel</div>
                 @else
                     @php
                         $hoursUntilKickoff = (int) round(now()->diffInHours($match->match_date_utc, false));
                         $liveStatuses = ['IN_PLAY', 'LIVE', 'PAUSED'];
                     @endphp
-                    <div class="px-4 py-1.5 rounded-full bg-[#181F1B] border border-[#303A32] text-xs font-bold text-[#A2ACA3] mono uppercase tracking-widest">
+                    <div class="px-4 py-1.5 rounded-full bg-panel border border-line text-xs font-bold text-ink-muted mono uppercase tracking-widest">
                         @if($hoursUntilKickoff > 0)
                             COUP D'ENVOI DANS {{ $hoursUntilKickoff }}H
                         @elseif(in_array($match->status, $liveStatuses, true))
@@ -67,7 +67,7 @@
                             COUP D'ENVOI PASSÉ
                         @endif
                     </div>
-                    <div class="text-xs text-[#C3A16A] mono mt-2 font-semibold">
+                    <div class="text-xs text-bronze mono mt-2 font-semibold">
                         Score Modal Modèle : {{ $predData['top_scores'][0]['score'] ?? '—' }}
                     </div>
                 @endif
@@ -75,9 +75,9 @@
 
             <!-- Extérieur -->
             <div class="text-center md:text-left">
-                <h1 class="text-xl sm:text-2xl font-black text-[#F0F0E8] tracking-tight">{{ $match->awayTeam->name }}</h1>
-                <div class="text-xs text-[#A2ACA3] mt-1">Forme récente : {{ $awayForm }}</div>
-                <div class="text-sm font-bold text-[#D68D86] mono mt-1">
+                <h1 class="text-xl sm:text-2xl font-black text-ink tracking-tight">{{ $match->awayTeam->name }}</h1>
+                <div class="text-xs text-ink-muted mt-1">Forme récente : {{ $awayForm }}</div>
+                <div class="text-sm font-bold text-danger mono mt-1">
                     Buts attendus : {{ $predData['expected_goals']['away'] }}
                 </div>
             </div>
@@ -88,62 +88,62 @@
     <div class="lab-panel p-5 space-y-3">
         <div class="flex flex-wrap items-start justify-between gap-3">
             <div>
-                <h2 class="text-sm font-bold text-[#F0F0E8]">Pronostic publié par le modèle</h2>
-                <p class="text-[11px] text-[#A2ACA3]">Sélection enregistrée avant le coup d'envoi ; elle n'est pas recalculée après le match.</p>
+                <h2 class="text-sm font-bold text-ink">Pronostic publié par le modèle</h2>
+                <p class="text-[11px] text-ink-muted">Sélection enregistrée avant le coup d'envoi ; elle n'est pas recalculée après le match.</p>
             </div>
             @if($publishedPick && $publishedPick['status'])
                 @php
                     $statusStyles = [
-                        'WON' => 'bg-[#88B69A]/20 text-[#88B69A] border-[#88B69A]/30',
-                        'LOST' => 'bg-[#D68D86]/20 text-[#D68D86] border-[#D68D86]/30',
-                        'PUSH' => 'bg-[#C3A16A]/20 text-[#C3A16A] border-[#C3A16A]/30',
+                        'WON' => 'bg-success/20 text-success border-success/30',
+                        'LOST' => 'bg-danger/20 text-danger border-danger/30',
+                        'PUSH' => 'bg-bronze/20 text-bronze border-bronze/30',
                     ];
                     $statusLabels = ['WON' => 'Pronostic correct', 'LOST' => 'À revoir', 'PUSH' => 'Remboursé'];
                 @endphp
-                <span class="px-2.5 py-1 rounded text-[11px] font-bold border {{ $statusStyles[$publishedPick['status']] ?? 'border-[#303A32] text-[#A2ACA3]' }}">
+                <span class="px-2.5 py-1 rounded text-[11px] font-bold border {{ $statusStyles[$publishedPick['status']] ?? 'border-line text-ink-muted' }}">
                     {{ $statusLabels[$publishedPick['status']] ?? $publishedPick['status'] }}
                 </span>
             @elseif($publishedPick && $match->status === 'FINISHED')
-                <span class="px-2.5 py-1 rounded text-[11px] font-bold border border-[#303A32] text-[#A2ACA3]">Verdict non disponible</span>
+                <span class="px-2.5 py-1 rounded text-[11px] font-bold border border-line text-ink-muted">Verdict non disponible</span>
             @endif
         </div>
 
         @if($publishedPick)
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
                 <div>
-                    <div class="text-[10px] uppercase tracking-widest text-[#A2ACA3]">Sélection</div>
-                    <div class="text-base font-bold text-[#F0F0E8] mt-1">{{ $publishedPick['label'] }}</div>
+                    <div class="text-[10px] uppercase tracking-widest text-ink-muted">Sélection</div>
+                    <div class="text-base font-bold text-ink mt-1">{{ $publishedPick['label'] }}</div>
                 </div>
                 <div>
-                    <div class="text-[10px] uppercase tracking-widest text-[#A2ACA3]">Probabilité publiée</div>
-                    <div class="text-base font-bold mono text-[#88B69A] mt-1">
+                    <div class="text-[10px] uppercase tracking-widest text-ink-muted">Probabilité publiée</div>
+                    <div class="text-base font-bold mono text-success mt-1">
                         {{ $publishedPick['probability'] !== null ? round($publishedPick['probability'] * 100, 1).' %' : 'Non renseignée' }}
                     </div>
                 </div>
                 <div>
-                    <div class="text-[10px] uppercase tracking-widest text-[#A2ACA3]">Publié le</div>
-                    <div class="text-base font-bold mono text-[#F0F0E8] mt-1">
+                    <div class="text-[10px] uppercase tracking-widest text-ink-muted">Publié le</div>
+                    <div class="text-base font-bold mono text-ink mt-1">
                         {{ $publishedPick['published_at'] ? $publishedPick['published_at']->timezone('Africa/Douala')->format('d/m/Y H:i') : '—' }}
                     </div>
                 </div>
             </div>
             @if($publishedPick['actual_label'])
-                <p class="text-[11px] text-[#A2ACA3]" role="status">Résultat constaté : <strong class="text-[#F0F0E8]">{{ $publishedPick['actual_label'] }}</strong></p>
+                <p class="text-[11px] text-ink-muted" role="status">Résultat constaté : <strong class="text-ink">{{ $publishedPick['actual_label'] }}</strong></p>
             @endif
         @elseif($prediction && $prediction->is_abstained)
-            <p class="text-xs text-[#C3A16A]" role="status">Le moteur s'est abstenu sur ce match : aucune sélection n'a été publiée.</p>
+            <p class="text-xs text-bronze" role="status">Le moteur s'est abstenu sur ce match : aucune sélection n'a été publiée.</p>
         @else
-            <p class="text-xs text-[#A2ACA3]" role="status">Aucune sélection n'a été publiée pour cette rencontre.</p>
+            <p class="text-xs text-ink-muted" role="status">Aucune sélection n'a été publiée pour cette rencontre.</p>
         @endif
     </div>
 
     <!-- Rejeu isolé : rencontre sans pronostic publié avant le coup d'envoi -->
     @if($replayPick)
-        <div class="lab-panel p-5 space-y-3 border border-dashed border-[#C3A16A]/40">
+        <div class="lab-panel p-5 space-y-3 border border-dashed border-bronze/40">
             <div class="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                    <h2 class="text-sm font-bold text-[#F0F0E8]">Rejeu du modèle (hors statistiques officielles)</h2>
-                    <p class="text-[11px] text-[#A2ACA3]">
+                    <h2 class="text-sm font-bold text-ink">Rejeu du modèle (hors statistiques officielles)</h2>
+                    <p class="text-[11px] text-ink-muted">
                         Aucun pronostic n'avait été publié avant le coup d'envoi : cette sélection a été reconstituée après coup,
                         avec les seules données antérieures au {{ $replayPick['cutoff'] ? $replayPick['cutoff']->timezone('Africa/Douala')->format('d/m/Y H:i') : '—' }}.
                         Elle ne compte pas dans les statistiques officielles et ne remplace pas un pronostic publié.
@@ -151,41 +151,41 @@
                 </div>
                 @php
                     $replayStyles = [
-                        'WON' => 'bg-[#88B69A]/20 text-[#88B69A] border-[#88B69A]/30',
-                        'LOST' => 'bg-[#D68D86]/20 text-[#D68D86] border-[#D68D86]/30',
-                        'PUSH' => 'bg-[#C3A16A]/20 text-[#C3A16A] border-[#C3A16A]/30',
+                        'WON' => 'bg-success/20 text-success border-success/30',
+                        'LOST' => 'bg-danger/20 text-danger border-danger/30',
+                        'PUSH' => 'bg-bronze/20 text-bronze border-bronze/30',
                     ];
                 @endphp
-                <span class="px-2.5 py-1 rounded text-[11px] font-bold border {{ $replayStyles[$replayPick['verdict']] ?? 'border-[#303A32] text-[#A2ACA3]' }}">
+                <span class="px-2.5 py-1 rounded text-[11px] font-bold border {{ $replayStyles[$replayPick['verdict']] ?? 'border-line text-ink-muted' }}">
                     {{ $replayPick['verdict_label'] }}
                 </span>
             </div>
 
             @if($replayPick['is_abstention'])
-                <p class="text-xs text-[#C3A16A]" role="status">Sur les données antérieures au match, le modèle n'aurait publié aucune sélection.</p>
+                <p class="text-xs text-bronze" role="status">Sur les données antérieures au match, le modèle n'aurait publié aucune sélection.</p>
             @else
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
                     <div>
-                        <div class="text-[10px] uppercase tracking-widest text-[#A2ACA3]">Sélection rejouée</div>
-                        <div class="text-base font-bold text-[#F0F0E8] mt-1">{{ $replayPick['label'] ?? '—' }}</div>
+                        <div class="text-[10px] uppercase tracking-widest text-ink-muted">Sélection rejouée</div>
+                        <div class="text-base font-bold text-ink mt-1">{{ $replayPick['label'] ?? '—' }}</div>
                     </div>
                     <div>
-                        <div class="text-[10px] uppercase tracking-widest text-[#A2ACA3]">Probabilité rejouée</div>
-                        <div class="text-base font-bold mono text-[#88B69A] mt-1">
+                        <div class="text-[10px] uppercase tracking-widest text-ink-muted">Probabilité rejouée</div>
+                        <div class="text-base font-bold mono text-success mt-1">
                             {{ $replayPick['probability'] !== null ? round($replayPick['probability'] * 100, 1).' %' : 'Non renseignée' }}
                         </div>
                     </div>
                     <div>
-                        <div class="text-[10px] uppercase tracking-widest text-[#A2ACA3]">Rejoué le</div>
-                        <div class="text-base font-bold mono text-[#F0F0E8] mt-1">
+                        <div class="text-[10px] uppercase tracking-widest text-ink-muted">Rejoué le</div>
+                        <div class="text-base font-bold mono text-ink mt-1">
                             {{ $replayPick['replayed_at'] ? $replayPick['replayed_at']->timezone('Africa/Douala')->format('d/m/Y H:i') : '—' }}
                         </div>
                     </div>
                 </div>
-                <p class="text-[11px] text-[#A2ACA3]">
+                <p class="text-[11px] text-ink-muted">
                     Modèle {{ $replayPick['model_version'] ?? 'inconnu' }} · confiance {{ $replayPick['confidence_tier'] ?? 'non renseignée' }}
                     @if($replayPick['actual_label'])
-                        · Résultat constaté : <strong class="text-[#F0F0E8]">{{ $replayPick['actual_label'] }}</strong>
+                        · Résultat constaté : <strong class="text-ink">{{ $replayPick['actual_label'] }}</strong>
                     @endif
                 </p>
             @endif
@@ -195,9 +195,9 @@
     <!-- 1. Résumé Probabiliste 1N2 avec Intervalles de Crédibilité (CDC 3.10 & 6.9) -->
     <div class="space-y-4">
         <div class="flex items-center justify-between">
-            <h2 class="text-sm font-semibold text-[#F0F0E8]">Résultats possibles</h2>
-            <details class="text-xs text-[#A2ACA3]">
-                <summary class="cursor-pointer hover:text-[#F0F0E8]">Détails de l’analyse</summary>
+            <h2 class="text-sm font-semibold text-ink">Résultats possibles</h2>
+            <details class="text-xs text-ink-muted">
+                <summary class="cursor-pointer hover:text-ink">Détails de l’analyse</summary>
                 <div class="pt-2 space-y-1">
                     <div>Modèle : {{ $predData['model']['version'] ?? 'Version inconnue' }}</div>
                     <div>Somme des probabilités : 100%</div>
@@ -207,35 +207,35 @@
         </div>
 
         @if(!empty($predData['abstain']))
-            <p class="text-xs text-[#D68D86]" role="status">Analyse non recommandée : le moteur est en mode abstention. Les valeurs brutes ne constituent pas une prédiction validée.</p>
+            <p class="text-xs text-danger" role="status">Analyse non recommandée : le moteur est en mode abstention. Les valeurs brutes ne constituent pas une prédiction validée.</p>
         @endif
 
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
             <!-- Victoire Domicile -->
             <div class="lab-panel p-4 space-y-3">
                 <div class="flex items-center justify-between text-xs">
-                    <span class="text-[#A2ACA3] font-medium">Victoire {{ $match->homeTeam->short_name }} (1)</span>
-                    <span class="text-[10px] px-2 py-0.5 rounded bg-[#222B25] mono text-[#C3A16A]">
+                    <span class="text-ink-muted font-medium">Victoire {{ $match->homeTeam->short_name }} (1)</span>
+                    <span class="text-[10px] px-2 py-0.5 rounded bg-element mono text-bronze">
                         Cote indicative : {{ round(1.0 / max(0.01, $predData['probabilities']['home']['p']), 2) }}
                     </span>
                 </div>
-                <div class="text-3xl font-extrabold mono text-[#88B69A]">
+                <div class="text-3xl font-extrabold mono text-success">
                     {{ round($predData['probabilities']['home']['p'] * 100, 1) }}%
                 </div>
                 <!-- Jauge visuelle -->
-                <div class="w-full bg-[#101513] h-2 rounded-full overflow-hidden">
-                    <div class="bg-[#88B69A] h-full" style="width: {{ $predData['probabilities']['home']['p'] * 100 }}%"></div>
+                <div class="w-full bg-canvas h-2 rounded-full overflow-hidden">
+                    <div class="bg-success h-full" style="width: {{ $predData['probabilities']['home']['p'] * 100 }}%"></div>
                 </div>
-                <details class="pt-2 border-t border-[#303A32]/60 text-[11px] mono text-[#A2ACA3]">
+                <details class="pt-2 border-t border-line/60 text-[11px] mono text-ink-muted">
                     <summary class="cursor-pointer">Voir la marge d’incertitude</summary>
                     <div class="pt-2 space-y-1">
                     <div class="flex justify-between">
                         <span>Fourchette la plus probable :</span>
-                        <strong class="text-[#F0F0E8]">{{ $formatInterval($predData['probabilities']['home']['ci80'] ?? null) }}</strong>
+                        <strong class="text-ink">{{ $formatInterval($predData['probabilities']['home']['ci80'] ?? null) }}</strong>
                     </div>
                     <div class="flex justify-between">
                         <span>Fourchette large :</span>
-                        <span class="text-[#A2ACA3]">{{ $formatInterval($predData['probabilities']['home']['ci95'] ?? null) }}</span>
+                        <span class="text-ink-muted">{{ $formatInterval($predData['probabilities']['home']['ci95'] ?? null) }}</span>
                     </div>
                     </div>
                 </details>
@@ -244,27 +244,27 @@
             <!-- Match Nul -->
             <div class="lab-panel p-4 space-y-3">
                 <div class="flex items-center justify-between text-xs">
-                    <span class="text-[#A2ACA3] font-medium">Match Nul (N)</span>
-                    <span class="text-[10px] px-2 py-0.5 rounded bg-[#222B25] mono text-[#C3A16A]">
+                    <span class="text-ink-muted font-medium">Match Nul (N)</span>
+                    <span class="text-[10px] px-2 py-0.5 rounded bg-element mono text-bronze">
                         Cote indicative : {{ round(1.0 / max(0.01, $predData['probabilities']['draw']['p']), 2) }}
                     </span>
                 </div>
-                <div class="text-3xl font-extrabold mono text-[#F0F0E8]">
+                <div class="text-3xl font-extrabold mono text-ink">
                     {{ round($predData['probabilities']['draw']['p'] * 100, 1) }}%
                 </div>
-                <div class="w-full bg-[#101513] h-2 rounded-full overflow-hidden">
-                    <div class="bg-[#F0F0E8] h-full" style="width: {{ $predData['probabilities']['draw']['p'] * 100 }}%"></div>
+                <div class="w-full bg-canvas h-2 rounded-full overflow-hidden">
+                    <div class="bg-ink h-full" style="width: {{ $predData['probabilities']['draw']['p'] * 100 }}%"></div>
                 </div>
-                <details class="pt-2 border-t border-[#303A32]/60 text-[11px] mono text-[#A2ACA3]">
+                <details class="pt-2 border-t border-line/60 text-[11px] mono text-ink-muted">
                     <summary class="cursor-pointer">Voir la marge d’incertitude</summary>
                     <div class="pt-2 space-y-1">
                     <div class="flex justify-between">
                         <span>Fourchette la plus probable :</span>
-                        <strong class="text-[#F0F0E8]">{{ $formatInterval($predData['probabilities']['draw']['ci80'] ?? null) }}</strong>
+                        <strong class="text-ink">{{ $formatInterval($predData['probabilities']['draw']['ci80'] ?? null) }}</strong>
                     </div>
                     <div class="flex justify-between">
                         <span>Fourchette large :</span>
-                        <span class="text-[#A2ACA3]">{{ $formatInterval($predData['probabilities']['draw']['ci95'] ?? null) }}</span>
+                        <span class="text-ink-muted">{{ $formatInterval($predData['probabilities']['draw']['ci95'] ?? null) }}</span>
                     </div>
                     </div>
                 </details>
@@ -273,27 +273,27 @@
             <!-- Victoire Extérieur -->
             <div class="lab-panel p-4 space-y-3">
                 <div class="flex items-center justify-between text-xs">
-                    <span class="text-[#A2ACA3] font-medium">Victoire {{ $match->awayTeam->short_name }} (2)</span>
-                    <span class="text-[10px] px-2 py-0.5 rounded bg-[#222B25] mono text-[#C3A16A]">
+                    <span class="text-ink-muted font-medium">Victoire {{ $match->awayTeam->short_name }} (2)</span>
+                    <span class="text-[10px] px-2 py-0.5 rounded bg-element mono text-bronze">
                         Cote indicative : {{ round(1.0 / max(0.01, $predData['probabilities']['away']['p']), 2) }}
                     </span>
                 </div>
-                <div class="text-3xl font-extrabold mono text-[#D68D86]">
+                <div class="text-3xl font-extrabold mono text-danger">
                     {{ round($predData['probabilities']['away']['p'] * 100, 1) }}%
                 </div>
-                <div class="w-full bg-[#101513] h-2 rounded-full overflow-hidden">
-                    <div class="bg-[#D68D86] h-full" style="width: {{ $predData['probabilities']['away']['p'] * 100 }}%"></div>
+                <div class="w-full bg-canvas h-2 rounded-full overflow-hidden">
+                    <div class="bg-danger h-full" style="width: {{ $predData['probabilities']['away']['p'] * 100 }}%"></div>
                 </div>
-                <details class="pt-2 border-t border-[#303A32]/60 text-[11px] mono text-[#A2ACA3]">
+                <details class="pt-2 border-t border-line/60 text-[11px] mono text-ink-muted">
                     <summary class="cursor-pointer">Voir la marge d’incertitude</summary>
                     <div class="pt-2 space-y-1">
                     <div class="flex justify-between">
                         <span>Fourchette la plus probable :</span>
-                        <strong class="text-[#F0F0E8]">{{ $formatInterval($predData['probabilities']['away']['ci80'] ?? null) }}</strong>
+                        <strong class="text-ink">{{ $formatInterval($predData['probabilities']['away']['ci80'] ?? null) }}</strong>
                     </div>
                     <div class="flex justify-between">
                         <span>Fourchette large :</span>
-                        <span class="text-[#A2ACA3]">{{ $formatInterval($predData['probabilities']['away']['ci95'] ?? null) }}</span>
+                        <span class="text-ink-muted">{{ $formatInterval($predData['probabilities']['away']['ci95'] ?? null) }}</span>
                     </div>
                     </div>
                 </details>
@@ -301,39 +301,39 @@
         </div>
     </div>
 
-    <details class="border-t border-[#303A32] pt-3">
-        <summary class="cursor-pointer text-sm font-semibold text-[#A2ACA3] hover:text-[#F0F0E8]">Autres détails de l’analyse</summary>
+    <details class="border-t border-line pt-3">
+        <summary class="cursor-pointer text-sm font-semibold text-ink-muted hover:text-ink">Autres détails de l’analyse</summary>
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 pt-4">
         <!-- Matrice de Scores (Heatmap) -->
         <div class="lab-panel p-5 space-y-4">
             <div class="flex items-center justify-between">
                 <div>
-                    <h3 class="text-sm font-bold text-[#F0F0E8]">Scores possibles</h3>
-                    <p class="text-[11px] text-[#A2ACA3]">Chaque cellule indique la chance d’un score exact.</p>
+                    <h3 class="text-sm font-bold text-ink">Scores possibles</h3>
+                    <p class="text-[11px] text-ink-muted">Chaque cellule indique la chance d’un score exact.</p>
                 </div>
                 @if(! empty($scoreMatrix))
-                    <span class="text-[10px] mono px-2 py-0.5 rounded bg-[#222B25] text-[#A2ACA3]">Grille fournie par le modèle</span>
+                    <span class="text-[10px] mono px-2 py-0.5 rounded bg-element text-ink-muted">Grille fournie par le modèle</span>
                 @endif
             </div>
 
             @if(empty($scoreMatrix))
-                <p class="text-xs text-[#A2ACA3]">Matrice des scores indisponible : le moteur ne l’a pas fournie.</p>
+                <p class="text-xs text-ink-muted">Matrice des scores indisponible : le moteur ne l’a pas fournie.</p>
             @else
             <!-- Heatmap Grid -->
             <div class="overflow-x-auto">
                 <table class="border-collapse text-center mx-auto">
                     <thead>
                         <tr>
-                            <th class="p-1 text-[10px] text-[#A2ACA3] mono">Dom \ Ext</th>
+                            <th class="p-1 text-[10px] text-ink-muted mono">Dom \ Ext</th>
                             @for($j = 0; $j <= 5; $j++)
-                                <th class="p-1 text-[11px] font-bold mono text-[#A2ACA3] w-12">{{ $j }}</th>
+                                <th class="p-1 text-[11px] font-bold mono text-ink-muted w-12">{{ $j }}</th>
                             @endfor
                         </tr>
                     </thead>
                     <tbody>
                         @for($i = 0; $i <= 5; $i++)
                             <tr>
-                                <th class="p-1 text-[11px] font-bold mono text-[#A2ACA3] text-right pr-2">{{ $i }}</th>
+                                <th class="p-1 text-[11px] font-bold mono text-ink-muted text-right pr-2">{{ $i }}</th>
                                 @for($j = 0; $j <= 5; $j++)
                                     @php
                                         $raw = $scoreMatrix[$i][$j] ?? null;
@@ -342,8 +342,8 @@
                                         $intensity = $known ? min(1.0, $val / 0.12) : 0.0;
                                     @endphp
                                     <td class="p-1">
-                                        <div class="w-12 h-10 rounded flex flex-col items-center justify-center text-[11px] mono font-semibold cursor-pointer transition-transform hover:scale-110 border border-[#303A32]"
-                                             style="background-color: rgba(195, 161, 106, {{ $known ? max(0.08, $intensity * 0.75) : 0.04 }}); color: {{ $intensity > 0.4 ? '#F0F0E8' : '#A2ACA3' }};"
+                                        <div class="w-12 h-10 rounded flex flex-col items-center justify-center text-[11px] mono font-semibold cursor-pointer transition-transform hover:scale-110 border border-line"
+                                             style="background-color: rgba(195, 161, 106, {{ $known ? max(0.08, $intensity * 0.75) : 0.04 }}); color: {{ $intensity > 0.4 ? 'var(--color-ink)' : 'var(--color-ink-muted)' }};"
                                              title="Score {{ $i }}-{{ $j }} : {{ $known ? round($val * 100, 2).'%' : 'Non disponible' }}">
                                             <span>{{ $known ? round($val * 100, 1).'%' : '—' }}</span>
                                         </div>
@@ -355,7 +355,7 @@
                 </table>
             </div>
 
-            <div class="text-[10px] text-[#A2ACA3] flex items-center justify-between pt-2 border-t border-[#303A32]">
+            <div class="text-[10px] text-ink-muted flex items-center justify-between pt-2 border-t border-line">
                 <span>Lignes : Buts {{ $match->homeTeam->short_name }}</span>
                 <span>Colonnes : Buts {{ $match->awayTeam->short_name }}</span>
             </div>
@@ -364,7 +364,7 @@
 
         <!-- Marchés Dérivés Cohérents (CDC 25.2) -->
         <div class="lab-panel p-5 space-y-4">
-            <h3 class="text-sm font-bold text-[#F0F0E8]">Autres résultats du match</h3>
+            <h3 class="text-sm font-bold text-ink">Autres résultats du match</h3>
 
             @php
                 $derivedMarkets = $predData['markets'] ?? [];
@@ -388,138 +388,138 @@
                         return is_numeric($value) ? round($value * 100).'%' : '—';
                     };
                 @endphp
-                <div class="p-3 rounded bg-[#222B25] border border-[#303A32] space-y-1.5">
-                    <span class="text-[#A2ACA3] font-semibold text-[11px] uppercase mono">Résultats combinés</span>
+                <div class="p-3 rounded bg-element border border-line space-y-1.5">
+                    <span class="text-ink-muted font-semibold text-[11px] uppercase mono">Résultats combinés</span>
                     <div class="flex justify-between mono">
                         <span>1N :</span>
-                        <strong class="text-[#88B69A]">{{ $percent(is_numeric($homeP) && is_numeric($drawP) ? $homeP + $drawP : null) }}</strong>
+                        <strong class="text-success">{{ $percent(is_numeric($homeP) && is_numeric($drawP) ? $homeP + $drawP : null) }}</strong>
                     </div>
                     <div class="flex justify-between mono">
                         <span>N2 :</span>
-                        <strong class="text-[#D68D86]">{{ $percent(is_numeric($drawP) && is_numeric($awayP) ? $drawP + $awayP : null) }}</strong>
+                        <strong class="text-danger">{{ $percent(is_numeric($drawP) && is_numeric($awayP) ? $drawP + $awayP : null) }}</strong>
                     </div>
                     <div class="flex justify-between mono">
                         <span>12 :</span>
-                        <strong class="text-[#F0F0E8]">{{ $percent($derivedMarkets['double_chance']['12'] ?? (is_numeric($homeP) && is_numeric($awayP) ? $homeP + $awayP : null)) }}</strong>
+                        <strong class="text-ink">{{ $percent($derivedMarkets['double_chance']['12'] ?? (is_numeric($homeP) && is_numeric($awayP) ? $homeP + $awayP : null)) }}</strong>
                     </div>
                 </div>
 
                 <!-- Totaux de Buts -->
-                <div class="p-3 rounded bg-[#222B25] border border-[#303A32] space-y-1.5">
-                    <span class="text-[#A2ACA3] font-semibold text-[11px] uppercase mono">Total Buts (Over / Under)</span>
+                <div class="p-3 rounded bg-element border border-line space-y-1.5">
+                    <span class="text-ink-muted font-semibold text-[11px] uppercase mono">Total Buts (Over / Under)</span>
                     <div class="flex justify-between mono">
                         <span>+2.5 Buts :</span>
-                        <strong class="text-[#C3A16A]">{{ isset($totals['over_2_5']) ? round($totals['over_2_5'] * 100, 1) . '%' : '—' }}</strong>
+                        <strong class="text-bronze">{{ isset($totals['over_2_5']) ? round($totals['over_2_5'] * 100, 1) . '%' : '—' }}</strong>
                     </div>
                     <div class="flex justify-between mono">
                         <span>-2.5 Buts :</span>
-                        <strong class="text-[#A2ACA3]">{{ isset($totals['under_2_5']) ? round($totals['under_2_5'] * 100, 1) . '%' : '—' }}</strong>
+                        <strong class="text-ink-muted">{{ isset($totals['under_2_5']) ? round($totals['under_2_5'] * 100, 1) . '%' : '—' }}</strong>
                     </div>
                     <div class="flex justify-between mono">
                         <span>+1.5 Buts :</span>
-                        <strong class="text-[#F0F0E8]">{{ isset($totals['over_1_5']) ? round($totals['over_1_5'] * 100, 1) . '%' : '—' }}</strong>
+                        <strong class="text-ink">{{ isset($totals['over_1_5']) ? round($totals['over_1_5'] * 100, 1) . '%' : '—' }}</strong>
                     </div>
                 </div>
 
                 <!-- BTTS & Clean Sheets -->
-                <div class="p-3 rounded bg-[#222B25] border border-[#303A32] space-y-1.5">
-                    <span class="text-[#A2ACA3] font-semibold text-[11px] uppercase mono">Les 2 Équipes Marquent</span>
+                <div class="p-3 rounded bg-element border border-line space-y-1.5">
+                    <span class="text-ink-muted font-semibold text-[11px] uppercase mono">Les 2 Équipes Marquent</span>
                     <div class="flex justify-between mono">
                         <span>Oui :</span>
-                        <strong class="text-[#88B69A]">{{ isset($btts['yes']) ? round($btts['yes'] * 100, 1) . '%' : '—' }}</strong>
+                        <strong class="text-success">{{ isset($btts['yes']) ? round($btts['yes'] * 100, 1) . '%' : '—' }}</strong>
                     </div>
                     <div class="flex justify-between mono">
                         <span>Non :</span>
-                        <strong class="text-[#A2ACA3]">{{ isset($btts['no']) ? round($btts['no'] * 100, 1) . '%' : '—' }}</strong>
+                        <strong class="text-ink-muted">{{ isset($btts['no']) ? round($btts['no'] * 100, 1) . '%' : '—' }}</strong>
                     </div>
-                    <div class="text-[10px] text-[#A2ACA3] pt-0.5">BTTS Non est analysé avec les mêmes exigences que les autres marchés.</div>
-                    <div class="text-[10px] text-[#A2ACA3] mono">
+                    <div class="text-[10px] text-ink-muted pt-0.5">BTTS Non est analysé avec les mêmes exigences que les autres marchés.</div>
+                    <div class="text-[10px] text-ink-muted mono">
                         {{ $match->awayTeam->short_name }} ne marque pas: {{ isset($cleanSheet['home']) ? round($cleanSheet['home'] * 100, 1) . '%' : '—' }}
                     </div>
-                    <div class="text-[10px] text-[#A2ACA3] mono">
+                    <div class="text-[10px] text-ink-muted mono">
                         {{ $match->homeTeam->short_name }} ne marque pas: {{ isset($cleanSheet['away']) ? round($cleanSheet['away'] * 100, 1) . '%' : '—' }}
                     </div>
                 </div>
 
-                <div class="p-3 rounded bg-[#222B25] border border-[#303A32] space-y-1.5">
-                    <span class="text-[#A2ACA3] font-semibold text-[11px] uppercase mono">Lignes étendues</span>
+                <div class="p-3 rounded bg-element border border-line space-y-1.5">
+                    <span class="text-ink-muted font-semibold text-[11px] uppercase mono">Lignes étendues</span>
                     @foreach(['over_0_5' => '+0,5', 'over_3_5' => '+3,5', 'over_4_5' => '+4,5', 'over_5_5' => '+5,5'] as $key => $label)
                         <div class="flex justify-between mono">
                             <span>{{ $label }} buts :</span>
-                            <strong class="text-[#C3A16A]">{{ isset($totals[$key]) && is_numeric($totals[$key]) ? round($totals[$key] * 100, 1) . '%' : '—' }}</strong>
+                            <strong class="text-bronze">{{ isset($totals[$key]) && is_numeric($totals[$key]) ? round($totals[$key] * 100, 1) . '%' : '—' }}</strong>
                         </div>
                     @endforeach
                     @foreach(($derivedMarkets['asian_totals'] ?? []) as $line => $entry)
                         @if(is_array($entry) && is_numeric($entry['over']['win'] ?? null))
                             <div class="flex justify-between mono">
                                 <span>+{{ $line }},0 gain / remboursement :</span>
-                                <strong class="text-[#F0F0E8]">{{ round($entry['over']['win'] * 100, 1) }}% / {{ round(($entry['over']['push'] ?? 0) * 100, 1) }}%</strong>
+                                <strong class="text-ink">{{ round($entry['over']['win'] * 100, 1) }}% / {{ round(($entry['over']['push'] ?? 0) * 100, 1) }}%</strong>
                             </div>
                         @endif
                     @endforeach
                 </div>
 
-                <div class="p-3 rounded bg-[#222B25] border border-[#303A32] space-y-1.5">
-                    <span class="text-[#A2ACA3] font-semibold text-[11px] uppercase mono">Handicap asiatique</span>
+                <div class="p-3 rounded bg-element border border-line space-y-1.5">
+                    <span class="text-ink-muted font-semibold text-[11px] uppercase mono">Handicap asiatique</span>
                     @foreach(['m1_5' => '-1,5', 'm0_5' => '-0,5', 'm0_25' => '-0,25', '0' => '0', '0_25' => '+0,25', '0_5' => '+0,5', '1_5' => '+1,5'] as $key => $label)
                         @if(isset($asianHandicap[$key]['home']))
                             <div class="flex justify-between mono">
                                 <span>{{ $match->homeTeam->short_name }} {{ $label }} :</span>
-                                <strong class="text-[#F0F0E8]">{{ round(($asianHandicap[$key]['home']['win'] + 0.5 * $asianHandicap[$key]['home']['half_win']) * 100, 1) }}%</strong>
+                                <strong class="text-ink">{{ round(($asianHandicap[$key]['home']['win'] + 0.5 * $asianHandicap[$key]['home']['half_win']) * 100, 1) }}%</strong>
                             </div>
                         @endif
                     @endforeach
-                    <div class="text-[10px] text-[#A2ACA3]">La valeur affichée intègre les demi-gains ; remboursement et demi-perte sont conservés dans le détail du modèle.</div>
+                    <div class="text-[10px] text-ink-muted">La valeur affichée intègre les demi-gains ; remboursement et demi-perte sont conservés dans le détail du modèle.</div>
                 </div>
 
-                <div class="p-3 rounded bg-[#222B25] border border-[#303A32] space-y-1.5">
-                    <span class="text-[#A2ACA3] font-semibold text-[11px] uppercase mono">Scores et totaux exacts</span>
+                <div class="p-3 rounded bg-element border border-line space-y-1.5">
+                    <span class="text-ink-muted font-semibold text-[11px] uppercase mono">Scores et totaux exacts</span>
                     @foreach(array_slice($topScores, 0, 5) as $score)
-                        <div class="flex justify-between mono"><span>Score {{ $score['score'] ?? '—' }} :</span><strong class="text-[#C3A16A]">{{ round(($score['p'] ?? 0) * 100, 1) }}%</strong></div>
+                        <div class="flex justify-between mono"><span>Score {{ $score['score'] ?? '—' }} :</span><strong class="text-bronze">{{ round(($score['p'] ?? 0) * 100, 1) }}%</strong></div>
                     @endforeach
                     @foreach(array_slice($exactTotals, 0, 4, true) as $goals => $probability)
-                        <div class="flex justify-between mono"><span>Total exact {{ $goals }} :</span><strong class="text-[#A2ACA3]">{{ round($probability * 100, 1) }}%</strong></div>
+                        <div class="flex justify-between mono"><span>Total exact {{ $goals }} :</span><strong class="text-ink-muted">{{ round($probability * 100, 1) }}%</strong></div>
                     @endforeach
-                    <div class="text-[10px] text-[#D68D86]">Marché fortement incertain : le score en tête n’est pas une sélection sûre.</div>
+                    <div class="text-[10px] text-danger">Marché fortement incertain : le score en tête n’est pas une sélection sûre.</div>
                 </div>
 
-                <div class="col-span-2 p-3 rounded bg-[#222B25] border border-[#303A32] space-y-2">
+                <div class="col-span-2 p-3 rounded bg-element border border-line space-y-2">
                     <div class="flex items-center justify-between">
-                        <span class="text-[#A2ACA3] font-semibold text-[11px] uppercase mono">Cotes de marchés disponibles</span>
-                        <span class="text-[10px] text-[#A2ACA3]">Aucune cote n’est créée si le fournisseur ne la transmet pas.</span>
+                        <span class="text-ink-muted font-semibold text-[11px] uppercase mono">Cotes de marchés disponibles</span>
+                        <span class="text-[10px] text-ink-muted">Aucune cote n’est créée si le fournisseur ne la transmet pas.</span>
                     </div>
                     @forelse($marketOdds as $marketCode => $rows)
                         <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] mono">
-                            <strong class="text-[#C3A16A]">{{ $marketCode }}</strong>
+                            <strong class="text-bronze">{{ $marketCode }}</strong>
                             @foreach(array_slice($rows, 0, 8) as $odd)
-                                <span class="text-[#F0F0E8]">{{ $odd['selection'] }}{{ $odd['line'] !== null ? ' '.$odd['line'] : '' }} : {{ number_format($odd['odds'], 2) }}</span>
+                                <span class="text-ink">{{ $odd['selection'] }}{{ $odd['line'] !== null ? ' '.$odd['line'] : '' }} : {{ number_format($odd['odds'], 2) }}</span>
                             @endforeach
                         </div>
                     @empty
-                        <div class="text-[11px] text-[#A2ACA3]">Aucun marché bookmaker supplémentaire disponible pour ce match.</div>
+                        <div class="text-[11px] text-ink-muted">Aucun marché bookmaker supplémentaire disponible pour ce match.</div>
                     @endforelse
                 </div>
 
-                <div class="p-3 rounded bg-[#222B25] border border-[#303A32] space-y-1.5">
-                    <span class="text-[#A2ACA3] font-semibold text-[11px] uppercase mono">Buts par équipe</span>
+                <div class="p-3 rounded bg-element border border-line space-y-1.5">
+                    <span class="text-ink-muted font-semibold text-[11px] uppercase mono">Buts par équipe</span>
                     @foreach(['home' => $match->homeTeam->short_name, 'away' => $match->awayTeam->short_name] as $side => $teamName)
                         <div class="flex justify-between mono">
                             <span>{{ $teamName }} +0,5 :</span>
-                            <strong class="text-[#88B69A]">{{ isset($teamTotals[$side]['over_0_5']) ? round($teamTotals[$side]['over_0_5'] * 100, 1) . '%' : '—' }}</strong>
+                            <strong class="text-success">{{ isset($teamTotals[$side]['over_0_5']) ? round($teamTotals[$side]['over_0_5'] * 100, 1) . '%' : '—' }}</strong>
                         </div>
                         <div class="flex justify-between mono">
                             <span>{{ $teamName }} +1,5 :</span>
-                            <strong class="text-[#C3A16A]">{{ isset($teamTotals[$side]['over_1_5']) ? round($teamTotals[$side]['over_1_5'] * 100, 1) . '%' : '—' }}</strong>
+                            <strong class="text-bronze">{{ isset($teamTotals[$side]['over_1_5']) ? round($teamTotals[$side]['over_1_5'] * 100, 1) . '%' : '—' }}</strong>
                         </div>
                         <div class="flex justify-between mono">
                             <span>{{ $teamName }} -1,5 :</span>
-                            <strong class="text-[#A2ACA3]">{{ isset($teamTotals[$side]['under_1_5']) && is_numeric($teamTotals[$side]['under_1_5']) ? round($teamTotals[$side]['under_1_5'] * 100, 1) . '%' : '—' }}</strong>
+                            <strong class="text-ink-muted">{{ isset($teamTotals[$side]['under_1_5']) && is_numeric($teamTotals[$side]['under_1_5']) ? round($teamTotals[$side]['under_1_5'] * 100, 1) . '%' : '—' }}</strong>
                         </div>
                     @endforeach
                 </div>
 
-                <div class="p-3 rounded bg-[#222B25] border border-[#303A32] space-y-1.5">
-                    <span class="text-[#A2ACA3] font-semibold text-[11px] uppercase mono">Marge de victoire</span>
+                <div class="p-3 rounded bg-element border border-line space-y-1.5">
+                    <span class="text-ink-muted font-semibold text-[11px] uppercase mono">Marge de victoire</span>
                     @foreach([
                         'home_by_1_plus' => $match->homeTeam->short_name.' par 1+',
                         'home_by_2_plus' => $match->homeTeam->short_name.' par 2+',
@@ -528,7 +528,7 @@
                     ] as $key => $label)
                         <div class="flex justify-between mono">
                             <span>{{ $label }} :</span>
-                            <strong class="text-[#C3A16A]">{{ isset($goalMargin[$key]) ? round($goalMargin[$key] * 100, 1) . '%' : '—' }}</strong>
+                            <strong class="text-bronze">{{ isset($goalMargin[$key]) ? round($goalMargin[$key] * 100, 1) . '%' : '—' }}</strong>
                         </div>
                     @endforeach
                 </div>
@@ -539,22 +539,22 @@
     </details>
 
     @if($devigAnalysis)
-        <details class="border-t border-[#303A32] pt-3">
-            <summary class="cursor-pointer text-sm font-semibold text-[#A2ACA3] hover:text-[#F0F0E8]">Comparer avec les cotes disponibles</summary>
+        <details class="border-t border-line pt-3">
+            <summary class="cursor-pointer text-sm font-semibold text-ink-muted hover:text-ink">Comparer avec les cotes disponibles</summary>
             <div class="pt-4">
             <div class="flex items-center justify-between">
                 <div>
-                    <h3 class="text-sm font-bold text-[#F0F0E8]">Chances estimées et cotes</h3>
-                    <p class="text-[11px] text-[#A2ACA3]">Cette comparaison n’est pas une garantie de résultat.</p>
+                    <h3 class="text-sm font-bold text-ink">Chances estimées et cotes</h3>
+                    <p class="text-[11px] text-ink-muted">Cette comparaison n’est pas une garantie de résultat.</p>
                 </div>
-                <div class="mono text-xs text-[#C3A16A]">
+                <div class="mono text-xs text-bronze">
                     Marge Bookmaker : {{ number_format($devigAnalysis['overround'] * 100, 2) }}%
                 </div>
             </div>
 
             <div class="overflow-x-auto">
                 <table class="w-full text-left text-xs">
-                    <thead class="bg-[#141A17] text-[#A2ACA3] border-b border-[#303A32] mono text-[11px]">
+                    <thead class="bg-card text-ink-muted border-b border-line mono text-[11px]">
                         <tr>
                             <th class="py-2.5 px-3">Issue</th>
                             <th class="py-2.5 px-3 text-center">Cote Bookmaker</th>
@@ -565,7 +565,7 @@
                             <th class="py-2.5 px-3 text-right">Statut Valeur</th>
                         </tr>
                     </thead>
-                    <tbody class="divide-y divide-[#303A32] mono">
+                    <tbody class="divide-y divide-line mono">
                         @php
                             $labels = ['Victoire ' . $match->homeTeam->short_name, 'Match Nul', 'Victoire ' . $match->awayTeam->short_name];
                             $keys = ['home', 'draw', 'away'];
@@ -579,21 +579,21 @@
                                 $ev = round(($pMod * $mOdds - 1.0) * 100, 1);
                             @endphp
                             <tr>
-                                <td class="py-3 px-3 font-bold text-[#F0F0E8]">{{ $labels[$idx] }}</td>
-                                <td class="py-3 px-3 text-center font-bold text-[#F0F0E8]">{{ $mOdds }}</td>
-                                <td class="py-3 px-3 text-center text-[#A2ACA3]">{{ round($pMarket * 100, 1) }}%</td>
-                                <td class="py-3 px-3 text-center font-bold text-[#C3A16A]">{{ round($pMod * 100, 1) }}%</td>
-                                <td class="py-3 px-3 text-center text-[#88B69A]">{{ round(1.0 / max(0.01, $pMod), 2) }}</td>
-                                <td class="py-3 px-3 text-center font-bold {{ $diffPts > 0 ? 'text-[#88B69A]' : 'text-[#D68D86]' }}">
+                                <td class="py-3 px-3 font-bold text-ink">{{ $labels[$idx] }}</td>
+                                <td class="py-3 px-3 text-center font-bold text-ink">{{ $mOdds }}</td>
+                                <td class="py-3 px-3 text-center text-ink-muted">{{ round($pMarket * 100, 1) }}%</td>
+                                <td class="py-3 px-3 text-center font-bold text-bronze">{{ round($pMod * 100, 1) }}%</td>
+                                <td class="py-3 px-3 text-center text-success">{{ round(1.0 / max(0.01, $pMod), 2) }}</td>
+                                <td class="py-3 px-3 text-center font-bold {{ $diffPts > 0 ? 'text-success' : 'text-danger' }}">
                                     {{ $diffPts > 0 ? "+{$diffPts}" : $diffPts }} pts
                                 </td>
                                 <td class="py-3 px-3 text-right">
                                     @if($ev > 0)
-                                        <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-[#88B69A]/20 text-[#88B69A] border border-[#88B69A]/30">
+                                        <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-success/20 text-success border border-success/30">
                                             +{{ $ev }}% EV (ROBUSTE)
                                         </span>
                                     @else
-                                        <span class="text-[#A2ACA3] text-[10px]">Défavorable</span>
+                                        <span class="text-ink-muted text-[10px]">Défavorable</span>
                                     @endif
                                 </td>
                             </tr>
@@ -610,34 +610,34 @@
         <!-- Simulateur What-if -->
         <div class="lab-panel p-5 space-y-4">
             <div>
-                <h3 class="text-sm font-bold text-[#F0F0E8]">Essayer un autre scénario</h3>
-                <p class="text-[11px] text-[#A2ACA3]">Ces changements servent uniquement à explorer une hypothèse et ne sont pas enregistrés.</p>
+                <h3 class="text-sm font-bold text-ink">Essayer un autre scénario</h3>
+                <p class="text-[11px] text-ink-muted">Ces changements servent uniquement à explorer une hypothèse et ne sont pas enregistrés.</p>
             </div>
 
             <form id="whatif-form" class="space-y-4 text-xs">
                 @csrf
                 <div class="grid grid-cols-2 gap-4">
                     <div>
-                        <label class="block text-[#A2ACA3] mb-1">Buts domicile : <span id="lh-val" class="text-[#88B69A] font-bold">{{ $predData['expected_goals']['home'] }}</span></label>
-                        <input type="range" id="lh-slider" min="0.2" max="4.0" step="0.05" value="{{ $predData['expected_goals']['home'] }}" class="w-full accent-[#88B69A]">
+                        <label class="block text-ink-muted mb-1">Buts domicile : <span id="lh-val" class="text-success font-bold">{{ $predData['expected_goals']['home'] }}</span></label>
+                        <input type="range" id="lh-slider" min="0.2" max="4.0" step="0.05" value="{{ $predData['expected_goals']['home'] }}" class="w-full accent-success">
                     </div>
                     <div>
-                        <label class="block text-[#A2ACA3] mb-1">Buts extérieur : <span id="la-val" class="text-[#D68D86] font-bold">{{ $predData['expected_goals']['away'] }}</span></label>
-                        <input type="range" id="la-slider" min="0.2" max="4.0" step="0.05" value="{{ $predData['expected_goals']['away'] }}" class="w-full accent-[#D68D86]">
+                        <label class="block text-ink-muted mb-1">Buts extérieur : <span id="la-val" class="text-danger font-bold">{{ $predData['expected_goals']['away'] }}</span></label>
+                        <input type="range" id="la-slider" min="0.2" max="4.0" step="0.05" value="{{ $predData['expected_goals']['away'] }}" class="w-full accent-danger">
                     </div>
                 </div>
 
                 <div class="flex items-center gap-2">
-                    <input type="checkbox" id="neutral-check" class="rounded border-[#303A32] text-[#C3A16A]">
-                    <label for="neutral-check" class="text-[#A2ACA3]">Le match se joue sur terrain neutre</label>
+                    <input type="checkbox" id="neutral-check" class="rounded border-line text-bronze">
+                    <label for="neutral-check" class="text-ink-muted">Le match se joue sur terrain neutre</label>
                 </div>
 
-                <div id="sim-result-box" class="p-3 rounded bg-[#101513] border border-[#303A32] flex items-center justify-between text-xs mono">
-                    <span class="text-[#A2ACA3]">Scénario simulé :</span>
+                <div id="sim-result-box" class="p-3 rounded bg-canvas border border-line flex items-center justify-between text-xs mono">
+                    <span class="text-ink-muted">Scénario simulé :</span>
                     <div class="flex gap-3 font-bold">
-                        <span id="sim-res-home" class="text-[#88B69A]">{{ round($predData['probabilities']['home']['p'] * 100) }}% (1)</span>
-                        <span id="sim-res-draw" class="text-[#F0F0E8]">{{ round($predData['probabilities']['draw']['p'] * 100) }}% (N)</span>
-                        <span id="sim-res-away" class="text-[#D68D86]">{{ round($predData['probabilities']['away']['p'] * 100) }}% (2)</span>
+                        <span id="sim-res-home" class="text-success">{{ round($predData['probabilities']['home']['p'] * 100) }}% (1)</span>
+                        <span id="sim-res-draw" class="text-ink">{{ round($predData['probabilities']['draw']['p'] * 100) }}% (N)</span>
+                        <span id="sim-res-away" class="text-danger">{{ round($predData['probabilities']['away']['p'] * 100) }}% (2)</span>
                     </div>
                 </div>
             </form>

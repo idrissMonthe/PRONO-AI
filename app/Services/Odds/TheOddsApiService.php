@@ -4,7 +4,9 @@ namespace App\Services\Odds;
 
 use App\Models\Bookmaker;
 use App\Models\FootballMatch;
+use App\Models\League;
 use App\Models\Market;
+use App\Models\Season;
 use App\Models\OddsSnapshot;
 use App\Models\AuditEvent;
 use App\Models\Team;
@@ -24,7 +26,7 @@ class TheOddsApiService
         'double_chance' => 'double_chance',
     ];
 
-    public function sync(?string $dateFrom = null, ?string $dateTo = null): array
+    public function sync(?string $dateFrom = null, ?string $dateTo = null, bool $dryRun = false, ?array $only = null): array
     {
         $apiKey = config('services.the_odds_api.api_key');
         if (! $apiKey) {
@@ -62,9 +64,23 @@ class TheOddsApiService
         $eventMarkets = array_values(array_filter(array_map('trim', explode(',', (string) config('services.the_odds_api.event_markets', 'btts')))));
         $eventBudget = (int) config('services.the_odds_api.event_market_max_events', 15);
 
-        $stats = ['received' => 0, 'matched' => 0, 'snapshots' => 0, 'unmatched' => 0, 'failed' => 0, 'sports' => [], 'errors' => [], 'event_markets' => []];
+        $stats = [
+            'received' => 0, 'matched' => 0, 'snapshots' => 0, 'unmatched' => 0, 'failed' => 0,
+            'created' => 0, 'creatable' => 0, 'sports' => [], 'errors' => [],
+            'event_markets' => [], 'coverage' => [],
+        ];
 
-        foreach ((array) config('services.the_odds_api.sports', []) as $leagueCode => $sport) {
+        $sports = (array) config('services.the_odds_api.sports', []);
+        if ($only !== null && $only !== []) {
+            // `$only` contient des clés de sport (`soccer_...`), pas des codes
+            // de ligue : le filtre porte donc sur les valeurs.
+            $sports = array_filter(
+                $sports,
+                fn (string $sport): bool => in_array($sport, array_map('strval', $only), true)
+            );
+        }
+
+        foreach ($sports as $leagueCode => $sport) {
             try {
                 $response = Http::baseUrl(rtrim(config('services.the_odds_api.base_url'), '/'))
                     ->timeout(25)
@@ -125,20 +141,60 @@ class TheOddsApiService
                     continue;
                 }
 
+                $this->countCoverage($stats, $sport);
+
                 $match = $this->findMatch($event['home_team'] ?? '', $event['away_team'] ?? '', $commence, $leagueCode);
-                if (! $match) {
+                if ($match) {
+                    $stats['matched']++;
+                    $stats['coverage'][$sport]['existing_matches']++;
+
+                    if ($dryRun) {
+                        continue;
+                    }
+
+                    $this->storeBestBookmaker($match, $event, $markets, $stats);
+
+                    if ($eventMarkets !== []) {
+                        $this->syncEventMarkets($match, $sport, $event, $markets, $eventMarkets, $stats, $eventBudget);
+                    }
+
+                    app(FootballDataService::class)->refreshQualityScore($match->fresh());
+
+                    continue;
+                }
+
+                if ($dryRun) {
+                    if ($this->previewMissingMatch($event, $sport, $commence, $stats)) {
+                        $stats['creatable']++;
+                        $stats['coverage'][$sport]['creatable']++;
+                    } else {
+                        $stats['unmatched']++;
+                    }
+
+                    continue;
+                }
+
+                if (! (bool) config('services.the_odds_api.create_missing_matches', true)) {
                     $stats['unmatched']++;
                     continue;
                 }
 
-                $stats['matched']++;
-                $this->storeBestBookmaker($match, $event, $markets, $stats);
-
-                if ($eventMarkets !== []) {
-                    $this->syncEventMarkets($match, $sport, $event, $markets, $eventMarkets, $stats, $eventBudget);
+                $created = $this->createMatchFromEvent($event, $sport, $commence);
+                if (! $created) {
+                    $stats['unmatched']++;
+                    continue;
                 }
 
-                app(FootballDataService::class)->refreshQualityScore($match->fresh());
+                $stats['created']++;
+                $stats['matched']++;
+                $stats['coverage'][$sport]['creatable']++;
+                $this->storeBestBookmaker($created, $event, $markets, $stats);
+
+                if ($eventMarkets !== []) {
+                    $this->syncEventMarkets($created, $sport, $event, $markets, $eventMarkets, $stats, $eventBudget);
+                }
+
+                app(FootballDataService::class)->refreshQualityScore($created->fresh());
             }
         }
 
@@ -398,6 +454,141 @@ class TheOddsApiService
     public static function redactSecrets(string $message): string
     {
         return (string) preg_replace('/(apiKey=)[^&\s]+/i', '$1[REDACTED]', $message);
+    }
+
+    /**
+     * Compétition de coupe associée à une clé de sport The Odds API, si
+     * configurée. Sans correspondance, aucun match n'est inventé.
+     *
+     * @return array{code:string,name:string,country:string}|null
+     */
+    private function competitionFor(string $sport): ?array
+    {
+        $competitions = (array) config('services.the_odds_api.competitions', []);
+        $entry = $competitions[$sport] ?? null;
+
+        return is_array($entry) && isset($entry['code'], $entry['name'], $entry['country']) ? $entry : null;
+    }
+
+    /** @return array{0:string,1:int,2:int} Nom de saison, années de début et de fin */
+    private function seasonNameFor(Carbon $commence): array
+    {
+        $local = $commence->copy()->timezone('Africa/Douala');
+        $year = (int) $local->year;
+        $start = (int) $local->month >= 7 ? $year : $year - 1;
+
+        return [$start.'-'.($start + 1), $start, $start + 1];
+    }
+
+    /** Initialise et compte un événement dans la couverture d'une compétition. */
+    private function countCoverage(array &$stats, string $sport): void
+    {
+        if (! isset($stats['coverage'][$sport])) {
+            $stats['coverage'][$sport] = [
+                'events' => 0, 'existing_matches' => 0, 'creatable' => 0,
+                'leagues_missing' => 0, 'seasons_missing' => 0,
+                'known_clubs' => 0, 'new_clubs' => 0, 'missing_clubs' => [],
+            ];
+        }
+
+        $stats['coverage'][$sport]['events']++;
+    }
+
+    /**
+     * Mesure, sans rien écrire, ce qu'un événement absent créerait : ligue,
+     * saison, équipes déjà connues ou à créer. Aucun appel d'écriture ici.
+     */
+    private function previewMissingMatch(array $event, string $sport, Carbon $commence, array &$stats): bool
+    {
+        $competition = $this->competitionFor($sport);
+        if ($competition === null) {
+            return false;
+        }
+
+        $league = League::where('code', $competition['code'])->first();
+        [$seasonName] = $this->seasonNameFor($commence);
+
+        if ($league === null) {
+            $stats['coverage'][$sport]['leagues_missing']++;
+        } elseif (! Season::where('league_id', $league->id)->where('name', $seasonName)->exists()) {
+            $stats['coverage'][$sport]['seasons_missing']++;
+        }
+
+        $service = app(FootballDataService::class);
+        foreach (['home_team', 'away_team'] as $key) {
+            $name = (string) ($event[$key] ?? '');
+            if ($service->findKnownTeam($name, $league, true, false)) {
+                $stats['coverage'][$sport]['known_clubs']++;
+                continue;
+            }
+
+            $stats['coverage'][$sport]['new_clubs']++;
+            if (count($stats['coverage'][$sport]['missing_clubs']) < 40) {
+                $stats['coverage'][$sport]['missing_clubs'][] = $name;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Crée la rencontre et ses entités avec les seules valeurs de l'événement
+     * (équipes, heure et compétition réelles). Aucun score n'est inventé.
+     */
+    private function createMatchFromEvent(array $event, string $sport, Carbon $commence): ?FootballMatch
+    {
+        $competition = $this->competitionFor($sport);
+        if ($competition === null) {
+            return null;
+        }
+
+        $league = League::firstOrCreate(
+            ['code' => $competition['code']],
+            [
+                'name' => $competition['name'],
+                'country' => $competition['country'],
+                'tier' => '1',
+                'is_active' => true,
+            ]
+        );
+
+        [$seasonName, $seasonStart, $seasonEnd] = $this->seasonNameFor($commence);
+        $season = Season::firstOrCreate(
+            ['league_id' => $league->id, 'name' => $seasonName],
+            ['year_start' => $seasonStart, 'year_end' => $seasonEnd, 'is_current' => true]
+        );
+
+        $service = app(FootballDataService::class);
+        $homeName = (string) ($event['home_team'] ?? '');
+        $awayName = (string) ($event['away_team'] ?? '');
+        if ($homeName === '' || $awayName === '') {
+            return null;
+        }
+
+        $home = $service->resolveTeam($homeName, $league, true);
+        $away = $service->resolveTeam($awayName, $league, true);
+        if ($home->id === $away->id) {
+            Log::warning('The Odds API : affiche ignorée, les deux équipes se résolvent sur la même entrée.', [
+                'event' => $event['id'] ?? null,
+            ]);
+
+            return null;
+        }
+
+        $externalId = 'the-odds-api:'.(string) ($event['id'] ?? substr(sha1($homeName.'|'.$awayName.'|'.$commence->toIso8601String()), 0, 24));
+
+        return FootballMatch::create([
+            'external_id' => substr($externalId, 0, 64),
+            'data_source' => 'the-odds-api',
+            'last_synced_at' => now()->utc(),
+            'league_id' => $league->id,
+            'season_id' => $season->id,
+            'home_team_id' => $home->id,
+            'away_team_id' => $away->id,
+            'match_date_utc' => $commence,
+            'status' => 'SCHEDULED',
+            'is_neutral_ground' => false,
+        ]);
     }
 
     private function findMatch(string $home, string $away, Carbon $commence, string $leagueCode): ?FootballMatch

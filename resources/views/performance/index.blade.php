@@ -5,8 +5,8 @@
 
     <div class="stats-strip">
         <div><strong>{{ $total }}</strong><span>ÉVALUATIONS</span></div>
-        <div><strong class="text-[#88B69A]">{{ $won }}</strong><span>RÉUSSIES</span></div>
-        <div><strong class="text-[#D68D86]">{{ $lost }}</strong><span>MANQUÉES</span></div>
+        <div><strong class="text-success">{{ $won }}</strong><span>RÉUSSIES</span></div>
+        <div><strong class="text-danger">{{ $lost }}</strong><span>MANQUÉES</span></div>
         <div><strong>{{ $rate !== null ? $rate.'%' : '—' }}</strong><span>TAUX GLOBAL</span></div>
     </div>
 

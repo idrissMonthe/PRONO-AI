@@ -272,34 +272,15 @@ class FootballDataService
     /**
      * Resolves a team name to an internal Team model using exact match, normalized alias, or creates.
      */
-    public function resolveTeam(string $rawName, ?League $league = null): Team
+    public function resolveTeam(string $rawName, ?League $league = null, bool $crossLeagueTeamMatch = false): Team
     {
+        $known = $this->findKnownTeam($rawName, $league, $crossLeagueTeamMatch);
+        if ($known) {
+            return $known;
+        }
+
         $normalized = Str::squish(trim($rawName));
-
-        $team = Team::where('name', $normalized)->first();
-        $team ??= Team::whereRaw('LOWER(name) = LOWER(?)', [$normalized])->first();
-        if ($team) {
-            return $team;
-        }
-
-        $alias = TeamAlias::where('alias', $normalized)->with('team')->first();
-        $alias ??= TeamAlias::whereRaw('LOWER(alias) = LOWER(?)', [$normalized])->with('team')->first();
-        if ($alias && $alias->team) {
-            return $alias->team;
-        }
-
-        // Rapprochement inter-fournisseurs : « Arsenal FC » et « Arsenal »
-        // désignent la même équipe interne. La correspondance reste tracée par
-        // un alias, jamais par une fusion de matchs fondée sur le seul nom.
         $normalizedKey = $this->normalizeTeamKey($normalized);
-        if ($normalizedKey !== '') {
-            $existingTeam = $this->findTeamByNormalizedKey($normalizedKey, $league);
-            if ($existingTeam) {
-                $this->rememberTeamAlias($existingTeam, $normalized, 'auto_resolver_normalized', 90.0);
-
-                return $existingTeam;
-            }
-        }
 
         $team = Team::create([
             'league_id'  => $league?->id,
@@ -321,6 +302,42 @@ class FootballDataService
         }
 
         return $team;
+    }
+
+    /**
+     * Recherche une équipe déjà connue sans jamais en créer une. `$recordAlias`
+     * reste à false pour une mesure en lecture seule (preview/dry-run).
+     */
+    public function findKnownTeam(string $rawName, ?League $league = null, bool $crossLeagueTeamMatch = false, bool $recordAlias = true): ?Team
+    {
+        $normalized = Str::squish(trim($rawName));
+
+        $team = Team::where('name', $normalized)->first();
+        $team ??= Team::whereRaw('LOWER(name) = LOWER(?)', [$normalized])->first();
+        if ($team) {
+            return $team;
+        }
+
+        $alias = TeamAlias::where('alias', $normalized)->with('team')->first();
+        $alias ??= TeamAlias::whereRaw('LOWER(alias) = LOWER(?)', [$normalized])->with('team')->first();
+        if ($alias && $alias->team) {
+            return $alias->team;
+        }
+
+        // Rapprochement inter-fournisseurs : « Arsenal FC » et « Arsenal »
+        // désignent la même équipe interne. La correspondance reste tracée par
+        // un alias, jamais par une fusion de matchs fondée sur le seul nom.
+        $normalizedKey = $this->normalizeTeamKey($normalized);
+        if ($normalizedKey === '') {
+            return null;
+        }
+
+        $existingTeam = $this->findTeamByNormalizedKey($normalizedKey, $league, $crossLeagueTeamMatch);
+        if ($existingTeam && $recordAlias) {
+            $this->rememberTeamAlias($existingTeam, $normalized, 'auto_resolver_normalized', 90.0);
+        }
+
+        return $existingTeam;
     }
 
     /**
@@ -365,12 +382,12 @@ class FootballDataService
      * à la ligue, puis une correspondance partielle uniquement si elle désigne
      * une seule équipe du même périmètre.
      */
-    private function findTeamByNormalizedKey(string $normalizedKey, ?League $league = null): ?Team
+    private function findTeamByNormalizedKey(string $normalizedKey, ?League $league = null, bool $crossLeagueTeamMatch = false): ?Team
     {
         $index = $this->normalizedTeamIndex();
         $pool = $index[$normalizedKey] ?? [];
         if ($pool !== []) {
-            return $this->pickScopedTeam($pool, $league, false);
+            return $this->pickScopedTeam($pool, $league, false, $crossLeagueTeamMatch);
         }
 
         if (strlen($normalizedKey) < 8) {
@@ -401,7 +418,7 @@ class FootballDataService
             return null;
         }
 
-        $team = $this->pickScopedTeam($candidates, $league, true);
+        $team = $this->pickScopedTeam($candidates, $league, true, $crossLeagueTeamMatch);
 
         if ($team) {
             Log::info('Team fuzzy match applied.', ['key' => $normalizedKey, 'team' => $team->name]);
@@ -415,12 +432,19 @@ class FootballDataService
         return $team;
     }
 
-    private function pickScopedTeam(array $ids, ?League $league, bool $requireUnique): ?Team
+    private function pickScopedTeam(array $ids, ?League $league, bool $requireUnique, bool $crossLeagueTeamMatch = false): ?Team
     {
         $scoped = $this->scopedTeamIds($ids, $league);
 
         if (count($scoped) === 1) {
             return Team::find($scoped[0]);
+        }
+
+        // Coupe nationale : une équipe déjà connue sous une autre ligue
+        // (même club, autre division) est réutilisée si la correspondance
+        // normalisée est unique, pour éviter des doublons de club.
+        if ($crossLeagueTeamMatch && count($ids) === 1) {
+            return Team::find($ids[0]);
         }
 
         if (! $requireUnique && $league === null && count($ids) === 1) {
@@ -550,8 +574,8 @@ class FootballDataService
 
         if ($match->external_id && in_array($match->data_source, ['football-data.org', 'api-football'], true)) {
             $score += 10;
-        } elseif (in_array($match->data_source, ['football-data.org', 'the-odds-api', 'football-data-uk'], true)) {
-            // Source vérifiée mais secondaire : fichier CSV déterministe, sans clé.
+        } elseif (in_array($match->data_source, ['football-data.org', 'the-odds-api', 'football-data-uk', 'openfootball-world', 'openligadb'], true)) {
+            // Sources secondaires vérifiées : calendriers/résultats publics et CSV déterministe.
             $score += 6;
         } else {
             $missing[] = 'source_unverified';
@@ -643,7 +667,7 @@ class FootballDataService
             'date' => $match->match_date_utc ? 8 : 0,
             'competition' => $match->league_id ? 5 : 0,
             'source' => $match->external_id
-                ? (in_array($match->data_source, ['football-data.org', 'api-football'], true) ? 10 : (in_array($match->data_source, ['the-odds-api', 'football-data-uk'], true) ? 6 : 0))
+                ? (in_array($match->data_source, ['football-data.org', 'api-football'], true) ? 10 : (in_array($match->data_source, ['the-odds-api', 'football-data-uk', 'openfootball-world', 'openligadb'], true) ? 6 : 0))
                 : 0,
             'status' => in_array($match->status, ['SCHEDULED', 'TIMED', 'LIVE', 'IN_PLAY', 'PAUSED', 'FINISHED', 'AWARDED'], true) ? 3 : 0,
             'fixture_freshness' => $match->last_synced_at ? ($syncAgeHours <= 2 ? 10 : ($syncAgeHours <= 12 ? 7 : ($syncAgeHours <= 48 ? 3 : 0))) : 0,

@@ -70,7 +70,7 @@ Fenêtre de test : 156 matchs.
 
 | Famille | Backtest historique réalisé | Décision actuelle |
 | --- | --- | --- |
-| 1X2, double chance, DNB | oui (rapport ci-dessus) | publié, calibration par défaut |
+| 1X2, double chance | oui (rapport ci-dessus) | publié, calibration par défaut |
 | Totaux, BTTS, totaux équipe, score exact | partiellement (dérivés de la même matrice) | publié, calibration refusée sous 50 observations |
 | Handicaps européens/asiatiques | cohérence mathématique testée ; pas de backtest de règlement sur données réelles | publié, mais pas de ROI |
 | Mi-temps / HT-FT | **non** : la base ne contient pas assez de scores mi-temps exploitables pour un backtest séparé | conditionnel, fiabilité réduite |

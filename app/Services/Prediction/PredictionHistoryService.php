@@ -38,6 +38,9 @@ class PredictionHistoryService
     /** Catégorie du pronostic officiellement publié (hors grille de risque). */
     public const CATEGORY_PUBLISHED = 'published';
 
+    /** Note terminale d'un marché que les données disponibles ne règlent pas. */
+    private const PENDING_UNSETTABLE_NOTE = 'Marché non réglable avec les données disponibles.';
+
     /** Catégories de risque produites par le moteur Python. */
     public const RISK_CATEGORIES = ['safe', 'balanced', 'bold'];
 
@@ -293,6 +296,18 @@ class PredictionHistoryService
 
         PredictionSnapshot::query()
             ->whereDoesntHave('settlement', fn ($query) => $query->where('outcome', '!=', 'PENDING'))
+            // Seuls les matchs terminés peuvent trancher : sans ce filtre, les
+            // snapshots de matchs à venir occupaient la fenêtre de traitement.
+            ->whereHas('match', fn ($query) => $query->where('status', 'FINISHED')
+                ->whereNotNull('home_score')
+                ->whereNotNull('away_score')
+                // Un résultat daté dans le futur ne tranche rien : le
+                // snapshot reste en attente au lieu d'être réglé d'avance.
+                ->where('match_date_utc', '<=', now()->utc()))
+            // Un marché déjà déclaré non réglable ne le redeviendra pas. Sans
+            // cette exclusion, les mêmes lignes remplissaient la fenêtre à
+            // chaque passage et les snapshots récents n'étaient jamais réglés.
+            ->whereDoesntHave('settlement', fn ($query) => $query->where('outcome', 'PENDING')->where('notes', self::PENDING_UNSETTABLE_NOTE))
             ->with(['match.homeTeam', 'match.awayTeam', 'settlement'])
             ->orderBy('id')
             ->limit($limit)
@@ -313,7 +328,7 @@ class PredictionHistoryService
                 $outcome = $this->resolveOutcome($snapshot, $match);
 
                 if ($outcome === null) {
-                    $this->storeSettlement($snapshot, 'PENDING', null, $match, 'Marché non réglable avec les données disponibles.');
+                    $this->storeSettlement($snapshot, 'PENDING', null, $match, self::PENDING_UNSETTABLE_NOTE);
                     $counters['unsupported']++;
 
                     return;

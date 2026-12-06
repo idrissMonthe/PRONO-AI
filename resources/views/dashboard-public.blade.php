@@ -31,28 +31,28 @@
     </section>
 
     <!-- Barre d'état & Contexte Opérationnel (Africa/Douala) -->
-    <div class="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded bg-[#141A17] border border-[#303A32] text-xs text-[#A2ACA3] mono">
+    <div class="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded bg-card border border-line text-xs text-ink-muted mono">
         <div class="flex items-center gap-2">
-            <span class="w-2 h-2 rounded-full bg-[#88B69A]"></span>
-            <span>Moteur : <strong class="text-[#88B69A]">{{ $championModel?->version_name ?? 'Dixon-Coles M3' }}</strong></span>
-            <span class="text-[#303A32]">|</span>
-            <span>Fuseau : <strong class="text-[#F0F0E8]">Africa/Douala (WAT)</strong></span>
+            <span class="w-2 h-2 rounded-full bg-success"></span>
+            <span>Moteur : <strong class="text-success">{{ $championModel?->version_name ?? 'Dixon-Coles M3' }}</strong></span>
+            <span class="text-line">|</span>
+            <span>Fuseau : <strong class="text-ink">Africa/Douala (WAT)</strong></span>
         </div>
         <div class="flex items-center gap-3">
             @if($lastSyncFormatted)
-                <span>Dernière synchro : <strong class="text-[#F0F0E8]">{{ $lastSyncFormatted }}</strong></span>
+                <span>Dernière synchro : <strong class="text-ink">{{ $lastSyncFormatted }}</strong></span>
             @endif
         </div>
     </div>
 
     <!-- Notification intelligente de trêve ou de faible volume aujourd'hui -->
     @if($upcomingCount > 0 && ! $todayHasMatches && ($upcomingMatches->isNotEmpty() && $upcomingMatches->first()->match_date_utc->timezone('Africa/Douala')->isAfter(now('Africa/Douala')->endOfDay())))
-        <div class="p-3.5 rounded bg-[#181F1B] border border-[#C3A16A]/40 text-xs text-[#A2ACA3] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div class="p-3.5 rounded bg-panel border border-bronze/40 text-xs text-ink-muted flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <div class="flex items-center gap-2.5">
-                <span class="w-2.5 h-2.5 rounded-full bg-[#C3A16A] shrink-0 animate-pulse"></span>
-                <span><strong>Calendrier :</strong> Pause ou trêve en cours aujourd'hui. Reprise officielle le <strong class="text-[#F0F0E8]">{{ $upcomingMatches->first()->match_date_utc->timezone('Africa/Douala')->translatedFormat('l d F Y à H:i') }}</strong> ({{ $upcomingCount }} rencontres programmées).</span>
+                <span class="w-2.5 h-2.5 rounded-full bg-bronze shrink-0 animate-pulse"></span>
+                <span><strong>Calendrier :</strong> Pause ou trêve en cours aujourd'hui. Reprise officielle le <strong class="text-ink">{{ $upcomingMatches->first()->match_date_utc->timezone('Africa/Douala')->translatedFormat('l d F Y à H:i') }}</strong> ({{ $upcomingCount }} rencontres programmées).</span>
             </div>
-            <a href="{{ route('matches.index') }}" class="text-[#C3A16A] hover:underline font-bold shrink-0 mono">
+            <a href="{{ route('matches.index') }}" class="text-bronze hover:underline font-bold shrink-0 mono">
                 Consulter les matchs programmés →
             </a>
         </div>
@@ -72,52 +72,52 @@
         @if($dailyParlays->isNotEmpty())
             <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
                 @foreach($dailyParlays->take(3) as $parlay)
-                    <div class="p-4 rounded-xl bg-[#141A17] border border-[#303A32] hover:border-[#C3A16A]/60 transition-all flex flex-col justify-between space-y-3.5">
+                    <div class="p-4 rounded-xl bg-card border border-line hover:border-bronze/60 transition-all flex flex-col justify-between space-y-3.5">
                         <div class="space-y-3">
-                            <div class="flex items-center justify-between pb-2 border-b border-[#303A32]/60">
-                                <span class="px-2.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider mono {{ $parlay->risk_level === 'MODERE' ? 'bg-[#88B69A]/20 text-[#88B69A] border border-[#88B69A]/40' : ($parlay->risk_level === 'EQUILIBRE' ? 'bg-[#C3A16A]/20 text-[#C3A16A] border border-[#C3A16A]/40' : 'bg-[#D68D86]/20 text-[#D68D86] border border-[#D68D86]/40') }}">
+                            <div class="flex items-center justify-between pb-2 border-b border-line/60">
+                                <span class="px-2.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider mono {{ $parlay->risk_level === 'MODERE' ? 'bg-success/20 text-success border border-success/40' : ($parlay->risk_level === 'EQUILIBRE' ? 'bg-bronze/20 text-bronze border border-bronze/40' : 'bg-danger/20 text-danger border border-danger/40') }}">
                                     {{ $parlay->risk_level === 'MODERE' ? 'MODÉRÉ' : ($parlay->risk_level === 'EQUILIBRE' ? 'ÉQUILIBRÉ' : 'AUDACIEUX') }}
                                 </span>
-                                <span class="text-xs font-bold mono text-[#F0F0E8] bg-[#101513] px-2.5 py-1 rounded border border-[#303A32]/50">
-                                    Cote : <span class="text-[#C3A16A]">x{{ number_format($parlay->combined_odds, 2) }}</span>
+                                <span class="text-xs font-bold mono text-ink bg-canvas px-2.5 py-1 rounded border border-line/50">
+                                    Cote : <span class="text-bronze">x{{ number_format($parlay->combined_odds, 2) }}</span>
                                 </span>
                             </div>
 
-                            <div class="font-bold text-sm text-[#F0F0E8] leading-snug">
+                            <div class="font-bold text-sm text-ink leading-snug">
                                 {{ $parlay->title }}
                             </div>
 
-                            <div class="grid grid-cols-2 gap-2 py-2 px-3 rounded-lg bg-[#101513] mono text-xs border border-[#303A32]/40">
+                            <div class="grid grid-cols-2 gap-2 py-2 px-3 rounded-lg bg-canvas mono text-xs border border-line/40">
                                 <div>
-                                    <span class="text-[10px] text-[#A2ACA3] uppercase tracking-wider block">Chances</span>
-                                    <strong class="text-[#88B69A] text-sm">{{ round($parlay->combined_prob * 100, 1) }}%</strong>
+                                    <span class="text-[10px] text-ink-muted uppercase tracking-wider block">Chances</span>
+                                    <strong class="text-success text-sm">{{ round($parlay->combined_prob * 100, 1) }}%</strong>
                                 </div>
                                 <div class="text-right">
-                                    <span class="text-[10px] text-[#A2ACA3] uppercase tracking-wider block">Risque</span>
-                                    <strong class="text-[#C3A16A] text-sm">{{ $parlay->risk_score }}/10</strong>
+                                    <span class="text-[10px] text-ink-muted uppercase tracking-wider block">Risque</span>
+                                    <strong class="text-bronze text-sm">{{ $parlay->risk_score }}/10</strong>
                                 </div>
                             </div>
 
                             <div class="space-y-1.5 pt-1">
-                                <div class="text-[10px] font-semibold text-[#A2ACA3] uppercase tracking-wider mono mb-1">
+                                <div class="text-[10px] font-semibold text-ink-muted uppercase tracking-wider mono mb-1">
                                     Sélections incluses :
                                 </div>
                                 <ul class="space-y-2">
                                     @foreach(array_slice($parlay->selections_json, 0, 3) as $sel)
-                                        <li class="p-2 rounded-lg bg-[#101513] border border-[#222B25] flex items-center justify-between gap-2.5">
+                                        <li class="p-2 rounded-lg bg-canvas border border-element flex items-center justify-between gap-2.5">
                                             <div class="min-w-0 flex-1">
-                                                <div class="text-[11px] font-medium text-[#F0F0E8] truncate">
+                                                <div class="text-[11px] font-medium text-ink truncate">
                                                     {{ $sel['match_label'] ?? '' }}
                                                 </div>
-                                                <div class="text-[10px] text-[#88B69A] font-semibold truncate mt-0.5">
+                                                <div class="text-[10px] text-success font-semibold truncate mt-0.5">
                                                     {{ $sel['selection_label'] ?? '' }}
                                                 </div>
                                             </div>
                                             <div class="text-right shrink-0">
-                                                <div class="mono text-xs font-bold text-[#C3A16A]">
+                                                <div class="mono text-xs font-bold text-bronze">
                                                     {{ number_format($sel['odds'], 2) }}
                                                 </div>
-                                                <div class="mono text-[10px] text-[#A2ACA3]">
+                                                <div class="mono text-[10px] text-ink-muted">
                                                     {{ $sel['model_prob_pct'] }}%
                                                 </div>
                                             </div>
@@ -125,33 +125,33 @@
                                     @endforeach
                                 </ul>
                                 @if(count($parlay->selections_json) > 3)
-                                    <div class="text-center text-[10px] text-[#A2ACA3] mono pt-0.5">
+                                    <div class="text-center text-[10px] text-ink-muted mono pt-0.5">
                                         +{{ count($parlay->selections_json) - 3 }} autre(s) sélection(s)
                                     </div>
                                 @endif
                             </div>
                         </div>
 
-                        <a href="{{ route('parlays.show', $parlay->id) }}" class="w-full text-center py-2.5 rounded-lg bg-[#222B25] hover:bg-[#2c372f] border border-[#303A32] hover:border-[#C3A16A]/50 text-xs font-semibold text-[#F0F0E8] transition-all mono mt-2">
+                        <a href="{{ route('parlays.show', $parlay->id) }}" class="w-full text-center py-2.5 rounded-lg bg-element hover:bg-line-soft border border-line hover:border-bronze/50 text-xs font-semibold text-ink transition-all mono mt-2">
                             Voir la fiche détaillée →
                         </a>
                     </div>
                 @endforeach
             </div>
         @else
-            <div class="p-6 rounded-xl bg-[#141A17] border border-[#303A32] flex flex-col items-center justify-center text-center space-y-3">
-                <div class="w-10 h-10 rounded-full bg-[#222B25] flex items-center justify-center text-[#A2ACA3]">
+            <div class="p-6 rounded-xl bg-card border border-line flex flex-col items-center justify-center text-center space-y-3">
+                <div class="w-10 h-10 rounded-full bg-element flex items-center justify-center text-ink-muted">
                     <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
                     </svg>
                 </div>
                 <div>
-                    <h3 class="text-sm font-semibold text-[#F0F0E8]">Aucun combiné n'a encore été généré pour aujourd'hui</h3>
-                    <p class="text-xs text-[#A2ACA3] mt-1 max-w-md">
+                    <h3 class="text-sm font-semibold text-ink">Aucun combiné n'a encore été généré pour aujourd'hui</h3>
+                    <p class="text-xs text-ink-muted mt-1 max-w-md">
                         Les combinés sont automatiquement construits dès que des prédictions multimarchés fiables sont disponibles.
                     </p>
                 </div>
-                <a href="{{ route('parlays.index') }}" class="px-4 py-2 rounded-lg bg-[#222B25] hover:bg-[#2c372f] border border-[#303A32] hover:border-[#C3A16A]/50 text-xs font-semibold text-[#F0F0E8] transition-all mono">
+                <a href="{{ route('parlays.index') }}" class="px-4 py-2 rounded-lg bg-element hover:bg-line-soft border border-line hover:border-bronze/50 text-xs font-semibold text-ink transition-all mono">
                     Accéder à l'espace combinés &amp; générer →
                 </a>
             </div>
@@ -172,21 +172,21 @@
 
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 @foreach(array_slice($edges, 0, 3) as $edge)
-                    <div onclick="openMatchModal({{ $edge['match']->id }})" class="p-3.5 rounded bg-[#181F1B] border border-[#303A32] hover:border-[#88B69A] transition-colors cursor-pointer space-y-2">
+                    <div onclick="openMatchModal({{ $edge['match']->id }})" class="p-3.5 rounded bg-panel border border-line hover:border-success transition-colors cursor-pointer space-y-2">
                         <div class="flex items-center justify-between text-xs gap-2">
-                            <span class="font-bold text-[#F0F0E8] truncate">{{ $edge['selection'] }}</span>
-                            <span class="px-1.5 py-0.5 text-[10px] font-bold rounded uppercase shrink-0 {{ $edge['classification'] === 'robuste' ? 'bg-[#88B69A]/20 text-[#88B69A] border border-[#88B69A]/40' : 'bg-[#C3A16A]/20 text-[#C3A16A] border border-[#C3A16A]/40' }}">
+                            <span class="font-bold text-ink truncate">{{ $edge['selection'] }}</span>
+                            <span class="px-1.5 py-0.5 text-[10px] font-bold rounded uppercase shrink-0 {{ $edge['classification'] === 'robuste' ? 'bg-success/20 text-success border border-success/40' : 'bg-bronze/20 text-bronze border border-bronze/40' }}">
                                 {{ $edge['classification'] }}
                             </span>
                         </div>
-                        <div class="text-[11px] text-[#A2ACA3] flex flex-wrap items-center justify-between gap-1.5 mono">
-                            <span>Marché : <strong class="text-[#F0F0E8]">{{ $edge['market_odds'] }}</strong></span>
-                            <span>Cote juste : <strong class="text-[#88B69A]">{{ $edge['fair_odds'] }}</strong></span>
-                            <span class="text-[#88B69A] font-bold">+{{ $edge['ev_pct'] }}% EV</span>
+                        <div class="text-[11px] text-ink-muted flex flex-wrap items-center justify-between gap-1.5 mono">
+                            <span>Marché : <strong class="text-ink">{{ $edge['market_odds'] }}</strong></span>
+                            <span>Cote juste : <strong class="text-success">{{ $edge['fair_odds'] }}</strong></span>
+                            <span class="text-success font-bold">+{{ $edge['ev_pct'] }}% EV</span>
                         </div>
-                        <div class="text-[10px] text-[#A2ACA3] italic pt-1 border-t border-[#303A32]/40 truncate flex justify-between items-center">
+                        <div class="text-[10px] text-ink-muted italic pt-1 border-t border-line/40 truncate flex justify-between items-center">
                             <span>{{ $edge['match']->homeTeam->name }} vs {{ $edge['match']->awayTeam->name }}</span>
-                            <span class="text-[#C3A16A] font-semibold mono">Analyse ↗</span>
+                            <span class="text-bronze font-semibold mono">Analyse ↗</span>
                         </div>
                     </div>
                 @endforeach
@@ -197,7 +197,7 @@
     @if($systemAlerts->isNotEmpty())
         <section class="section-block" style="padding-top: 1rem; padding-bottom: 0;">
             @foreach($systemAlerts as $alert)
-                <div class="empty-card" style="border-color: {{ $alert->severity === 'critical' ? '#D68D86' : '#C3A16A' }}; margin-bottom: .6rem;">
+                <div class="empty-card" style="border-color: {{ $alert->severity === 'critical' ? 'var(--color-danger)' : 'var(--color-bronze)' }}; margin-bottom: .6rem;">
                     <strong>{{ $alert->severity === 'critical' ? 'Problème de données' : 'Surveillance' }}</strong>
                     <span>{{ $alert->message }}</span>
                 </div>
@@ -205,9 +205,103 @@
         </section>
     @endif
 
+    @if($todayMatches->isNotEmpty())
+        <section class="section-block today-matches">
+            <div class="section-heading">
+                <div>
+                    <span class="eyebrow">AUJOURD’HUI · {{ $nowDouala->translatedFormat('l d F') }}</span>
+                    <h2>Les matchs du jour</h2>
+                    <p>Les rencontres qui ont lieu aujourd’hui passent en premier : coup d’envoi, pronostic et cotes, avant les journées suivantes.</p>
+                </div>
+                <span class="today-badge">{{ count($todayMatches) }} match{{ count($todayMatches) > 1 ? 's' : '' }} aujourd’hui</span>
+            </div>
+
+            <div class="pick-grid">
+                @foreach($todayMatches as $match)
+                    @php
+                        $pred = $match->officialPrediction;
+                        $kickoff = $match->match_date_utc->timezone('Africa/Douala');
+                        $kickoffPassed = $kickoff->isBefore($nowDouala);
+                        $todayPick = $todayPicks[$match->id] ?? null;
+                        // N'afficher qu'une cote attachée à la sélection publiée.
+                        $pickOdds = $todayPick['odds'] ?? null;
+                    @endphp
+                    <a href="{{ route('matches.show', $match->id) }}" onclick="openMatchModal({{ $match->id }}); return false;" class="pick-card today-card">
+                        <div class="pick-card-top">
+                            <span>{{ $match->league->name ?? 'Football' }}</span>
+                            <span>{{ $kickoff->format('H:i') }} WAT · {{ $kickoff->translatedFormat('d M') }}</span>
+                        </div>
+                        <div class="teams">
+                            <strong>{{ $match->homeTeam->name }}</strong><span>vs</span><strong>{{ $match->awayTeam->name }}</strong>
+                        </div>
+
+                        <div class="space-y-1 pt-1">
+                            @if($match->status === 'FINISHED' && $match->home_score !== null)
+                                <div class="pick-verdict">
+                                    <span class="lock-dot"></span>
+                                    <strong>Score final</strong>
+                                    <span class="pick-prob">{{ $match->home_score }} - {{ $match->away_score }}</span>
+                                </div>
+                            @elseif(in_array($match->status, ['LIVE', 'IN_PLAY', 'PAUSED'], true) && $match->home_score !== null)
+                                <div class="pick-verdict">
+                                    <span class="lock-dot"></span>
+                                    <strong>En direct</strong>
+                                    <span class="pick-prob">{{ $match->home_score }} - {{ $match->away_score }}</span>
+                                </div>
+                            @elseif($kickoffPassed && in_array($match->status, ['SCHEDULED', 'TIMED'], true))
+                                <div class="pick-verdict">
+                                    <span class="lock-dot"></span>
+                                    <strong>Coup d’envoi passé · statut live à confirmer</strong>
+                                    <span class="pick-prob">—</span>
+                                </div>
+                            @endif
+
+                            @if($pred)
+                                <div class="flex items-center justify-between gap-1.5">
+                                    <span class="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider mono bg-success/15 text-success border border-success/30">Pronostic Python</span>
+                                    @if($pickOdds)
+                                        <span class="mono text-xs font-bold text-bronze">@ {{ number_format((float) $pickOdds, 2) }}</span>
+                                    @endif
+                                </div>
+                                @if($todayPick)
+                                    <div class="pick-verdict">
+                                        <span class="lock-dot"></span>
+                                        <strong>{{ $todayPick['label'] }}</strong>
+                                        <span class="pick-prob">{{ round($todayPick['prob'] * 100) }}%</span>
+                                    </div>
+                                @else
+                                    <div class="flex items-center gap-1.5 text-xs mono">
+                                        <span class="px-2 py-1 rounded bg-canvas border border-line">1: <strong class="text-success">{{ round($pred->prob_home * 100) }}%</strong></span>
+                                        <span class="px-2 py-1 rounded bg-canvas border border-line">N: <strong class="text-ink-muted">{{ round($pred->prob_draw * 100) }}%</strong></span>
+                                        <span class="px-2 py-1 rounded bg-canvas border border-line">2: <strong class="text-danger">{{ round($pred->prob_away * 100) }}%</strong></span>
+                                    </div>
+                                @endif
+                            @else
+                                <span class="text-xs text-ink-muted mono">
+                                    @if($match->status === 'FINISHED')
+                                        Aucun pronostic pré-match enregistré
+                                    @elseif($kickoffPassed)
+                                        En attente d’une mise à jour live
+                                    @else
+                                        Pronostic pas encore généré
+                                    @endif
+                                </span>
+                            @endif
+                        </div>
+
+                        <div class="pick-footer">
+                            <span class="reliability">{{ $todayPick['market'] ?? ($pred ? 'Probabilités 1N2' : ($match->status === 'FINISHED' ? 'Aucun pronostic pré-match' : ($kickoffPassed ? 'Statut live à confirmer' : 'Pronostic en attente'))) }}</span>
+                            <span class="score-pill">Aujourd’hui</span>
+                        </div>
+                    </a>
+                @endforeach
+            </div>
+        </section>
+    @endif
+
     <section id="today-picks" class="section-block">
         <div class="section-heading">
-            <div><span class="eyebrow">SÉLECTION DU JOUR</span><h2>Les matchs à surveiller</h2><p>Chaque pronostic repose sur les estimations du modèle. Les cotes peuvent l’aider à calibrer le résultat, mais ne remplacent jamais son analyse ; une fiabilité limitée est signalée.</p></div>
+            <div><span class="eyebrow">SÉLECTION · 5 JOURS</span><h2>Les matchs à surveiller</h2><p>Chaque pronostic repose sur les estimations du modèle. Les cotes peuvent l’aider à calibrer le résultat, mais ne remplacent jamais son analyse ; une fiabilité limitée est signalée.</p></div>
             <a href="{{ route('matches.index') }}" class="text-link">Tous les matchs →</a>
         </div>
 
@@ -228,9 +322,9 @@
                                     <!-- Bloc Pronostic Python -->
                                     <div class="space-y-1 pt-1">
                                         <div class="flex items-center justify-between gap-1.5">
-                                            <span class="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider mono bg-[#88B69A]/15 text-[#88B69A] border border-[#88B69A]/30">Pronostic Python</span>
+                                            <span class="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider mono bg-success/15 text-success border border-success/30">Pronostic Python</span>
                                             @if(!empty($pick['odds']))
-                                                <span class="mono text-xs font-bold text-[#C3A16A]">@ {{ number_format($pick['odds'], 2) }}</span>
+                                                <span class="mono text-xs font-bold text-bronze">@ {{ number_format($pick['odds'], 2) }}</span>
                                             @endif
                                         </div>
                                         <div class="pick-verdict">
@@ -248,7 +342,7 @@
                 @endif
             @endforeach
         @else
-            <div class="empty-card">Aucun pronostic fiable n’est disponible pour le moment. Synchronise les matchs depuis les paramètres.</div>
+            <div class="empty-card">Aucun pronostic exploitable n’est disponible pour les matchs d’aujourd’hui et des quatre prochains jours.</div>
         @endif
     </section>
 

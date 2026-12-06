@@ -66,6 +66,9 @@ class DashboardController extends Controller
         $tz = 'Africa/Douala';
         $nowDouala = Carbon::now($tz);
         $todayDouala = $nowDouala->copy()->startOfDay();
+        // Fenêtre visible : aujourd'hui et les quatre jours calendaires suivants.
+        $windowStartUtc = $nowDouala->copy()->utc();
+        $windowEndUtc = $todayDouala->copy()->addDays(4)->endOfDay()->utc();
 
         // 1. Core KPIs
         $totalMatches = FootballMatch::count();
@@ -78,7 +81,7 @@ class DashboardController extends Controller
             : null;
 
         $upcomingCount = FootballMatch::whereIn('status', ['SCHEDULED', 'TIMED'])
-            ->where('match_date_utc', '>=', now()->utc())
+            ->whereBetween('match_date_utc', [$windowStartUtc, $windowEndUtc])
             ->count();
 
         // Le bandeau « pause » ne doit s'afficher que si la journée est
@@ -93,25 +96,49 @@ class DashboardController extends Controller
         // 2. Combinés du jour automatiques (évalués pour aujourd'hui en Africa/Douala)
         $dailyParlays = $parlayService->getOrGenerateDailyParlays($todayDouala);
 
-        // 3. Prochaines rencontres réelles (bassin des sélections du jour).
+        // 2 bis. Rencontres du jour encore à jouer ou dont le statut live est
+        // confirmé. Les résultats terminés sont présentés dans la rubrique
+        // dédiée; une heure passée avec un statut fournisseur périmé ne suffit
+        // pas à présenter un match comme étant en cours.
+        $todayMatches = FootballMatch::with(['homeTeam', 'awayTeam', 'league', 'officialPrediction', 'oddsSnapshots'])
+            ->whereBetween('match_date_utc', [
+                $todayDouala->copy()->utc(),
+                $todayDouala->copy()->endOfDay()->utc(),
+            ])
+            ->where(function ($query) use ($windowStartUtc): void {
+                $query->whereIn('status', ['LIVE', 'IN_PLAY', 'PAUSED'])
+                    ->orWhere(function ($scheduled) use ($windowStartUtc): void {
+                        $scheduled->whereIn('status', ['SCHEDULED', 'TIMED'])
+                            ->where('match_date_utc', '>=', $windowStartUtc);
+                    });
+            })
+            ->orderBy('match_date_utc')
+            ->get();
+
+        // La carte « matchs du jour » présente le pronostic réellement publié
+        // par Python (marché, sélection, probabilité), pas seulement le 1N2.
+        $todayPicks = [];
+        foreach ($todayMatches as $match) {
+            $prediction = $match->officialPrediction;
+            if (! $prediction || $prediction->is_abstained) {
+                continue;
+            }
+            $pick = $this->publishedPick($match, $prediction);
+            if ($pick) {
+                $todayPicks[$match->id] = $pick;
+            }
+        }
+
+        // 3. Prochaines rencontres réelles dans la fenêtre visible de cinq jours.
         // Le bassin ne doit pas être limité à six rencontres : une compétition
         // dont les six prochains matchs sont tous en attente laisserait la
         // rubrique vide alors que d'autres rencontres sont exploitables.
         $upcomingMatches = FootballMatch::with(['homeTeam', 'awayTeam', 'league', 'officialPrediction', 'oddsSnapshots'])
             ->whereIn('status', ['SCHEDULED', 'TIMED'])
-            ->where('match_date_utc', '>=', now()->utc())
+            ->whereBetween('match_date_utc', [$windowStartUtc, $windowEndUtc])
             ->orderBy('match_date_utc', 'asc')
-            ->take(40)
+            ->take(200)
             ->get();
-
-        if ($upcomingMatches->isEmpty()) {
-            // S'il n'y a aucun match futur dans l'immédiat, afficher les derniers matchs programmés
-            $upcomingMatches = FootballMatch::with(['homeTeam', 'awayTeam', 'league', 'officialPrediction', 'oddsSnapshots'])
-                ->whereIn('status', ['SCHEDULED', 'TIMED'])
-                ->orderBy('match_date_utc', 'desc')
-                ->take(6)
-                ->get();
-        }
 
         $dailyPicks = $this->buildDailyPicks($upcomingMatches);
         $liveMatches = FootballMatch::with(['homeTeam', 'awayTeam', 'league', 'officialPrediction', 'stats'])
@@ -127,7 +154,7 @@ class DashboardController extends Controller
             ->sortByDesc('prob')
             ->values()
             ->all();
-        $bigParlayPicks = $this->buildBigParlayPicks();
+        $bigParlayPicks = $this->buildBigParlayPicks($windowStartUtc, $windowEndUtc);
         $bigParlayProbabilities = collect($bigParlayPicks)->map(
             fn (array $picks): float => collect($picks)->reduce(
                 fn (float $carry, array $pick): float => $carry * $pick['prob'],
@@ -136,14 +163,14 @@ class DashboardController extends Controller
         )->all();
         $bigParlayStatus = [
             'future_matches' => FootballMatch::whereIn('status', ['SCHEDULED', 'TIMED'])
-                ->where('match_date_utc', '>=', now()->utc())
+                ->whereBetween('match_date_utc', [$windowStartUtc, $windowEndUtc])
                 ->count(),
             'official_predictions' => FootballMatch::whereIn('status', ['SCHEDULED', 'TIMED'])
-                ->where('match_date_utc', '>=', now()->utc())
+                ->whereBetween('match_date_utc', [$windowStartUtc, $windowEndUtc])
                 ->whereHas('officialPrediction', fn ($query) => $query->where('is_official', true))
                 ->count(),
             'validated_predictions' => FootballMatch::whereIn('status', ['SCHEDULED', 'TIMED'])
-                ->where('match_date_utc', '>=', now()->utc())
+                ->whereBetween('match_date_utc', [$windowStartUtc, $windowEndUtc])
                 ->whereHas('officialPrediction', fn ($query) => $query
                     ->where('is_official', true)
                     ->when(
@@ -212,14 +239,13 @@ class DashboardController extends Controller
         ];
 
         $integrity = $hashChainService->verifyLedgerIntegrity();
-        // Les alertes du fournisseur de cotes sont des alertes d'exploitation :
-        // aucune sélection publiée n'utilise de cote bookmaker, et un quota
-        // épuisé n'est pas du ressort du visiteur. Elles restent ouvertes en
-        // base pour l'exploitant, mais ne s'affichent pas sur la page publique.
-        // Filtre sur `key` (non nullable) : un filtre `whereNotIn('source')`
-        // écarterait aussi les alertes dont la source est NULL.
+        // La disponibilité d'un fournisseur est un diagnostic d'exploitation,
+        // pas une panne de l'application : les calendriers sont aussi alimentés
+        // par OpenFootball, Football-Data UK et les autres sources configurées.
+        // Garder les alertes dans le centre de diagnostic, mais ne pas les
+        // présenter aux visiteurs comme un problème global de données.
         $systemAlerts = SystemAlert::where('status', 'open')
-            ->where('key', 'not like', 'provider.the-odds-api.%')
+            ->where('key', 'not like', 'provider.%')
             ->orderByDesc('severity')
             ->orderByDesc('last_seen_at_utc')
             ->take(3)
@@ -235,6 +261,8 @@ class DashboardController extends Controller
             'championModel',
             'upcomingCount',
             'todayHasMatches',
+            'todayMatches',
+            'todayPicks',
             'upcomingMatches',
             'dailyPicks',
             'liveFlashPicks',
@@ -279,8 +307,24 @@ class DashboardController extends Controller
             // classées par le moteur Python. Elles enrichissent les catégories
             // même si le pronostic officiel n'est pas affichable dans la carte
             // (market/selection non reconnu par le libellé historique).
-            foreach ($this->extendedPicks($prediction, $match) as $extendedRisk => $extendedPick) {
+            $extendedPicks = $this->extendedPicks($prediction, $match);
+            $validatedPrimaryOnly = false;
+            foreach ($extendedPicks as $extendedRisk => $extendedPick) {
                 $groups[$extendedRisk][] = $extendedPick;
+                // Un pronostic validé est représenté par sa sélection principale
+                // classée par le moteur : si celle-ci est un marché secondaire
+                // reclassé dans « equilibre », on n'ajoute pas une seconde carte
+                // pour le même match avec le pick publié.
+                if ($prediction->review_decision === PredictionRevisionService::STATUS_VALIDATED
+                    && MarketNormalizationService::isLowPriorityMarket(null, $extendedPick['market_family'] ?? null)) {
+                    $validatedPrimaryOnly = true;
+                }
+            }
+
+            // La sélection principale classée par le moteur suffit : inutile
+            // d'ajouter une seconde carte dérivée pour la même rencontre.
+            if ($validatedPrimaryOnly) {
+                continue;
             }
 
             // Une prédiction abstentionniste reste affichée : elle utilise ses
@@ -455,14 +499,24 @@ class DashboardController extends Controller
                 $filtered[] = $pick;
             }
 
-            $groups[$risk] = collect($filtered)
+            $sorted = collect($filtered)
                 ->sortByDesc('prob')
                 // Deux familles du même match ne produisent qu'une carte : la
                 // déduplication finale se fait par match, plus bas.
                 ->unique(fn (array $pick) => $pick['match']->id.'|'.($pick['market'] ?? ''))
-                ->take(4)
                 ->values()
                 ->all();
+            $byLeague = [];
+            $remainder = [];
+            foreach ($sorted as $pick) {
+                $leagueId = (int) ($pick['match']->league_id ?? 0);
+                if (! isset($byLeague[$leagueId])) {
+                    $byLeague[$leagueId] = $pick;
+                } else {
+                    $remainder[] = $pick;
+                }
+            }
+            $groups[$risk] = array_slice(array_merge(array_values($byLeague), $remainder), 0, 6);
         }
 
         // Un même match ne doit apparaître qu'une fois dans « Sélection du
@@ -534,12 +588,26 @@ class DashboardController extends Controller
                 if (($item['coverage'] ?? 'none') === 'none') {
                     continue;
                 }
-                // Les cartons et les corners ne peuvent JAMAIS entrer dans la
-                // catégorie prudent ("Les plus sûrs").
-                if ($risk === 'prudent' && MarketNormalizationService::isLowPriorityMarket($item['market_id'] ?? '', $item['family'] ?? null)) {
+                // Marché retiré : une ancienne catégorie enregistrée avec
+                // Draw No Bet n'est plus proposée.
+                if (in_array((string) ($item['market_id'] ?? ''), ['dnb', 'draw_no_bet'], true)) {
                     continue;
                 }
-                $picks[$risk] = [
+                // Tirs et fautes ne font plus partie du catalogue.
+                if (MarketNormalizationService::isRetiredMarket($item['market_id'] ?? null, $item['family'] ?? null)) {
+                    continue;
+                }
+                // Les cartons et les corners ne peuvent JAMAIS entrer dans la
+                // catégorie prudent ("Les plus sûrs") : le pick principal
+                // correspondant est reclassé dans « equilibre ».
+                $targetRisk = $risk;
+                if ($risk === 'prudent' && MarketNormalizationService::isLowPriorityMarket($item['market_id'] ?? '', $item['family'] ?? null)) {
+                    $targetRisk = 'equilibre';
+                }
+                if (isset($picks[$targetRisk])) {
+                    continue;
+                }
+                $picks[$targetRisk] = [
                     'key' => ($item['market_id'] ?? 'market').':'.($item['selection'] ?? ''),
                     'label' => (string) ($item['selection_label'] ?? $item['market_name'] ?? 'Marché'),
                     'prob' => (float) $item['probability'],
@@ -565,6 +633,14 @@ class DashboardController extends Controller
         $probability = (float) ($prediction->published_probability ?? 0);
         if (! $market || ! $selection || $probability <= 0 || $probability >= 1) return null;
 
+        // Les marchés de tirs et de fautes sont retirés définitivement : une
+        // ancienne prédiction qui les portait n'est plus affichée.
+        if (MarketNormalizationService::isRetiredMarket($market, $prediction->published_family ?? null)) return null;
+
+        // Le marché « Draw No Bet » a été retiré du moteur : une prédiction
+        // historique qui le portait n'est plus présentée comme un pronostic.
+        if (in_array($market, ['dnb', 'draw_no_bet'], true)) return null;
+
         // Exclusion stricte des marchés triviaux/non rentables
         if (in_array($market, ['totals', 'total_goals'], true) && in_array($selection, ['over_0_5', 'under_0_5', 'over_5_5', 'under_5_5', 'under_4_5'], true)) {
             return null;
@@ -575,7 +651,6 @@ class DashboardController extends Controller
             '1N2', '1x2' => ['home' => 'Victoire '.$home, 'draw' => 'Match nul', 'away' => 'Victoire '.$away][$selection] ?? null,
             'double_chance' => ['1X' => $home.' ou nul', 'X2' => $away.' ou nul', '12' => 'Pas de match nul'][$selection] ?? null,
             'btts' => ['yes' => 'Les deux équipes marquent', 'no' => 'Au moins une équipe ne marque pas'][$selection] ?? null,
-            'dnb', 'draw_no_bet' => ['home' => 'Victoire '.$home.' (Remboursé si nul)', 'away' => 'Victoire '.$away.' (Remboursé si nul)'][$selection] ?? null,
             'team_totals', 'team_total_goals' => preg_match('/^(HOME|AWAY|home|away)_(OVER|UNDER|over|under)_(\d+(?:\.\d+)?)$/i', $selection, $parts)
                 ? ((strtoupper($parts[2]) === 'OVER') ? 'Plus de ' : 'Moins de ').str_replace('.', ',', $parts[3]).' buts — '.(strtoupper($parts[1]) === 'HOME' ? $home : $away)
                 : null,
@@ -650,13 +725,11 @@ class DashboardController extends Controller
             $odds = $this->lookupOddFromSnapshot($match, $market, $selection, (float) ($prediction->published_line ?? 0));
         }
 
-        // Plancher de rentabilité : il ne s'applique qu'à une cote réellement
-        // observée (bookmaker ou snapshot). Les marchés de seconde zone
-        // (corners, mi-temps…) n'ont aucun prix de marché : sans cote, la
-        // sélection publiée par Python reste affichable avec sa probabilité,
-        // au lieu d'être jugée sur un prix supposé.
+        // Une cote réelle sous le plancher n'est pas montrée, mais elle ne doit
+        // pas effacer le pronostic Python : la sélection et sa probabilité
+        // restent utiles même quand le prix bookmaker est trop bas.
         if ($odds !== null && $odds < 1.25) {
-            return null;
+            $odds = null;
         }
 
         return [
@@ -674,7 +747,6 @@ class DashboardController extends Controller
                 'totals', 'total_goals' => 'Total buts',
                 'asian_handicap'     => 'Handicap asiatique',
                 'european_handicap'  => 'Handicap européen',
-                'dnb', 'draw_no_bet' => 'Draw No Bet',
                 'team_totals', 'team_total_goals' => 'Total par équipe',
                 'exact_score'        => 'Score exact',
                 'half_time_result', 'ht_1x2' => 'Mi-temps 1X2',
@@ -686,6 +758,7 @@ class DashboardController extends Controller
                 'corners', 'total_corners', 'corners_total' => 'Corners',
                 'cards', 'total_cards', 'cards_total' => 'Cartons',
                 'shots', 'total_shots', 'shots_total' => 'Tirs',
+                'fouls', 'total_fouls'     => 'Fautes',
                 'clean_sheet'        => 'Clean sheet',
                 'win_to_nil'         => 'Win to nil',
                 'result_total_combo' => 'Résultat + Buts',
@@ -784,11 +857,11 @@ class DashboardController extends Controller
     /**
      * Construit trois versions de combinés, de la plus sûre à la plus risquée.
      */
-    private function buildBigParlayPicks(): array
+    private function buildBigParlayPicks(Carbon $windowStartUtc, Carbon $windowEndUtc): array
     {
         $matches = FootballMatch::with(['homeTeam', 'awayTeam', 'league', 'officialPrediction'])
             ->whereIn('status', ['SCHEDULED', 'TIMED'])
-            ->where('match_date_utc', '>=', now()->utc())
+            ->whereBetween('match_date_utc', [$windowStartUtc, $windowEndUtc])
             ->whereHas('officialPrediction', fn ($query) => $query
                 ->where('is_official', true))
             ->orderBy('match_date_utc')

@@ -18,6 +18,9 @@ class TrainPredictionModelCommand extends Command
     {
         $matches = FootballMatch::with(['homeTeam', 'awayTeam', 'league:id,code'])
             ->where('status', 'FINISHED')
+            // Ne jamais apprendre à partir d'un match daté dans le futur,
+            // même si un fournisseur l'a marqué FINISHED avec un score.
+            ->where('match_date_utc', '<=', now()->utc())
             ->whereNotNull('home_score')
             ->whereNotNull('away_score')
             ->orderByDesc('match_date_utc')
@@ -40,6 +43,8 @@ class TrainPredictionModelCommand extends Command
                 'away_team' => $match->awayTeam->name,
                 'home_goals' => $match->home_score,
                 'away_goals' => $match->away_score,
+                'ht_home_score' => $match->ht_home_score,
+                'ht_away_score' => $match->ht_away_score,
                 'days_ago' => max(0, (int) Carbon::parse($match->match_date_utc)->diffInDays(now())),
                 'is_neutral' => (bool) $match->is_neutral_ground,
                 'competition' => $match->league?->code,
@@ -69,6 +74,19 @@ class TrainPredictionModelCommand extends Command
             }
 
             $result = $predictionClient->train($matches, $forced);
+            if (! ($result['accepted'] ?? true)) {
+                $this->warn('Candidat rejeté : le modèle existant a été conservé ('.($result['decision_reason'] ?? 'validation chronologique non concluante').').');
+                if (isset($result['holdout_log_loss'], $result['baseline_log_loss'])) {
+                    $this->line(sprintf(
+                        'Log loss chronologique : candidat %.4f · référence Laplace du pli d’entraînement %.4f.',
+                        (float) $result['holdout_log_loss'],
+                        (float) $result['baseline_log_loss'],
+                    ));
+                }
+
+                return self::SUCCESS;
+            }
+
             $modelLabels = [
                 'dixon_coles' => 'Dixon-Coles',
                 'elo' => 'Elo',
@@ -91,6 +109,14 @@ class TrainPredictionModelCommand extends Command
             }
 
             $this->info("Modèles entraînés sur {$result['match_count']} matchs et {$result['team_count']} équipes observées.");
+            $this->line('Décision de validation : '.($result['decision_reason'] ?? 'acceptée').'.');
+            if (isset($result['holdout_log_loss'], $result['baseline_log_loss'])) {
+                $this->line(sprintf(
+                    'Log loss chronologique : candidat %.4f · référence Laplace du pli d’entraînement %.4f.',
+                    (float) $result['holdout_log_loss'],
+                    (float) $result['baseline_log_loss'],
+                ));
+            }
             $this->line("Hash d’entraînement : {$result['training_hash']}");
             return self::SUCCESS;
         } catch (Throwable $e) {

@@ -17,6 +17,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->trustProxies(at: '*');
         $middleware->alias([
             'api.token' => \App\Http\Middleware\EnsureApiToken::class,
+            'admin.session' => \App\Http\Middleware\EnsureAdminSession::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

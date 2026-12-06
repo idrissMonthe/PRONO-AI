@@ -4,6 +4,7 @@ namespace App\Services\Integrity;
 
 use App\Models\Prediction;
 use App\Models\PredictionHashChain;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 class HashChainService
@@ -13,34 +14,46 @@ class HashChainService
      */
     public function chainPrediction(Prediction $prediction): PredictionHashChain
     {
-        $lastChain = PredictionHashChain::latest('id')->first();
-        $prevHash = $lastChain ? $lastChain->current_hash : str_repeat('0', 64);
+        // Serialize appends and ledger rebuilds across web and scheduler workers.
+        return Cache::lock('oracle:prediction-hash-chain', 3600)->block(30, function () use ($prediction): PredictionHashChain {
+            return DB::transaction(function () use ($prediction): PredictionHashChain {
+                $existing = PredictionHashChain::query()
+                    ->where('prediction_id', $prediction->id)
+                    ->first();
+                if ($existing) {
+                    return $existing;
+                }
 
-        $payloadToHash = json_encode([
-            'id' => $prediction->id,
-            'match_id' => $prediction->match_id,
-            'model_version_id' => $prediction->model_version_id,
-            'prob_home' => (string) $prediction->prob_home,
-            'prob_draw' => (string) $prediction->prob_draw,
-            'prob_away' => (string) $prediction->prob_away,
-            'home_lambda' => (string) $prediction->home_lambda,
-            'away_lambda' => (string) $prediction->away_lambda,
-            'prev_hash' => $prevHash,
-        ]);
+                $lastChain = PredictionHashChain::query()->latest('id')->lockForUpdate()->first();
+                $prevHash = $lastChain ? $lastChain->current_hash : str_repeat('0', 64);
 
-        $currentHash = hash('sha256', $payloadToHash);
+                $payloadToHash = json_encode([
+                    'id' => $prediction->id,
+                    'match_id' => $prediction->match_id,
+                    'model_version_id' => $prediction->model_version_id,
+                    'prob_home' => (string) $prediction->prob_home,
+                    'prob_draw' => (string) $prediction->prob_draw,
+                    'prob_away' => (string) $prediction->prob_away,
+                    'home_lambda' => (string) $prediction->home_lambda,
+                    'away_lambda' => (string) $prediction->away_lambda,
+                    'prev_hash' => $prevHash,
+                ]);
 
-        $prediction->update([
-            'content_hash' => $currentHash,
-            'prev_hash' => $prevHash,
-        ]);
+                $currentHash = hash('sha256', $payloadToHash);
 
-        return PredictionHashChain::create([
-            'prediction_id' => $prediction->id,
-            'current_hash' => $currentHash,
-            'prev_hash' => $prevHash,
-            'chained_at_utc' => now()->utc(),
-        ]);
+                $prediction->update([
+                    'content_hash' => $currentHash,
+                    'prev_hash' => $prevHash,
+                ]);
+
+                return PredictionHashChain::create([
+                    'prediction_id' => $prediction->id,
+                    'current_hash' => $currentHash,
+                    'prev_hash' => $prevHash,
+                    'chained_at_utc' => now()->utc(),
+                ]);
+            });
+        });
     }
 
     /**
@@ -55,7 +68,8 @@ class HashChainService
      */
     public function rebuildLedger(): array
     {
-        return DB::transaction(function (): array {
+        return Cache::lock('oracle:prediction-hash-chain', 3600)->block(30, function (): array {
+            return DB::transaction(function (): array {
             $total = Prediction::count();
             PredictionHashChain::query()->delete();
 
@@ -111,6 +125,7 @@ class HashChainService
                 'chained' => $chained,
                 'last_hash' => $prevHash,
             ];
+            });
         });
     }
 

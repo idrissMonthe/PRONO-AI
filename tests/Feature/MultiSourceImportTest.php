@@ -183,6 +183,59 @@ TXT),
         $this->assertSame('SN1', League::findOrFail($match->league_id)->code);
     }
 
+    public function test_openfootball_world_keeps_year_less_dates_inside_the_season(): void
+    {
+        config([
+            'imports.openfootball_world.enabled' => true,
+            'imports.openfootball_world.base_url' => 'https://raw.githubusercontent.com/openfootball/belgium/master',
+            'imports.openfootball_world.leagues' => [
+                'belgium-2025-26' => [
+                    'path' => '2025-26/be1.txt',
+                    'code' => 'BE1',
+                    'name' => 'Pro League',
+                    'country' => 'Belgium',
+                    'season' => '2025-2026',
+                ],
+            ],
+        ]);
+
+        // Les journées ajoutées plus tard en fin de fichier portent une date
+        // antérieure à la dernière lue, et la dernière journée annonce encore
+        // « datum TBC » sans aucune date.
+        Http::fake([
+            'raw.githubusercontent.com/openfootball/belgium/*' => Http::response(<<<'TXT'
+= Belgium First Division A 2025/26
+
+▪ Matchday 1
+  Fri Jul 25 2025
+    19:45  Royal Antwerp FC        v Union Saint-Gilloise     1-1 (1-0)
+
+▪ Relegation, Matchday 6
+  Sat May 10
+    16:00  K Beerschot VA          v Cercle Brugge            4-2 (0-1)
+  Fri Apr 25
+    21:00  K Beerschot VA          v KV Kortrijk              2-0 (2-0)
+
+▪ 12. Round (datum TBC)
+  RSC Anderlecht          v Club Brugge
+TXT),
+        ]);
+
+        $this->artisan('oracle:import-openfootball-world')->assertExitCode(0);
+
+        // L'affiche sans date n'est pas datée d'office et n'est pas importée.
+        $this->assertSame(3, FootballMatch::where('data_source', 'openfootball-world')->count());
+        $this->assertSame(0, FootballMatch::whereHas('homeTeam', fn ($query) => $query->where('name', 'like', '%Anderlecht%'))
+            ->whereHas('awayTeam', fn ($query) => $query->where('name', 'like', '%Brugge%'))
+            ->count());
+
+        // Le mois recule dans le fichier, mais aucune date ne sort de la
+        // saison 2025-2026 : les rencontres jouées ne passent pas en 2027.
+        $this->assertSame(0, FootballMatch::where('match_date_utc', '>=', '2027-01-01')->count());
+        $this->assertSame('2026-05-10', FootballMatch::where('home_score', 4)->firstOrFail()->match_date_utc->format('Y-m-d'));
+        $this->assertSame('2026-04-25', FootballMatch::where('home_score', 2)->firstOrFail()->match_date_utc->format('Y-m-d'));
+    }
+
     public function test_statsbomb_import_links_match_and_stores_shot_stats(): void
     {
         config([

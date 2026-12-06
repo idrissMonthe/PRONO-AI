@@ -225,6 +225,55 @@ class PredictionRevisionServiceTest extends TestCase
         $this->assertSame('Non validé (alternative proposée)', $stored['status_label']);
     }
 
+    public function test_validated_prediction_publishes_the_python_pick_not_the_alternative(): void
+    {
+        $service = $this->service();
+        $review = $service->review($this->predictionResult([
+            '1N2' => ['home' => 0.55, 'draw' => 0.25, 'away' => 0.20],
+            'btts' => ['yes' => 0.52, 'no' => 0.48],
+        ]), ['quality_score' => 85]);
+
+        // Une revue validée ne doit jamais publier l'alternative proposée.
+        $review['review_status'] = PredictionRevisionService::STATUS_VALIDATED;
+        $published = $service->publishedCandidate($review);
+
+        $this->assertSame('1N2', $published['market']);
+        $this->assertSame('home', $published['selection']);
+        $this->assertSame('1N2', $service->storedReview($review)['published_selection']['market']);
+    }
+
+    public function test_validated_prediction_publishes_the_primary_classified_selection(): void
+    {
+        $result = $this->predictionResult([
+            '1N2' => ['home' => 0.62, 'draw' => 0.22, 'away' => 0.16],
+        ]);
+        $result['market_categories'] = [
+            'prudent' => [[
+                'market_id' => 'total_corners',
+                'market_name' => 'Total de corners Over/Under',
+                'family' => 'corners',
+                'selection' => 'over:8.5',
+                'selection_label' => 'Plus de 8,5 corners',
+                'line' => 8.5,
+                'probability' => 0.68,
+                'coverage' => 'partial',
+                'reliability' => 0.71,
+                'market_status' => 'conditional',
+            ]],
+            'equilibre' => [],
+            'audacieux' => [],
+        ];
+
+        $service = $this->service();
+        $review = $service->review($result, ['quality_score' => 85]);
+
+        $this->assertSame(PredictionRevisionService::STATUS_VALIDATED, $review['review_status']);
+        $this->assertSame('total_corners', $service->publishedCandidate($review)['market']);
+        $this->assertSame('Plus de 8,5 corners', $service->storedReview($review)['published_selection']['label']);
+        // Le candidat Python d'origine reste consultable séparément.
+        $this->assertSame('1N2', $service->storedReview($review)['python']['market']);
+    }
+
     public function test_status_labels_never_mention_a_provider(): void
     {
         $this->assertSame('Validé par le moteur local', PredictionRevisionService::statusLabel(PredictionRevisionService::STATUS_VALIDATED));

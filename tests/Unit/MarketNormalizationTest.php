@@ -12,7 +12,9 @@ class MarketNormalizationTest extends TestCase
     {
         $this->assertSame('1N2', MarketNormalizationService::normalizeMarketId('1x2'));
         $this->assertSame('totals', MarketNormalizationService::normalizeMarketId('total_goals'));
-        $this->assertSame('dnb', MarketNormalizationService::normalizeMarketId('draw_no_bet'));
+        // Le marché Draw No Bet a été retiré : son ancien identifiant n'est
+        // plus normalisé ni reconnu.
+        $this->assertSame('draw_no_bet', MarketNormalizationService::normalizeMarketId('draw_no_bet'));
         $this->assertSame('team_totals', MarketNormalizationService::normalizeMarketId('team_total_goals'));
         $this->assertSame('half_time_result', MarketNormalizationService::normalizeMarketId('ht_1x2'));
         $this->assertSame('half_time_totals', MarketNormalizationService::normalizeMarketId('ht_total_goals'));
@@ -46,6 +48,22 @@ class MarketNormalizationTest extends TestCase
         $this->assertTrue(MarketNormalizationService::isLowPriorityMarket('total_yellow_cards', 'cards'));
         $this->assertFalse(MarketNormalizationService::isLowPriorityMarket('totals', 'goals'));
         $this->assertFalse(MarketNormalizationService::isLowPriorityMarket('1N2', 'result'));
+
+        // Les marchés de période restent disponibles, mais ils ne doivent plus
+        // être la sélection publiée en premier.
+        $this->assertTrue(MarketNormalizationService::isSecondaryMarket('sh_total_goals', 'periods'));
+        $this->assertTrue(MarketNormalizationService::isSecondaryMarket('ht_total_goals', 'periods'));
+        $this->assertTrue(MarketNormalizationService::isSecondaryMarket('ht_double_chance', 'periods'));
+        $this->assertTrue(MarketNormalizationService::isSecondaryMarket('btts_first_half', 'goals'));
+        $this->assertTrue(MarketNormalizationService::isSecondaryMarket('htft_combo', 'combos'));
+        // Handicaps (européen et asiatique) : dépriorisés, mais les buts par
+        // équipe et les marchés de match restent publiables.
+        $this->assertTrue(MarketNormalizationService::isSecondaryMarket('european_handicap', 'handicap'));
+        $this->assertTrue(MarketNormalizationService::isSecondaryMarket('asian_handicap', 'handicap'));
+        $this->assertFalse(MarketNormalizationService::isSecondaryMarket('team_totals', 'goals'));
+        $this->assertFalse(MarketNormalizationService::isSecondaryMarket('totals', 'goals'));
+        $this->assertFalse(MarketNormalizationService::isSecondaryMarket('btts', 'goals'));
+        $this->assertFalse(MarketNormalizationService::isSecondaryMarket('1N2', 'result'));
     }
 
     public function test_formats_user_friendly_selection_labels(): void
@@ -56,8 +74,7 @@ class MarketNormalizationTest extends TestCase
         $label2 = MarketNormalizationService::getSelectionLabel('totals', 'over_2_5');
         $this->assertSame('Plus de 2,5 buts', $label2);
 
-        $label3 = MarketNormalizationService::getSelectionLabel('dnb', 'away', 'Paris SG', 'Marseille');
-        $this->assertSame('Victoire Marseille (Remboursé si nul)', $label3);
+        $this->assertNull(MarketNormalizationService::getSelectionLabel('dnb', 'away', 'Paris SG', 'Marseille'));
 
         $label4 = MarketNormalizationService::getSelectionLabel('btts', 'yes');
         $this->assertSame('Les deux équipes marquent', $label4);

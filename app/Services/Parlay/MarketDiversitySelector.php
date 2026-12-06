@@ -41,7 +41,6 @@ final class MarketDiversitySelector
         'draw' => '1x2',
         'double chance' => 'double_chance',
         'double_chance' => 'double_chance',
-        'dnb' => 'dnb',
         'btts' => 'btts',
         'total buts' => 'totals',
         'totaux' => 'totals',

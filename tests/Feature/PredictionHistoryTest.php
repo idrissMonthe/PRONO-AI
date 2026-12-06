@@ -143,9 +143,12 @@ class PredictionHistoryTest extends TestCase
 
         $history->settlePending();
 
-        $settlement = PredictionSettlement::firstOrFail();
-        $this->assertSame('PENDING', $settlement->outcome);
-        $this->assertNull($settlement->settled_at_utc);
+        // Un match sans résultat n'est plus enregistré comme « en attente » :
+        // aucune ligne de règlement n'est créée tant que le match n'est pas
+        // terminé, la prédiction reste donc non réglée.
+        $this->assertSame(0, PredictionSettlement::count());
+        $this->assertSame(1, PredictionSnapshot::where('match_id', $match->id)->count());
+        $this->assertDatabaseMissing('prediction_settlements', ['outcome' => 'PENDING']);
     }
 
     public function test_combination_is_won_only_when_every_leg_wins(): void

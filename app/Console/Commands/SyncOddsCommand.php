@@ -9,18 +9,59 @@ use Throwable;
 
 class SyncOddsCommand extends Command
 {
-    protected $signature = 'oracle:sync-odds {--date-from= : Date de début Y-m-d} {--date-to= : Date de fin Y-m-d}';
+    protected $signature = 'oracle:sync-odds
+                                {--date-from= : Date de début Y-m-d}
+                                {--date-to= : Date de fin Y-m-d}
+                                {--dry-run : Mesure la couverture sans écrire en base}
+                                {--sport=* : Clé(s) de sport The Odds API à synchroniser (défaut : toutes)}';
     protected $description = 'Synchronise les cotes 1N2 réelles depuis The Odds API.';
 
     public function handle(TheOddsApiService $service): int
     {
-        if (! (bool) config('services.the_odds_api.enabled', false)) {
+        $dryRun = (bool) $this->option('dry-run');
+
+        if (! $dryRun && ! (bool) config('services.the_odds_api.enabled', false)) {
             $this->warn('Cotes désactivées (THE_ODDS_API_ENABLED=false) : aucun appel à The Odds API.');
             return self::SUCCESS;
         }
 
+        if ($dryRun) {
+            $this->warn('Mode DRY-RUN : les appels The Odds API restent réels (quota), aucune écriture en base.');
+        }
+
         try {
-            $result = $service->sync($this->option('date-from'), $this->option('date-to'));
+            $only = array_values(array_filter((array) $this->option('sport')));
+            $result = $service->sync($this->option('date-from'), $this->option('date-to'), $dryRun, $only ?: null);
+            if ($dryRun) {
+                $rows = [];
+                foreach (($result['coverage'] ?? []) as $sport => $coverage) {
+                    $rows[] = [
+                        $sport,
+                        $coverage['events'],
+                        $coverage['existing_matches'],
+                        $coverage['creatable'],
+                        $coverage['leagues_missing'],
+                        $coverage['seasons_missing'],
+                        $coverage['known_clubs'],
+                        $coverage['new_clubs'],
+                        implode(', ', array_slice($coverage['missing_clubs'] ?? [], 0, 8)),
+                    ];
+                }
+                $this->table(
+                    ['Sport', 'Événements', 'Matchs existants', 'Créables', 'Ligues manquantes', 'Saisons manquantes', 'Clubs connus', 'Clubs à créer', 'Clubs à créer (exemples)'],
+                    $rows
+                );
+                $this->table(['Indicateur', 'Valeur'], [
+                    ['Événements reçus', $result['received']],
+                    ['Matchs existants', $result['matched']],
+                    ['Affiches créables', $result['creatable'] ?? 0],
+                    ['Matchs non rapprochés', $result['unmatched']],
+                    ['Compétitions en erreur', $result['failed'] ?? 0],
+                ]);
+
+                return self::SUCCESS;
+            }
+
             if (($result['failed'] ?? 0) === 0) {
                 SystemAlert::resolve('provider.the-odds-api.unavailable');
             } else {
@@ -35,6 +76,7 @@ class SyncOddsCommand extends Command
             $this->table(['Indicateur', 'Valeur'], [
                 ['Événements reçus', $result['received']],
                 ['Matchs rapprochés', $result['matched']],
+                ['Affiches créées', $result['created'] ?? 0],
                 ['Snapshots enregistrés', $result['snapshots']],
                 ['Matchs non rapprochés', $result['unmatched']],
                 ['Compétitions en erreur', $result['failed'] ?? 0],

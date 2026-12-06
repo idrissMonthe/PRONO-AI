@@ -269,6 +269,11 @@ class MatchController extends Controller
             return null;
         }
 
+        // Tirs et fautes sont retirés du catalogue de pronostics.
+        if (MarketNormalizationService::isRetiredMarket($market, $prediction->published_family ?? null)) {
+            return null;
+        }
+
         $home = (string) ($match->homeTeam->name ?? $match->homeTeam->short_name ?? 'Domicile');
         $away = (string) ($match->awayTeam->name ?? $match->awayTeam->short_name ?? 'Extérieur');
         $line = $prediction->published_line !== null ? (float) $prediction->published_line : null;
@@ -569,6 +574,15 @@ class MatchController extends Controller
                 'last_synced_at'     => $match->last_synced_at ? Carbon::parse($match->last_synced_at)->timezone($tz)->format('d/m/Y H:i') : null,
             ],
             'pronostic'    => $predData,
+            'official_prediction' => $prediction ? [
+                'is_official' => (bool) $prediction->is_official,
+                'published_pick' => $this->publishedPick($match, $prediction),
+                'is_abstained' => (bool) $prediction->is_abstained,
+                'confidence_tier' => $prediction->confidence_tier,
+                'quality_score' => (float) $prediction->quality_score,
+                'model_version' => $prediction->modelVersion?->version_name ?? 'Modèle Python',
+                'source_model' => $prediction->source_model,
+            ] : null,
             'score_matrix' => $scoreMatrix,
             'cotes'        => [
                 'has_odds'       => ($homeOdds && $drawOdds && $awayOdds),

@@ -31,7 +31,7 @@ pas alimentées. Conséquence directe :
 
 | Famille | Variables nécessaires | Source actuelle | Statut réel |
 | --- | --- | --- | --- |
-| 1X2, double chance, DNB, handicaps | matrice de scores (λ domicile/extérieur, ρ) | Dixon-Coles + Elo + forme + cotes | SUPPORTÉ |
+| 1X2, double chance, handicaps | matrice de scores (λ domicile/extérieur, ρ) | Dixon-Coles + Elo + forme + cotes | SUPPORTÉ |
 | Totaux, BTTS, score exact, pair/impair, fourchettes | matrice de scores | idem | SUPPORTÉ |
 | Totaux par équipe | marges de la matrice | idem | SUPPORTÉ |
 | Résultat + total / BTTS | matrice jointe | idem | SUPPORTÉ |

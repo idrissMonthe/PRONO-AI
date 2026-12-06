@@ -10,6 +10,7 @@ use App\Models\Prediction;
 use App\Services\Integrity\HashChainService;
 use App\Services\FootballData\FootballDataService;
 use App\Services\Odds\OddsService;
+use App\Services\Prediction\MarketNormalizationService;
 use App\Services\Prediction\PredictionClient;
 use App\Services\Prediction\PredictionRevisionService;
 use App\Models\PredictionRevision;
@@ -21,7 +22,7 @@ use Throwable;
 
 class GeneratePredictionsCommand extends Command
 {
-    protected $signature = 'oracle:generate-predictions {--limit=250 : Nombre maximal de matchs à analyser} {--force : Force la régénération de toutes les prédictions sans vérification du cache}';
+    protected $signature = 'oracle:generate-predictions {--limit=250 : Nombre maximal de matchs à analyser} {--match=* : IDs de matchs à régénérer uniquement} {--league=* : Codes de ligue à traiter} {--force : Force la régénération de toutes les prédictions sans vérification du cache}';
     protected $description = 'Génère les prédictions officielles des prochains matchs.';
 
     public function handle(PredictionClient $client, HashChainService $chain, OddsService $oddsService, FootballDataService $footballDataService, PredictionRevisionService $revisionService): int
@@ -31,16 +32,27 @@ class GeneratePredictionsCommand extends Command
             ['family' => 'hybrid', 'algorithm' => 'Dixon-Coles + marché calibré', 'status' => 'champion']
         );
 
+        $matchIds = array_values(array_unique(array_filter(array_map(
+            static fn ($id): int => (int) $id,
+            (array) $this->option('match')
+        ))));
+
         // Les deux fournisseurs alimentent le même pipeline : une rencontre
         // découverte via API-Football doit être prédite comme les autres.
         $matches = FootballMatch::with(['homeTeam', 'awayTeam', 'league', 'oddsSnapshots.market', 'playerAvailabilities', 'officialPrediction.featureSnapshot'])
+            ->when($matchIds !== [], fn ($query) => $query->whereIn('id', $matchIds))
             ->whereNotNull('external_id')
             // Football-Data.co.uk fournit aussi les rencontres à venir et leurs
             // cotes 1N2 non-closing : elles doivent être prédites comme les
             // autres, sans dépendre d'un autre fournisseur de calendrier.
-            ->whereIn('data_source', ['football-data.org', 'api-football', 'football-data-uk'])
+            // Une affiche créée depuis The Odds API (coupes) est prédite comme
+            // les autres, avec sa source réelle.
+            ->whereIn('data_source', ['football-data.org', 'api-football', 'football-data-uk', 'openfootball-world', 'openligadb', 'the-odds-api'])
+            ->when(($leagueCodes = array_values(array_filter((array) $this->option('league')))) !== [], fn ($query) => $query->whereHas('league', fn ($league) => $league->whereIn('code', $leagueCodes)))
             ->whereIn('status', ['SCHEDULED', 'TIMED'])
             ->where('match_date_utc', '>=', now()->utc())
+            ->withExists('officialPrediction')
+            ->orderBy('official_prediction_exists')
             ->orderBy('match_date_utc')
             ->limit(max(1, min(5000, (int) $this->option('limit'))))
             ->get();
@@ -87,8 +99,11 @@ class GeneratePredictionsCommand extends Command
                     return $lastMatch ? max(0.0, Carbon::parse($lastMatch)->diffInHours($match->match_date_utc) / 24) : 7.0;
                 };
 
-                $homeRestDays = $restDays($match->home_team_id);
-                $awayRestDays = $restDays($match->away_team_id);
+                // Le schéma du service Python borne le repos à 60 jours : une
+                // reprise après une longue pause (coup de Coupe, intersaison)
+                // est plafonnée au lieu de faire échouer la prédiction (422).
+                $homeRestDays = min(60.0, $restDays($match->home_team_id));
+                $awayRestDays = min(60.0, $restDays($match->away_team_id));
 
                 $recentForm = FootballMatch::with(['homeTeam:id,name', 'awayTeam:id,name'])
                     ->where('status', 'FINISHED')
@@ -129,7 +144,7 @@ class GeneratePredictionsCommand extends Command
                     || str_contains($leagueName, 'coupe d\'afrique')
                     || str_contains($leagueName, 'africa cup');
 
-                $result = $client->predict([
+                $result = $this->stripRetiredMarkets($client->predict([
                     'match_id' => (string) $match->id,
                     'home_team' => $match->homeTeam->name,
                     'away_team' => $match->awayTeam->name,
@@ -155,7 +170,7 @@ class GeneratePredictionsCommand extends Command
                     // comptage doit envoyer un objet vide, pas une liste.
                     'counts' => (object) $this->countContext($match),
                     'players' => $this->playerContext($match),
-                ]);
+                ]));
 
                 // Sélections plutôt qu'identifiants de marché : ces ids sont
                 // propres au catalogue du fournisseur (15/18/21/…).
@@ -333,7 +348,9 @@ class GeneratePredictionsCommand extends Command
                     ]);
                     $pythonCandidate = $review['python_candidate'] ?? $review['initial_candidate'] ?? null;
                     $alternative = $review['alternative'] ?? null;
-                    $finalCandidate = is_array($pythonCandidate) ? $pythonCandidate : null;
+                    // Publication = sélection principale Python, jamais
+                    // l'alternative de la revue (même lorsque la revue valide).
+                    $finalCandidate = $revisionService->publishedCandidate($review);
                     $decision = $review['review_status'] ?? PredictionRevisionService::STATUS_FAILED;
                     $finalOrigin = 'PYTHON_ESTIMATE';
                     $finalIsAbstained = ! is_array($finalCandidate);
@@ -463,6 +480,50 @@ class GeneratePredictionsCommand extends Command
             }
         }
         return self::SUCCESS;
+    }
+
+    /**
+     * Retire les marchés de tirs et de fautes du résultat Python avant la
+     * revue, le stockage et la publication : ils ne font plus partie du
+     * catalogue de pronostics.
+     */
+    private function stripRetiredMarkets(array $result): array
+    {
+        $retired = static fn ($market, $family = null): bool => MarketNormalizationService::isRetiredMarket(
+            is_string($market) ? $market : null,
+            is_string($family) ? $family : null
+        );
+
+        foreach (array_keys((array) ($result['markets'] ?? [])) as $key) {
+            if ($retired($key)) {
+                unset($result['markets'][$key]);
+            }
+        }
+
+        foreach (($result['market_categories'] ?? []) as $risk => $items) {
+            if (! is_array($items)) {
+                continue;
+            }
+            $result['market_categories'][$risk] = array_values(array_filter(
+                $items,
+                fn ($item): bool => ! is_array($item) || ! $retired($item['market_id'] ?? null, $item['family'] ?? null)
+            ));
+        }
+
+        if (is_array($result['market_predictions'] ?? null)) {
+            $result['market_predictions'] = array_values(array_filter(
+                $result['market_predictions'],
+                fn ($item): bool => ! is_array($item) || ! $retired($item['market_id'] ?? null, $item['family'] ?? null)
+            ));
+        }
+
+        foreach (array_keys((array) ($result['market_coverage'] ?? [])) as $key) {
+            if ($retired($key)) {
+                unset($result['market_coverage'][$key]);
+            }
+        }
+
+        return $result;
     }
 
     /**

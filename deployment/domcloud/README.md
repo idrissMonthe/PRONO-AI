@@ -55,7 +55,10 @@ Navigateur ──HTTPS──> Laravel (PHP-FPM)
 4. Activer la base : **Deploy → features → `mysql`** (crée `<username>_db`).
 5. **Ne pas encore** coller `domcloud.yml` : la recette exécute `migrate`,
    `config:cache` et `route:cache`, qui ont besoin d'un `.env` valide et d'une
-   `APP_KEY`. L'ordre correct est 3.2 → 3.3.
+`APP_KEY`. L'ordre correct est 3.2 → 3.3. Définir aussi `APP_ADMIN_PASSWORD`
+avec un mot de passe long et aléatoire : les opérations de synchronisation,
+les modifications de paramètres et les écritures du site sont verrouillées
+tant que l'administrateur n'est pas connecté.
 
 ### 3.2 Environnement serveur (obligatoire AVANT la recette)
 

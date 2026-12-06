@@ -64,8 +64,8 @@ class MultiSourceImporter
             try {
                 $league = $this->resolveLeague($match);
                 $this->resolveSeason($league, $match);
-                $homeTeam = $this->footballData->resolveTeam($match->homeTeam, $league);
-                $awayTeam = $this->footballData->resolveTeam($match->awayTeam, $league);
+                $homeTeam = $this->footballData->resolveTeam($match->homeTeam, $league, $match->crossLeagueTeamMatch);
+                $awayTeam = $this->footballData->resolveTeam($match->awayTeam, $league, $match->crossLeagueTeamMatch);
 
                 $existing = $this->findExisting($match, $league, $homeTeam, $awayTeam);
 
@@ -104,9 +104,11 @@ class MultiSourceImporter
 
                 $record = $match->toIngestRecord();
 
-                // L'heure de coup d'envoi existante est conservée lorsqu'elle
-                // est connue : une source sans heure ne doit pas la déplacer.
-                if ($existing) {
+                // Une source sans heure ne doit pas déplacer une heure déjà
+                // connue. En revanche, une heure réellement publiée par la
+                // source remplace l'ancienne valeur (par exemple un 00:00
+                // provisoire) : c'est la source qui fait foi.
+                if ($existing && ! $match->kickoffTimeKnown) {
                     $record['date'] = $existing->match_date_utc->toIso8601String();
                 }
 
@@ -119,6 +121,18 @@ class MultiSourceImporter
                     $record['away_score'] = $existing->away_score;
                     $record['ht_home_score'] = $existing->ht_home_score;
                     $record['ht_away_score'] = $existing->ht_away_score;
+                }
+
+                // Un résultat ne peut pas exister avant le coup d'envoi.
+                // Certains calendriers publiés contiennent des scores pour
+                // des dates futures : les conserver fausserait l'historique,
+                // les analyses et l'entraînement du modèle.
+                if ($match->kickoffUtc->isFuture()) {
+                    $record['status'] = 'SCHEDULED';
+                    $record['home_score'] = null;
+                    $record['away_score'] = null;
+                    $record['ht_home_score'] = null;
+                    $record['ht_away_score'] = null;
                 }
 
                 $persisted = $this->footballData->ingestMatchRecord($record, $match->source);

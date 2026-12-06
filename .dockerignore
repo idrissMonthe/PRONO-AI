@@ -9,6 +9,7 @@
 /node_modules
 /public/build
 /ai-service
+/storage
 
 /.pytest_cache
 /storage/logs/*

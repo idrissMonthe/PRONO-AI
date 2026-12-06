@@ -27,7 +27,6 @@ lignes. PRONO-IA modélise des **familles**, pas des centaines de modèles.
 | --- | --- | --- | --- |
 | 1X2 | 1, X, 2 | Somme des cellules i>j, i=j, i<j | SUPPORTÉ |
 | Double chance | 1X, X2, 12 | Somme de deux issues de la même matrice | SUPPORTÉ |
-| Draw No Bet | domicile, extérieur | P(issue) / (1 − P(nul)) | SUPPORTÉ |
 | Handicap européen | −2…+2 | Handicap ajouté à la différence de buts, trois issues | SUPPORTÉ |
 | Handicap asiatique | 0, ±0,25, ±0,5, ±1, ±1,5, ±2 | Règlement push / demi-gain / demi-perte sur la matrice | SUPPORTÉ |
 | 2UP | 1X2 avec avantage de deux buts | Non modélisé : la règle exacte de 1xBet (remboursement si l'avance de 2 buts est perdue) n'est pas fournie dans les règles consultées | CONDITIONNEL / à vérifier |

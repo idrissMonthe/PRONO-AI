@@ -299,7 +299,7 @@ class CoverageExpansionTest extends TestCase
         $this->assertSame($callsAfterFirst, Http::recorded()->count());
     }
 
-    public function test_command_fails_when_no_competition_can_be_synchronised(): void
+    public function test_command_does_not_fail_on_a_plan_restriction(): void
     {
         config()->set('services.api_football.seasons', [2025]);
 
@@ -310,8 +310,11 @@ class CoverageExpansionTest extends TestCase
             ]),
         ]);
 
+        // Une restriction de plan est un état de l'abonnement, pas une panne :
+        // la commande se termine sans erreur pour que le planificateur
+        // n'alerte pas à chaque passage.
         $this->artisan('oracle:sync-api-football', ['--date' => '2026-11-10'])
-            ->assertExitCode(1);
+            ->assertExitCode(0);
     }
 
     public function test_cross_provider_match_with_equivalent_competition_is_not_duplicated(): void
@@ -483,7 +486,7 @@ class CoverageExpansionTest extends TestCase
 
         $this->assertNotNull($published);
         $this->assertContains($published->published_market, [
-            '1N2', 'double_chance', 'totals', 'btts', 'dnb', 'team_totals', 'asian_totals',
+            '1N2', 'double_chance', 'totals', 'btts', 'team_totals', 'asian_totals',
         ]);
         $this->assertNotNull($published->published_selection);
         $this->assertNotNull($published->published_probability);

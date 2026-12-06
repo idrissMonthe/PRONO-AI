@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 use RuntimeException;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use App\Services\Prediction\MarketNormalizationService;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Prediction extends Model
@@ -144,6 +145,10 @@ class Prediction extends Model
     public function getPythonPredictionAttribute(): ?array
     {
         if (! $this->published_market || ! $this->published_selection) {
+            return null;
+        }
+
+        if (MarketNormalizationService::isRetiredMarket($this->published_market, $this->published_family ?? null)) {
             return null;
         }
 

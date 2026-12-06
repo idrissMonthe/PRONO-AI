@@ -55,7 +55,6 @@ class MultiMarketDiversityTest extends TestCase
                 // Résultats
                 ['market_id' => '1N2', 'selection' => 'home', 'selection_label' => 'Victoire domicile', 'probability' => 0.54, 'family' => 'Résultats', 'reliability' => 0.78, 'coverage' => 'full'],
                 ['market_id' => 'double_chance', 'selection' => '1X', 'selection_label' => 'Double chance 1X', 'probability' => 0.78, 'family' => 'Résultats', 'reliability' => 0.85, 'coverage' => 'full'],
-                ['market_id' => 'dnb', 'selection' => 'home', 'selection_label' => 'DNB Domicile', 'probability' => 0.71, 'family' => 'Résultats', 'reliability' => 0.80, 'coverage' => 'full'],
                 ['market_id' => 'european_handicap', 'selection' => 'EH_HOME_-1', 'selection_label' => 'Handicap -1 Domicile', 'probability' => 0.32, 'family' => 'Résultats', 'reliability' => 0.72, 'coverage' => 'full'],
                 
                 // Buts

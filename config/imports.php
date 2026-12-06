@@ -1,5 +1,62 @@
 <?php
 
+$europeanHistory = [];
+$seasonNames = [
+    '2022-23' => '2022-2023',
+    '2023-24' => '2023-2024',
+    '2024-25' => '2024-2025',
+    '2025-26' => '2025-2026',
+    '2026-27' => '2026-2027',
+];
+$europeanCompetitions = [
+    'belgium-pro' => [
+        'base_url' => 'https://raw.githubusercontent.com/openfootball/belgium/master',
+        'path' => 'be1.txt',
+        'first_season' => '2023-24',
+        'code' => 'OF-BE1',
+        'name' => 'Pro League',
+        'country' => 'Belgium',
+        'timezone' => 'Europe/Brussels',
+    ],
+    'netherlands-eredivisie' => [
+        'base_url' => 'https://raw.githubusercontent.com/openfootball/europe/master',
+        'path' => 'netherlands/%s_nl1.txt',
+        'first_season' => '2022-23',
+        'code' => 'OF-NL1',
+        'name' => 'Eredivisie',
+        'country' => 'Netherlands',
+        'timezone' => 'Europe/Amsterdam',
+    ],
+    'portugal-primeira-liga' => [
+        'base_url' => 'https://raw.githubusercontent.com/openfootball/europe/master',
+        'path' => 'portugal/%s_pt1.txt',
+        'first_season' => '2022-23',
+        'code' => 'OF-PT1',
+        'name' => 'Primeira Liga',
+        'country' => 'Portugal',
+        'timezone' => 'Europe/Lisbon',
+    ],
+];
+foreach ($europeanCompetitions as $key => $competition) {
+    foreach ($seasonNames as $season => $seasonName) {
+        if ($season < $competition['first_season']) {
+            continue;
+        }
+
+        $europeanHistory[$key.'-'.$season] = [
+            'base_url' => $competition['base_url'],
+            'path' => str_contains($competition['path'], '%s')
+                ? sprintf($competition['path'], $season)
+                : $season.'/'.$competition['path'],
+            'code' => $competition['code'],
+            'name' => $competition['name'],
+            'country' => $competition['country'],
+            'timezone' => $competition['timezone'],
+            'season' => $seasonName,
+        ];
+    }
+}
+
 return [
 
     /*
@@ -65,6 +122,116 @@ return [
                 'country' => 'Senegal',
                 'season' => '2024-2025',
             ],
+
+            ...$europeanHistory,
+
+            'facup-2018-19' => ['path'=>'2018-19/facup.txt','base_url'=>'https://raw.githubusercontent.com/openfootball/england/master','code'=>'FAC','name'=>'FA Cup','country'=>'England','season'=>'2018-2019','cross_league_teams'=>true],
+            'facup-2019-20' => ['path'=>'2019-20/facup.txt','base_url'=>'https://raw.githubusercontent.com/openfootball/england/master','code'=>'FAC','name'=>'FA Cup','country'=>'England','season'=>'2019-2020','cross_league_teams'=>true],
+            'facup-2020-21' => ['path'=>'2020-21/facup.txt','base_url'=>'https://raw.githubusercontent.com/openfootball/england/master','code'=>'FAC','name'=>'FA Cup','country'=>'England','season'=>'2020-2021','cross_league_teams'=>true],
+            'facup-2021-22' => ['path'=>'2021-22/facup.txt','base_url'=>'https://raw.githubusercontent.com/openfootball/england/master','code'=>'FAC','name'=>'FA Cup','country'=>'England','season'=>'2021-2022','cross_league_teams'=>true],
+            'facup-2022-23' => ['path'=>'2022-23/facup.txt','base_url'=>'https://raw.githubusercontent.com/openfootball/england/master','code'=>'FAC','name'=>'FA Cup','country'=>'England','season'=>'2022-2023','cross_league_teams'=>true],
+            'facup-2023-24' => ['path'=>'2023-24/facup.txt','base_url'=>'https://raw.githubusercontent.com/openfootball/england/master','code'=>'FAC','name'=>'FA Cup','country'=>'England','season'=>'2023-2024','cross_league_teams'=>true],
+            'facup-2024-25' => ['path'=>'2024-25/facup.txt','base_url'=>'https://raw.githubusercontent.com/openfootball/england/master','code'=>'FAC','name'=>'FA Cup','country'=>'England','season'=>'2024-2025','cross_league_teams'=>true],
+            'eflcup-2018-19' => ['path'=>'2018-19/eflcup.txt','base_url'=>'https://raw.githubusercontent.com/openfootball/england/master','code'=>'EFLC','name'=>'EFL Cup','country'=>'England','season'=>'2018-2019','cross_league_teams'=>true],
+            'eflcup-2019-20' => ['path'=>'2019-20/eflcup.txt','base_url'=>'https://raw.githubusercontent.com/openfootball/england/master','code'=>'EFLC','name'=>'EFL Cup','country'=>'England','season'=>'2019-2020','cross_league_teams'=>true],
+            'eflcup-2020-21' => ['path'=>'2020-21/eflcup.txt','base_url'=>'https://raw.githubusercontent.com/openfootball/england/master','code'=>'EFLC','name'=>'EFL Cup','country'=>'England','season'=>'2020-2021','cross_league_teams'=>true],
+            'eflcup-2021-22' => ['path'=>'2021-22/eflcup.txt','base_url'=>'https://raw.githubusercontent.com/openfootball/england/master','code'=>'EFLC','name'=>'EFL Cup','country'=>'England','season'=>'2021-2022','cross_league_teams'=>true],
+            'eflcup-2022-23' => ['path'=>'2022-23/eflcup.txt','base_url'=>'https://raw.githubusercontent.com/openfootball/england/master','code'=>'EFLC','name'=>'EFL Cup','country'=>'England','season'=>'2022-2023','cross_league_teams'=>true],
+            'eflcup-2023-24' => ['path'=>'2023-24/eflcup.txt','base_url'=>'https://raw.githubusercontent.com/openfootball/england/master','code'=>'EFLC','name'=>'EFL Cup','country'=>'England','season'=>'2023-2024','cross_league_teams'=>true],
+            'eflcup-2024-25' => ['path'=>'2024-25/eflcup.txt','base_url'=>'https://raw.githubusercontent.com/openfootball/england/master','code'=>'EFLC','name'=>'EFL Cup','country'=>'England','season'=>'2024-2025','cross_league_teams'=>true],
+            'copadelrey-2020-21' => ['path'=>'2020-21/cup.txt','base_url'=>'https://raw.githubusercontent.com/openfootball/espana/master','code'=>'CDR','name'=>'Copa del Rey','country'=>'Spain','season'=>'2020-2021','cross_league_teams'=>true],
+            'copadelrey-2021-22' => ['path'=>'2021-22/cup.txt','base_url'=>'https://raw.githubusercontent.com/openfootball/espana/master','code'=>'CDR','name'=>'Copa del Rey','country'=>'Spain','season'=>'2021-2022','cross_league_teams'=>true],
+            'copadelrey-2022-23' => ['path'=>'2022-23/cup.txt','base_url'=>'https://raw.githubusercontent.com/openfootball/espana/master','code'=>'CDR','name'=>'Copa del Rey','country'=>'Spain','season'=>'2022-2023','cross_league_teams'=>true],
+            'copadelrey-2023-24' => ['path'=>'2023-24/cup.txt','base_url'=>'https://raw.githubusercontent.com/openfootball/espana/master','code'=>'CDR','name'=>'Copa del Rey','country'=>'Spain','season'=>'2023-2024','cross_league_teams'=>true],
+            'copadelrey-2024-25' => ['path'=>'2024-25/cup.txt','base_url'=>'https://raw.githubusercontent.com/openfootball/espana/master','code'=>'CDR','name'=>'Copa del Rey','country'=>'Spain','season'=>'2024-2025','cross_league_teams'=>true],
+            'coppa-2020-21' => ['path'=>'2020-21/cup.txt','base_url'=>'https://raw.githubusercontent.com/openfootball/italy/master','code'=>'CI','name'=>'Coppa Italia','country'=>'Italy','season'=>'2020-2021','cross_league_teams'=>true],
+            'coppa-2021-22' => ['path'=>'2021-22/cup.txt','base_url'=>'https://raw.githubusercontent.com/openfootball/italy/master','code'=>'CI','name'=>'Coppa Italia','country'=>'Italy','season'=>'2021-2022','cross_league_teams'=>true],
+            'coppa-2022-23' => ['path'=>'2022-23/cup.txt','base_url'=>'https://raw.githubusercontent.com/openfootball/italy/master','code'=>'CI','name'=>'Coppa Italia','country'=>'Italy','season'=>'2022-2023','cross_league_teams'=>true],
+            'coppa-2023-24' => ['path'=>'2023-24/cup.txt','base_url'=>'https://raw.githubusercontent.com/openfootball/italy/master','code'=>'CI','name'=>'Coppa Italia','country'=>'Italy','season'=>'2023-2024','cross_league_teams'=>true],
+            'coppa-2024-25' => ['path'=>'2024-25/cup.txt','base_url'=>'https://raw.githubusercontent.com/openfootball/italy/master','code'=>'CI','name'=>'Coppa Italia','country'=>'Italy','season'=>'2024-2025','cross_league_teams'=>true],
+            'dfbpokal-2018-19' => ['path'=>'2018-19/cup.txt','base_url'=>'https://raw.githubusercontent.com/openfootball/deutschland/master','code'=>'DFBP','name'=>'DFB-Pokal','country'=>'Germany','season'=>'2018-2019','cross_league_teams'=>true],
+            'dfbpokal-2019-20' => ['path'=>'2019-20/cup.txt','base_url'=>'https://raw.githubusercontent.com/openfootball/deutschland/master','code'=>'DFBP','name'=>'DFB-Pokal','country'=>'Germany','season'=>'2019-2020','cross_league_teams'=>true],
+            'dfbpokal-2020-21' => ['path'=>'2020-21/cup.txt','base_url'=>'https://raw.githubusercontent.com/openfootball/deutschland/master','code'=>'DFBP','name'=>'DFB-Pokal','country'=>'Germany','season'=>'2020-2021','cross_league_teams'=>true],
+            'dfbpokal-2021-22' => ['path'=>'2021-22/cup.txt','base_url'=>'https://raw.githubusercontent.com/openfootball/deutschland/master','code'=>'DFBP','name'=>'DFB-Pokal','country'=>'Germany','season'=>'2021-2022','cross_league_teams'=>true],
+            'dfbpokal-2022-23' => ['path'=>'2022-23/cup.txt','base_url'=>'https://raw.githubusercontent.com/openfootball/deutschland/master','code'=>'DFBP','name'=>'DFB-Pokal','country'=>'Germany','season'=>'2022-2023','cross_league_teams'=>true],
+            'dfbpokal-2023-24' => ['path'=>'2023-24/cup.txt','base_url'=>'https://raw.githubusercontent.com/openfootball/deutschland/master','code'=>'DFBP','name'=>'DFB-Pokal','country'=>'Germany','season'=>'2023-2024','cross_league_teams'=>true],
+            'dfbpokal-2024-25' => ['path'=>'2024-25/cup.txt','base_url'=>'https://raw.githubusercontent.com/openfootball/deutschland/master','code'=>'DFBP','name'=>'DFB-Pokal','country'=>'Germany','season'=>'2024-2025','cross_league_teams'=>true],
+            'dfbpokal-2025-26' => ['path'=>'2025-26/cup.txt','base_url'=>'https://raw.githubusercontent.com/openfootball/deutschland/master','code'=>'DFBP','name'=>'DFB-Pokal','country'=>'Germany','season'=>'2025-2026','cross_league_teams'=>true],
+
+            // Calendrier complet du Championship 2026-27 (552 matchs, joués et
+            // à venir, avec l'heure de coup d'envoi). C'est la source de
+            // calendrier ELC qui manquait à la génération des pronostics.
+            'championship-2026-27' => [
+                'path' => '2026-27/2-championship.txt',
+                'base_url' => 'https://raw.githubusercontent.com/openfootball/england/master',
+                'code' => 'ELC',
+                'name' => 'Championship',
+                'country' => 'England',
+                'season' => '2026-2027',
+                'cross_league_teams' => true,
+                // Noms publiés dans le dépôt => nom interne déjà connu.
+                'team_aliases' => [
+                    'Birmingham City FC' => 'Birmingham',
+                    'Blackburn Rovers FC' => 'Blackburn',
+                    'Bolton Wanderers FC' => 'Bolton',
+                    'Cardiff City FC' => 'Cardiff',
+                    'Charlton Athletic FC' => 'Charlton',
+                    'Derby County FC' => 'Derby',
+                    'Leicester City FC' => 'Leicester',
+                    'Lincoln City FC' => 'Lincoln',
+                    'Oxford United FC' => 'Oxford',
+                    'Preston North End FC' => 'Preston',
+                    'Queens Park Rangers FC' => 'QPR',
+                    'Sheffield Wednesday FC' => 'Sheffield Weds',
+                    'Wolverhampton Wanderers FC' => 'Wolves',
+                ],
+            ],
+        ],
+    ],
+
+    /*
+    | TheSportsDB : horaires de coup d'envoi publiés en UTC (`strTimestamp`)
+    | pour les compétitions dont le calendrier texte ne fournit pas d'heure.
+    | La clé de test publique est limitée en débit : un appel par journée,
+    | espacé de quelques secondes.
+    */
+    'thesportsdb' => [
+        'enabled' => filter_var(env('THESPORTSDB_ENABLED', true), FILTER_VALIDATE_BOOL),
+        'base_url' => env('THESPORTSDB_BASE_URL', 'https://www.thesportsdb.com/api/v1/json'),
+        'api_key' => env('THESPORTSDB_API_KEY', '123'),
+        'timeout' => (int) env('THESPORTSDB_TIMEOUT', 25),
+        'pause_ms' => (int) env('THESPORTSDB_PAUSE_MS', 2500),
+        'retry_pause_ms' => (int) env('THESPORTSDB_RETRY_PAUSE_MS', 20000),
+        // Chaque journée téléchargée est conservée : le quota gratuit ne
+        // supporte pas de relire 46 journées à chaque exécution.
+        'cache_path' => env('THESPORTSDB_CACHE_PATH', storage_path('app/thesportsdb')),
+
+        'leagues' => [
+            'ELC' => [
+                'id' => 4329,
+                'season' => '2026-2027',
+                'rounds' => 46,
+                // Noms publiés par TheSportsDB => nom interne déjà connu.
+                // Les autres noms sont résolus par les alias existants.
+                'team_aliases' => [
+                    'Birmingham City' => 'Birmingham',
+                    'Blackburn Rovers' => 'Blackburn',
+                    'Bolton Wanderers' => 'Bolton',
+                    'Cardiff City' => 'Cardiff',
+                    'Charlton Athletic' => 'Charlton',
+                    'Coventry City' => 'Coventry City FC',
+                    'Derby County' => 'Derby',
+                    'Hull City' => 'Hull City AFC',
+                    'Ipswich Town' => 'Ipswich Town FC',
+                    'Leicester City' => 'Leicester',
+                    'Lincoln City' => 'Lincoln',
+                    'Oxford United' => 'Oxford',
+                    'Preston North End' => 'Preston',
+                    'Queens Park Rangers' => 'QPR',
+                    'Sheffield Wednesday' => 'Sheffield Weds',
+                    'Wolverhampton Wanderers' => 'Wolves',
+                ],
+            ],
         ],
     ],
 
@@ -115,6 +282,9 @@ return [
         */
         'fixtures_url' => env('FOOTBALL_DATA_UK_FIXTURES_URL', 'https://www.football-data.co.uk/fixtures.csv'),
         'fixtures_cache_ttl' => (int) env('FOOTBALL_DATA_UK_FIXTURES_CACHE_TTL', 900),
+        // Les fichiers de résultats évoluent le soir des rencontres : un cache
+        // de deux heures évite de conserver SCHEDULED un match déjà joué.
+        'results_cache_ttl' => (int) env('FOOTBALL_DATA_UK_RESULTS_CACHE_TTL', 7200),
         // Divisions retenues pour les matchs à venir (vide = toutes celles ci-dessous).
         'fixtures_divisions' => array_values(array_filter(array_map('trim', explode(',', (string) env('FOOTBALL_DATA_UK_FIXTURES_DIVISIONS', ''))))),
 
@@ -140,6 +310,27 @@ return [
             'B1' => ['code' => 'OF-BE1', 'name' => 'Pro League', 'country' => 'Belgium'],
             'T1' => ['code' => 'OF-TR1', 'name' => 'Süper Lig', 'country' => 'Turkey'],
             'G1' => ['code' => 'OF-GR1', 'name' => 'Super League', 'country' => 'Greece'],
+        ],
+    ],
+
+    // OpenLigaDB complète le calendrier de 2. Bundesliga lorsque les sources
+    // CSV et OpenFootball ne publient pas encore la saison courante.
+    'openligadb' => [
+        'enabled' => filter_var(env('OPENLIGADB_ENABLED', true), FILTER_VALIDATE_BOOL),
+        'base_url' => env('OPENLIGADB_BASE_URL', 'https://api.openligadb.de'),
+        'timeout' => (int) env('OPENLIGADB_TIMEOUT', 25),
+        'live_timeout' => (int) env('OPENLIGADB_LIVE_TIMEOUT', 5),
+        'live_lookback_hours' => (int) env('OPENLIGADB_LIVE_LOOKBACK_HOURS', 4),
+        'live_lead_minutes' => (int) env('OPENLIGADB_LIVE_LEAD_MINUTES', 10),
+        'live_match_limit' => (int) env('OPENLIGADB_LIVE_MATCH_LIMIT', 30),
+        'leagues' => [
+            'bl2' => [
+                'shortcut' => 'bl2',
+                'code' => 'BL2',
+                'name' => '2. Bundesliga',
+                'country' => 'Germany',
+                'seasons' => [2026],
+            ],
         ],
     ],
 ];

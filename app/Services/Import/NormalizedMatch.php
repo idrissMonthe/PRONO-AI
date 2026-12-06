@@ -33,6 +33,7 @@ final class NormalizedMatch
         public readonly bool $isNeutralGround = false,
         public readonly ?string $round = null,
         public readonly array $metadata = [],
+        public readonly bool $crossLeagueTeamMatch = false,
     ) {
     }
 

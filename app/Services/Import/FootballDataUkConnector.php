@@ -412,11 +412,14 @@ class FootballDataUkConnector
         $directory = rtrim((string) ($this->config['cache_path'] ?? storage_path('app/football-data-uk')), '/');
         $path = $directory.'/'.$season.'_'.$division.'.csv';
 
-        if (is_file($path)) {
-            $cached = (string) file_get_contents($path);
-            if (trim($cached) !== '') {
-                return $cached;
-            }
+        // Un fichier de résultats publié plusieurs jours gardait son cache à
+        // vie : les rencontres du week-end restaient SCHEDULED. Le cache
+        // expire donc après un délai court, sans perdre le fichier en cas
+        // d'indisponibilité du site.
+        $ttl = max(0, (int) ($this->config['results_cache_ttl'] ?? 7200));
+        $cached = is_file($path) ? (string) @file_get_contents($path) : '';
+        if (trim($cached) !== '' && (time() - (int) @filemtime($path)) < $ttl) {
+            return $cached;
         }
 
         $url = rtrim((string) ($this->config['base_url'] ?? 'https://www.football-data.co.uk/mmz4281'), '/')
@@ -428,6 +431,10 @@ class FootballDataUkConnector
         ])->timeout(max(10, (int) ($this->config['timeout'] ?? 45)))->get($url);
 
         if (! $response->successful() || trim($response->body()) === '') {
+            if (trim($cached) !== '') {
+                return $cached;
+            }
+
             Log::warning('Football-Data.co.uk: fichier indisponible.', ['url' => $url, 'status' => $response->status()]);
 
             throw new RuntimeException(sprintf('Fichier Football-Data.co.uk indisponible (%s, HTTP %d).', $url, $response->status()));

@@ -41,6 +41,10 @@ return [
         'token' => env('API_TOKEN'),
     ],
 
+    'admin' => [
+        'password' => env('APP_ADMIN_PASSWORD'),
+    ],
+
     // Planification : certains hébergeurs mutualisés tuent les processus
     // détachés, il faut alors exécuter les tâches dans le processus courant.
     'scheduler' => [
@@ -169,6 +173,22 @@ return [
             'SA' => 'soccer_italy_serie_a',
             'FL1' => 'soccer_france_ligue_one',
             'CL' => 'soccer_uefa_champs_league',
+            // Coupes nationales : clés vérifiées via GET /v4/sports.
+            'FAC' => 'soccer_fa_cup',
+            'EFLC' => 'soccer_england_efl_cup',
+            'CDR' => 'soccer_spain_copa_del_rey',
+            'DFBP' => 'soccer_germany_dfb_pokal',
+            'CI' => 'soccer_italy_coppa_italia',
+        ],
+        // Une affiche absente est créée depuis l'événement (équipes, heure et
+        // compétition réelles) ; ses cotes sont stockées dans le même passage.
+        'create_missing_matches' => (bool) env('THE_ODDS_API_CREATE_MATCHES', true),
+        'competitions' => [
+            'soccer_fa_cup' => ['code' => 'FAC', 'name' => 'FA Cup', 'country' => 'England'],
+            'soccer_england_efl_cup' => ['code' => 'EFLC', 'name' => 'EFL Cup', 'country' => 'England'],
+            'soccer_spain_copa_del_rey' => ['code' => 'CDR', 'name' => 'Copa del Rey', 'country' => 'Spain'],
+            'soccer_germany_dfb_pokal' => ['code' => 'DFBP', 'name' => 'DFB-Pokal', 'country' => 'Germany'],
+            'soccer_italy_coppa_italia' => ['code' => 'CI', 'name' => 'Coppa Italia', 'country' => 'Italy'],
         ],
     ],
 

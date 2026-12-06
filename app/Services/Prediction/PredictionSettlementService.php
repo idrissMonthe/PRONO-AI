@@ -17,6 +17,10 @@ class PredictionSettlementService
             ->where('status', 'FINISHED')
             ->whereNotNull('home_score')
             ->whereNotNull('away_score')
+            // Un résultat ne peut pas précéder le coup d'envoi : une ligne
+            // datée dans le futur ne règle pas un pronostic avant la
+            // rencontre (l'import remet déjà ces lignes en SCHEDULED).
+            ->where('match_date_utc', '<=', now()->utc())
             ->whereHas('officialPrediction', fn ($query) => $query->where('is_official', true))
             ->orderBy('id')
             ->chunkById(100, function (Collection $matches) use (&$count): void {
@@ -26,6 +30,20 @@ class PredictionSettlementService
             });
 
         return $count;
+    }
+
+    public function settleFinishedMatch(int $matchId): int
+    {
+        $match = FootballMatch::with(['homeTeam', 'awayTeam', 'officialPrediction', 'stats'])
+            ->whereKey($matchId)
+            ->where('status', 'FINISHED')
+            ->whereNotNull('home_score')
+            ->whereNotNull('away_score')
+            ->where('match_date_utc', '<=', now()->utc())
+            ->whereHas('officialPrediction', fn ($query) => $query->where('is_official', true))
+            ->first();
+
+        return $match ? $this->settleMatch($match) : 0;
     }
 
     private function settleMatch(FootballMatch $match): int

@@ -99,7 +99,7 @@ class PredictionRevisionService
             : 'La revue n’a pas fourni d’explication.';
 
         if ($canonical === 'validated') {
-            return $this->assemble(
+            $review = $this->assemble(
                 self::STATUS_VALIDATED,
                 $initial,
                 null,
@@ -112,6 +112,15 @@ class PredictionRevisionService
                 $aiReview,
                 $aiReview['supporting_factors'] ?? []
             );
+
+            // Un pronostic validé publie la sélection principale classée par
+            // le moteur Python (par exemple le pick « prudent » corners), et
+            // non l'alternative proposée par la revue.
+            if (($primary = $this->primaryClassifiedCandidate($result)) !== null) {
+                $review['published_candidate'] = $primary;
+            }
+
+            return $review;
         }
 
         if ($canonical === 'insufficient') {
@@ -204,12 +213,11 @@ class PredictionRevisionService
                 if ($cProb < 0.52 || $cOdds < 1.28 || $cOdds > 2.30) {
                     continue;
                 }
-                // Favoriser les marchés fiables : Double chance, BTTS, Total buts, DNB
+                // Favoriser les marchés fiables : Double chance, BTTS, Total buts
                 $weight = match ($cMarket) {
                     'double_chance' => 1.25,
                     'btts' => 1.20,
                     'totals', 'total_goals' => 1.15,
-                    'dnb', 'draw_no_bet' => 1.10,
                     default => 0.95,
                 };
                 // Les cartons et les corners restent des alternatives de dernier
@@ -336,8 +344,37 @@ class PredictionRevisionService
             'explanation' => (string) ($review['reasoning'] ?? ''),
             'python' => $this->displayPython($review['python_candidate'] ?? null),
             'alternative' => $this->displayAlternative($review['alternative'] ?? null),
-            'published_selection' => $this->displayPython($review['python_candidate'] ?? null),
+            'published_selection' => $this->displayPython($this->publishedCandidate($review)),
         ];
+    }
+
+    /**
+     * Sélection réellement publiée : la principale du moteur Python, jamais
+     * l'alternative proposée par la revue. Une validation ne remplace donc pas
+     * le pronostic par son alternative : celle-ci reste une proposition
+     * consultable, publiée seulement si elle devient elle-même le candidat
+     * principal d'une nouvelle génération.
+     */
+    public function publishedCandidate(array $review): ?array
+    {
+        $candidate = null;
+        if (is_array($review['published_candidate'] ?? null)) {
+            $candidate = $review['published_candidate'];
+        } else {
+            $python = $review['python_candidate'] ?? $review['initial_candidate'] ?? null;
+            $candidate = is_array($python)
+                ? $python
+                : (is_array($review['published_selection'] ?? null) ? $review['published_selection'] : null);
+        }
+
+        // Tirs et fautes ne sont plus publiés, même si une ancienne revue les
+        // avait retenus.
+        if (is_array($candidate)
+            && MarketNormalizationService::isRetiredMarket($candidate['market'] ?? null, $candidate['family'] ?? null)) {
+            return null;
+        }
+
+        return $candidate;
     }
 
     public static function presentationFromPrediction(?Prediction $prediction): ?array
@@ -382,6 +419,12 @@ class PredictionRevisionService
 
             // Exclusion stricte des marchés avec couverture absente ou statut insuffisant/non supporté
             if ($coverage === 'none' || in_array($marketStatus, ['insufficient', 'unsupported'], true)) {
+                return;
+            }
+
+            // Les marchés de tirs et de fautes sont retirés du catalogue :
+            // aucun candidat ne doit plus être produit ni publié.
+            if (MarketNormalizationService::isRetiredMarket($market, $family)) {
                 return;
             }
 
@@ -443,7 +486,7 @@ class PredictionRevisionService
                 if (! is_array($pred) || empty($pred['market_id']) || empty($pred['selection'])) {
                     continue;
                 }
-                // Le moteur Python emploie parfois un alias (`1x2`, `draw_no_bet`)
+                // Le moteur Python emploie parfois un alias (`1x2`)
                 // pour le même marché que les blocs canoniques ci-dessous : sans
                 // normalisation, le candidat sans cote bookmaker gagnait la
                 // déduplication et l'alternative devenait inutilisable.
@@ -510,14 +553,6 @@ class PredictionRevisionService
 
         $homeName = (string) ($oddsContext['home_team'] ?? 'Domicile');
         $awayName = (string) ($oddsContext['away_team'] ?? 'Extérieur');
-
-        foreach (['home' => $homeName, 'away' => $awayName] as $side => $team) {
-            $prob = $markets['dnb'][$side] ?? null;
-            $label = $side === 'home'
-                ? "Draw No Bet {$team}"
-                : "Draw No Bet {$team}";
-            $add('dnb', $side, $label, $prob);
-        }
 
         foreach (['home' => $homeName, 'away' => $awayName] as $side => $team) {
             foreach (['over', 'under'] as $direction) {
@@ -684,6 +719,7 @@ class PredictionRevisionService
             fn (array $c): bool => ($c['coverage'] ?? 'full') !== 'none'
                 && ! in_array($c['market_status'] ?? 'supported', ['insufficient', 'unsupported'], true)
                 && (float) ($c['reliability'] ?? 0.50) >= 0.35
+                && ! MarketNormalizationService::isRetiredMarket($c['market'] ?? null, $c['family'] ?? null)
         ));
 
         if ($validCandidates === []) {
@@ -701,16 +737,45 @@ class PredictionRevisionService
 
         $floor = (float) config('services.hybrid_prediction.publish_probability_floor', 0.50);
         $ceiling = (float) config('services.hybrid_prediction.publish_probability_ceiling', 0.88);
-        $inBand = array_values(array_filter(
+
+        // Sélection du pool dans une bande de probabilité, avec repli progressif.
+        $withinBand = function (array $candidates) use ($floor, $ceiling): array {
+            $inBand = array_values(array_filter(
+                $candidates,
+                fn (array $c): bool => (float) $c['probability'] >= $floor
+                    && (float) $c['probability'] <= $ceiling
+            ));
+            if ($inBand !== []) {
+                return $inBand;
+            }
+
+            $aboveFloor = array_values(array_filter(
+                $candidates,
+                fn (array $c): bool => (float) $c['probability'] >= $floor
+            ));
+
+            return $aboveFloor !== [] ? $aboveFloor : $candidates;
+        };
+
+        // Dépriorisation des marchés de période (totaux et BTTS par mi-temps,
+        // résultat/double chance de la mi-temps, HT/FT) et des handicaps : ils
+        // restent calculés, catégorisés et consultables, mais ne sont plus la
+        // sélection publiée dès qu'un marché de match plus lisible (1N2, double
+        // chance, BTTS, total de buts, buts par équipe) est présentable. Leur
+        // probabilité et surtout leur fiabilité calibrée (≈ 0,85 contre ≈ 0,71)
+        // les faisaient gagner presque toutes les cartes, même à jeu égal.
+        //
+        // Ils redeviennent la sélection publiée quand la rencontre n'a aucun
+        // marché de match complet — les cartes d'une rencontre sans résultat
+        // exploitable continuent donc d'afficher un marché de période ou un
+        // handicap.
+        $classicCandidates = array_values(array_filter(
             $eligibleBase,
-            fn (array $c): bool => (float) $c['probability'] >= $floor
-                && (float) $c['probability'] <= $ceiling
+            fn (array $c): bool => ! MarketNormalizationService::isSecondaryMarket($c['market'] ?? null, $c['family'] ?? null)
         ));
-        $aboveFloor = array_values(array_filter(
-            $eligibleBase,
-            fn (array $c): bool => (float) $c['probability'] >= $floor
-        ));
-        $pool = $inBand !== [] ? $inBand : ($aboveFloor !== [] ? $aboveFloor : $eligibleBase);
+        $pool = $classicCandidates !== []
+            ? $withinBand($classicCandidates)
+            : $withinBand($eligibleBase);
 
         // Score multi-critères statistique équitable :
         // 1. Probabilité calibrée (45%)
@@ -768,7 +833,7 @@ class PredictionRevisionService
     public function marketFamily(string $market, string $selection): string
     {
         return match ($market) {
-            '1N2', 'dnb' => '1X2',
+            '1N2' => '1X2',
             'double_chance' => $selection === '12' ? '12' : '1X2',
             'btts' => $selection === 'no' ? 'BTTS Non' : 'BTTS Oui',
             'totals' => 'Over/Under',
@@ -976,13 +1041,12 @@ class PredictionRevisionService
             '1N2', '1x2', 'half_time_result', 'ht_1x2' => in_array($selection, ['home', 'draw', 'away'], true),
             'double_chance' => in_array($selection, ['1X', 'X2', '12'], true),
             'btts', 'both_teams_to_score', 'half_time_btts' => in_array($selection, ['yes', 'no'], true),
-            'dnb', 'draw_no_bet' => in_array($selection, ['home', 'away'], true),
             'clean_sheet', 'win_to_nil' => in_array($selection, ['home', 'away'], true),
             'totals', 'over_under', 'asian_totals', 'half_time_totals' => (bool) preg_match('/^(over|under)(?:_\d+_\d+|:\d+(?:\.\d+)?)$/i', $selection),
             'team_totals', 'team_total_goals', 'asian_team_totals' => (bool) preg_match('/^(home|away)_(OVER|UNDER|over|under)(?:_\d+(?:\.\d+)?|:\d+(?:\.\d+)?)$/i', $selection),
             'asian_handicap', 'european_handicap' => true,
             'result_total_combo', 'result_btts_combo', 'result_goals_combo', 'htft_combo', 'combos' => true,
-            'corners', 'total_corners', 'cards', 'total_cards', 'shots', 'total_shots', 'fouls', 'offsides' => true,
+            'corners', 'total_corners', 'cards', 'total_cards', 'offsides' => true,
             'players', 'anytime_goalscorer', 'player_carded' => true,
             'exact_score' => (bool) preg_match('/^\d+-\d+$/', $selection),
             default => false,
@@ -996,12 +1060,74 @@ class PredictionRevisionService
     {
         return match (strtolower(trim($market))) {
             '1x2', 'h2h', 'result' => '1N2',
-            'draw_no_bet' => 'dnb',
             'team_total_goals' => 'team_totals',
             'asian_team_total_goals' => 'asian_team_totals',
             'both_teams_to_score' => 'btts',
             default => $market,
         };
+    }
+
+    /**
+     * Sélection principale classée « prudent » par le moteur de marchés.
+     * Elle sert de sélection publiée lorsqu'une revue valide le pronostic.
+     */
+    private function primaryClassifiedCandidate(array $result): ?array
+    {
+        $categories = $result['market_categories'] ?? null;
+        if (! is_array($categories)) {
+            return null;
+        }
+
+        $secondary = null;
+        // Le total de buts de la 2e mi-temps n'est plus le pronostic principal
+        // dès qu'un autre marché présentable existe : sa probabilité
+        // mécaniquement élevée remplissait seule la catégorie « prudent »
+        // (le résultat, le BTTS ou le total du match, à 50-60 %, restaient
+        // classés en « équilibré »). Il reste publiable en dernier recours.
+        $items = array_merge(
+            is_array($categories['prudent'] ?? null) ? $categories['prudent'] : [],
+            is_array($categories['equilibre'] ?? null) ? $categories['equilibre'] : [],
+        );
+
+        foreach ($items as $item) {
+            if (! is_array($item)
+                || empty($item['market_id'])
+                || empty($item['selection'])
+                || ! is_numeric($item['probability'] ?? null)) {
+                continue;
+            }
+            if (MarketNormalizationService::isRetiredMarket($item['market_id'] ?? null, $item['family'] ?? null)) {
+                continue;
+            }
+
+            $candidate = $this->withPythonOrigin([
+                'candidate_key' => $item['market_id'].':'.$item['selection'],
+                'market' => (string) $item['market_id'],
+                'selection' => (string) $item['selection'],
+                'label' => (string) ($item['selection_label'] ?? $item['market_name'] ?? $item['selection']),
+                'line' => $item['line'] ?? null,
+                'probability' => (float) $item['probability'],
+                'odds' => null,
+                'coverage' => $item['coverage'] ?? null,
+                'market_status' => $item['market_status'] ?? null,
+                'family' => $item['family'] ?? null,
+                'reliability' => $item['reliability'] ?? null,
+            ]);
+
+            // Le total de buts de la seconde mi-temps reste publiable, mais
+            // seulement quand aucun autre marché prudent n'est présentable :
+            // sa probabilité mécaniquement élevée en faisait le pronostic
+            // principal de presque toutes les rencontres.
+            if (MarketNormalizationService::isSecondaryMarket($item['market_id'] ?? null, $item['family'] ?? null)) {
+                $secondary ??= $candidate;
+
+                continue;
+            }
+
+            return $candidate;
+        }
+
+        return $secondary;
     }
 
     private function withPythonOrigin(array $candidate): array

@@ -12,7 +12,10 @@ return new class extends Migration
             $table->id();
             $table->string('title', 120);
             $table->date('date_for')->index();
-            $table->enum('risk_level', ['MODERE', 'EQUILIBRE', 'AUDACIEUX'])->default('MODERE');
+            // GROS_COMBINE est utilisé par la génération des combinés élargis.
+            // Le déclarer dès la migration initiale conserve la même contrainte
+            // sur MySQL et permet aux migrations SQLite de l'appliquer aussi.
+            $table->enum('risk_level', ['MODERE', 'EQUILIBRE', 'AUDACIEUX', 'GROS_COMBINE'])->default('MODERE');
             $table->decimal('risk_score', 4, 1)->comment('Score de risque de 1.0 (faible) à 10.0 (très élevé) basé sur la probabilité conjointe');
             $table->decimal('combined_odds', 8, 3)->comment('Cote totale calculée par produit des cotes réelles');
             $table->decimal('combined_prob', 6, 4)->comment('Probabilité conjointe calculée par le modèle');

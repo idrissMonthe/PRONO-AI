@@ -636,6 +636,10 @@ class ParlayService
                 return;
             }
 
+            if (\App\Services\Prediction\MarketNormalizationService::isRetiredMarket($market)) {
+                return;
+            }
+
             $probability = (float) $probability;
             if ($probability <= 0.0 || $probability >= 1.0) {
                 return;
@@ -689,7 +693,8 @@ class ParlayService
         // relève pas d'un marché secondaire (cartons, corners), tout en laissant les
         // autres marchés multimarchés participer au combiné.
         if ($pythonEligible && $prediction->published_market && $prediction->published_selection) {
-            if (! \App\Services\Prediction\MarketNormalizationService::isLowPriorityMarket($prediction->published_market, $prediction->published_family ?? null)) {
+            if (! \App\Services\Prediction\MarketNormalizationService::isLowPriorityMarket($prediction->published_market, $prediction->published_family ?? null)
+                && ! \App\Services\Prediction\MarketNormalizationService::isRetiredMarket($prediction->published_market, $prediction->published_family ?? null)) {
                 $published = collect($this->revisionService->candidatesFromResult([
                     'markets' => $markets,
                     'top_scores' => $prediction->top_scores_json ?? [],

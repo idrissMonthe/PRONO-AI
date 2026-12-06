@@ -15,9 +15,6 @@ class MarketNormalizationService
         // Totaux
         'total_goals' => 'totals',
         'totals' => 'totals',
-        // Draw No Bet
-        'draw_no_bet' => 'dnb',
-        'dnb' => 'dnb',
         // Totaux équipe
         'team_total_goals' => 'team_totals',
         'team_totals' => 'team_totals',
@@ -79,6 +76,43 @@ class MarketNormalizationService
         'team_total_shots',
         'team_shots_on_target_total',
         'shots_handicap',
+        'total_shots',
+        'shots_on_target',
+    ];
+
+    public const FOULS_MARKET_IDS = [
+        'fouls',
+        'total_fouls',
+        'team_total_fouls',
+        'fouls_handicap',
+    ];
+
+    /**
+     * Marchés mis en avant secondaire : les marchés de période (totaux par
+     * mi-temps, BTTS de la 1re mi-temps, résultat/double chance de la mi-temps,
+     * HT/FT) et les handicaps. Ils restent calculés, catégorisés et consultables,
+     * mais ils ne doivent plus être la sélection publiée tant qu'un marché de
+     * match plus lisible (1N2, double chance, BTTS, total de buts, buts par
+     * équipe) est présentable.
+     *
+     * Leur probabilité est mécaniquement plus élevée (une mi-temps concentre
+     * moins de buts qu'un match entier, un handicap de +2 sur un favori est
+     * presque acquis) : sans cette dépriorisation, ils occupaient presque toutes
+     * les cartes.
+     */
+    public const SECONDARY_MARKET_IDS = [
+        'sh_total_goals',
+        'second_half_totals',
+        // Famille « goals » côté moteur, mais marché de période.
+        'btts_first_half',
+        // Famille « combos » côté moteur, mais construit sur les deux mi-temps.
+        'htft_combo',
+    ];
+
+    /** Familles du moteur regroupant les marchés de période et de handicap. */
+    public const SECONDARY_FAMILIES = [
+        'periods',
+        'handicap',
     ];
 
     public const CORNERS_MARKET_IDS = [
@@ -149,6 +183,36 @@ class MarketNormalizationService
     }
 
     /**
+     * Vérifie si un marché ou une famille correspond à des fautes.
+     */
+    public static function isFoulsMarket(?string $marketId, ?string $family = null): bool
+    {
+        if ($family !== null && strtolower($family) === 'fouls') {
+            return true;
+        }
+
+        if ($marketId !== null) {
+            $m = strtolower(trim($marketId));
+            if (in_array($m, self::FOULS_MARKET_IDS, true)) {
+                return true;
+            }
+            if (str_contains($m, 'foul') || str_contains($m, 'faute')) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Marchés retirés définitivement du catalogue de pronostics.
+     */
+    public static function isRetiredMarket(?string $marketId, ?string $family = null): bool
+    {
+        return self::isShotsMarket($marketId, $family) || self::isFoulsMarket($marketId, $family);
+    }
+
+    /**
      * Vérifie si un marché ou une famille correspond à des corners.
      */
     public static function isCornersMarket(?string $marketId, ?string $family = null): bool
@@ -180,6 +244,23 @@ class MarketNormalizationService
     }
 
     /**
+     * Marché de période mis en avant secondaire : il reste disponible et
+     * publiable, mais un marché de match complet doit lui être préféré.
+     */
+    public static function isSecondaryMarket(?string $marketId, ?string $family = null): bool
+    {
+        if ($family !== null && in_array(strtolower(trim($family)), self::SECONDARY_FAMILIES, true)) {
+            return true;
+        }
+
+        if ($marketId === null) {
+            return false;
+        }
+
+        return in_array(strtolower(trim($marketId)), self::SECONDARY_MARKET_IDS, true);
+    }
+
+    /**
      * Retourne le nom d'affichage lisible d'un marché.
      */
     public static function getMarketDisplayName(string $marketId): string
@@ -191,7 +272,6 @@ class MarketNormalizationService
             'double_chance' => 'Double chance',
             'totals' => 'Total de buts',
             'btts' => 'Les deux équipes marquent (BTTS)',
-            'dnb' => 'Remboursé si nul (Draw No Bet)',
             'team_totals' => 'Total de buts par équipe',
             'half_time_result' => 'Résultat à la mi-temps',
             'half_time_totals' => 'Total de buts en 1ère mi-temps',
@@ -202,6 +282,7 @@ class MarketNormalizationService
             'european_handicap' => 'Handicap européen',
             'corners_total' => 'Total de corners',
             'cards_total', 'cards_yellow_total' => 'Total de cartons',
+            'fouls', 'total_fouls' => 'Fautes',
             'shots_total' => 'Total de tirs',
             'shots_on_target_total' => 'Tirs cadrés',
             'both_halves_over_0_5' => 'But dans les deux mi-temps',
@@ -238,11 +319,6 @@ class MarketNormalizationService
             'btts' => match ($selection) {
                 'yes' => 'Les deux équipes marquent',
                 'no' => 'Au moins une équipe ne marque pas',
-                default => null,
-            },
-            'dnb' => match ($selection) {
-                'home' => 'Victoire '.$home.' (Remboursé si nul)',
-                'away' => 'Victoire '.$away.' (Remboursé si nul)',
                 default => null,
             },
             'totals' => self::formatTotalsLabel($selection, $line),
@@ -282,6 +358,7 @@ class MarketNormalizationService
             'corners_total' => self::formatCountLabel('corners', $selection, $line),
             'cards_total', 'cards_yellow_total' => self::formatCountLabel('cartons', $selection, $line),
             'shots_total' => self::formatCountLabel('tirs', $selection, $line),
+            'fouls', 'total_fouls' => self::formatCountLabel('fautes', $selection, $line),
             'shots_on_target_total' => self::formatCountLabel('tirs cadrés', $selection, $line),
             'both_halves_over_0_5' => match ($selection) {
                 'yes' => 'Au moins un but dans chaque mi-temps',
