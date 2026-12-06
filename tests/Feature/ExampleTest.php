@@ -39,8 +39,14 @@ class ExampleTest extends TestCase
     {
         FootballMatch::where('status', 'SCHEDULED')->update(['status' => 'TIMED']);
 
-        $this->get('/')
+        $response = $this->get('/');
+
+        $response
             ->assertOk()
+            ->assertViewHas('upcomingMatches', fn ($matches): bool => $matches->contains(
+                fn (FootballMatch $match): bool => $match->homeTeam->name === 'Liverpool FC'
+            ))
+            ->assertSee('Autres rencontres programmées')
             ->assertSee('Liverpool FC');
     }
 

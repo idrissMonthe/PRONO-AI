@@ -11,6 +11,12 @@
             'audacieux' => ['title' => 'Version audacieuse', 'subtitle' => 'Scénarios moins probables mais plausibles, répartis sur plusieurs marchés', 'class' => 'pick-tier-audacieux'],
         ];
         $pickCount = collect($dailyPicks)->flatten(1)->count();
+        $pickedMatchIds = collect($dailyPicks)
+            ->flatMap(fn (array $picks) => collect($picks)->pluck('match.id'))
+            ->all();
+        $calendarMatches = $upcomingMatches
+            ->reject(fn ($match) => in_array($match->id, $pickedMatchIds, true))
+            ->take(6);
         $liveFlashPickCount = count($liveFlashPicks);
         $bigParlayPickCount = collect($bigParlayPicks)->sum(fn ($picks) => count($picks));
     @endphp
@@ -345,6 +351,30 @@
             <div class="empty-card">Aucun pronostic exploitable n’est disponible pour les matchs d’aujourd’hui et des quatre prochains jours.</div>
         @endif
     </section>
+
+    @if($calendarMatches->isNotEmpty())
+        <section class="section-block" aria-label="Calendrier des rencontres sans pronostic retenu">
+            <div class="section-heading">
+                <div>
+                    <span class="eyebrow">CALENDRIER · 5 JOURS</span>
+                    <h2>Autres rencontres programmées</h2>
+                    <p>Ces matchs ne figurent pas dans les sélections proposées ; aucune recommandation n’est ajoutée artificiellement.</p>
+                </div>
+            </div>
+            <div class="divide-y divide-line rounded-lg border border-line bg-card">
+                @foreach($calendarMatches as $match)
+                    <a href="{{ route('matches.show', $match->id) }}" class="flex flex-col gap-1 px-4 py-3 transition-colors hover:bg-panel sm:flex-row sm:items-center sm:justify-between">
+                        <span class="text-sm font-semibold text-ink">
+                            {{ $match->homeTeam->name }} <span class="font-normal text-ink-muted">vs</span> {{ $match->awayTeam->name }}
+                        </span>
+                        <span class="text-xs text-ink-muted mono">
+                            {{ $match->league->name ?? 'Football' }} · {{ $match->match_date_utc->timezone('Africa/Douala')->format('d M · H:i') }} WAT · {{ $match->status === 'TIMED' ? 'Horaire à confirmer' : 'Programmé' }}
+                        </span>
+                    </a>
+                @endforeach
+            </div>
+        </section>
+    @endif
 
     @if($hasLiveMatches)
         <section class="section-block live-flash-section">
