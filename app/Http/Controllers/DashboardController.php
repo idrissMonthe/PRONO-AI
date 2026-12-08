@@ -6,7 +6,6 @@ use App\Models\FootballMatch;
 use App\Models\PaperBet;
 use App\Models\Prediction;
 use App\Models\SystemAlert;
-use App\Services\Integrity\HashChainService;
 use App\Services\Odds\OddsService;
 use App\Services\Parlay\MarketDiversitySelector;
 use App\Services\Parlay\ParlayResultsService;
@@ -58,7 +57,6 @@ class DashboardController extends Controller
 
     public function index(
         OddsService $oddsService,
-        HashChainService $hashChainService,
         PredictionClient $predictionClient,
         ParlayService $parlayService,
         LiveFlashPickService $liveFlashPickService
@@ -238,7 +236,6 @@ class DashboardController extends Controller
             'avg_clv'    => $clvValues->isEmpty() ? null : round($clvValues->avg(), 4),
         ];
 
-        $integrity = $hashChainService->verifyLedgerIntegrity();
         // La disponibilité d'un fournisseur est un diagnostic d'exploitation,
         // pas une panne de l'application : les calendriers sont aussi alimentés
         // par OpenFootball, Football-Data UK et les autres sources configurées.
@@ -275,7 +272,6 @@ class DashboardController extends Controller
             'recentFinished',
             'modelHealth',
             'paperSummary',
-            'integrity',
             'systemAlerts',
             'nowDouala',
             'lastSyncFormatted'
@@ -300,179 +296,12 @@ class DashboardController extends Controller
                 continue;
             }
 
-            // Python reste souverain : un verdict défavorable de la revue
-            // locale ne supprime jamais le pronostic Python.
-
-            // Les familles étendues (corners, cartons, périodes…) sont
-            // classées par le moteur Python. Elles enrichissent les catégories
-            // même si le pronostic officiel n'est pas affichable dans la carte
-            // (market/selection non reconnu par le libellé historique).
-            $extendedPicks = $this->extendedPicks($prediction, $match);
-            $validatedPrimaryOnly = false;
-            foreach ($extendedPicks as $extendedRisk => $extendedPick) {
-                $groups[$extendedRisk][] = $extendedPick;
-                // Un pronostic validé est représenté par sa sélection principale
-                // classée par le moteur : si celle-ci est un marché secondaire
-                // reclassé dans « equilibre », on n'ajoute pas une seconde carte
-                // pour le même match avec le pick publié.
-                if ($prediction->review_decision === PredictionRevisionService::STATUS_VALIDATED
-                    && MarketNormalizationService::isLowPriorityMarket(null, $extendedPick['market_family'] ?? null)) {
-                    $validatedPrimaryOnly = true;
-                }
-            }
-
-            // La sélection principale classée par le moteur suffit : inutile
-            // d'ajouter une seconde carte dérivée pour la même rencontre.
-            if ($validatedPrimaryOnly) {
-                continue;
-            }
-
-            // Une prédiction abstentionniste reste affichée : elle utilise ses
-            // marchés calculés et porte une étiquette de fiabilité limitée.
-            if ($prediction->published_market && ! $prediction->is_abstained) {
-                $published = $this->publishedPick($match, $prediction);
-                if (! $published) continue;
-
-                // Cartons et corners : marchés secondaires, ils ne peuvent JAMAIS
-                // entrer dans "Les plus sûrs" (prudent).
-                $isLowPriority = MarketNormalizationService::isLowPriorityMarket(
-                    $prediction->published_market,
-                    $prediction->published_family ?? null
-                );
-                if ($isLowPriority) {
-                    $risk = 'equilibre';
-                } else {
-                    $risk = $published['prob'] >= 0.65 ? 'prudent' : ($published['prob'] >= 0.50 ? 'equilibre' : 'audacieux');
-                }
-
-                $groups[$risk][] = array_merge($published, [
-                    'match' => $match,
-                    'market_family' => $prediction->published_family ?? ($isLowPriority ? 'low_priority' : null),
-                    'source' => $prediction->prediction_origin === 'AI_ESTIMATE'
-                        ? 'Estimation IA'
-                        : ($prediction->review_decision === PredictionRevisionService::STATUS_VALIDATED
-                            ? 'Statistiques Python · revue validée'
-                            : ($prediction->prediction_origin === 'AI_ASSISTED_PYTHON' ? 'Hybride' : 'Statistiques Python')),
-                ]);
-                continue;
-            }
-
-            $source = 'Modèle';
-            $sourceLabel = $this->dailySourceLabel($prediction);
-            $markets = $prediction->derived_markets_json ?? [];
-            $supportsScoreMarkets = $this->supportsScoreMarketPicks($prediction);
-            if (! $supportsScoreMarkets) {
-                $markets = array_intersect_key($markets, ['1N2' => true, 'double_chance' => true]);
-            }
-            $home = $this->displayTeamName($match->homeTeam->name ?? $match->homeTeam->short_name);
-            $away = $this->displayTeamName($match->awayTeam->name ?? $match->awayTeam->short_name);
-            $oneN2 = $markets['1N2'] ?? [
-                'home' => (float) $prediction->prob_home,
-                'draw' => (float) $prediction->prob_draw,
-                'away' => (float) $prediction->prob_away,
-            ];
-            $totals = $markets['totals'] ?? [];
-            $btts = $markets['btts'] ?? [];
-            $doubleChance = $markets['double_chance'] ?? [];
-            $combos = $markets['combos'] ?? [];
-            $goalMargin = $markets['goal_margin'] ?? [];
-            $teamTotals = $markets['team_totals'] ?? [];
-            $cleanSheet = $markets['clean_sheet'] ?? [];
-
-            $candidates = [
-                'prudent' => [
-                    ['key' => '1X', 'label' => $home.' ou nul', 'prob' => $doubleChance['1X'] ?? null, 'market' => 'Double chance'],
-                    ['key' => 'X2', 'label' => $away.' ou nul', 'prob' => $doubleChance['X2'] ?? null, 'market' => 'Double chance'],
-                    ['key' => 'over_1_5', 'label' => 'Plus de 1,5 but', 'prob' => $totals['over_1_5'] ?? null, 'market' => 'Total buts'],
-                    ['key' => 'under_3_5', 'label' => 'Moins de 3,5 buts', 'prob' => $totals['under_3_5'] ?? null, 'market' => 'Total buts'],
-                ],
-                'equilibre' => [
-                    ['key' => 'home', 'label' => 'Victoire '.$home, 'prob' => $oneN2['home'] ?? null, 'market' => 'Résultat'],
-                    ['key' => 'draw', 'label' => 'Match nul', 'prob' => $oneN2['draw'] ?? null, 'market' => 'Résultat'],
-                    ['key' => 'away', 'label' => 'Victoire '.$away, 'prob' => $oneN2['away'] ?? null, 'market' => 'Résultat'],
-                    ['key' => 'over_2_5', 'label' => 'Plus de 2,5 buts', 'prob' => $totals['over_2_5'] ?? null, 'market' => 'Total buts'],
-                    ['key' => 'under_2_5', 'label' => 'Moins de 2,5 buts', 'prob' => $totals['under_2_5'] ?? null, 'market' => 'Total buts'],
-                    ['key' => 'btts_yes', 'label' => 'Les deux équipes marquent', 'prob' => $btts['yes'] ?? null, 'market' => 'BTTS'],
-                    ['key' => 'btts_no', 'label' => 'Au moins une équipe ne marque pas', 'prob' => $btts['no'] ?? null, 'market' => 'BTTS'],
-                    ['key' => 'home_win_over_1_5', 'label' => 'Victoire '.$home.' + plus de 1,5 but', 'prob' => $combos['home_win_over_1_5'] ?? null, 'market' => 'Combiné'],
-                    ['key' => 'away_win_over_1_5', 'label' => 'Victoire '.$away.' + plus de 1,5 but', 'prob' => $combos['away_win_over_1_5'] ?? null, 'market' => 'Combiné'],
-                ],
-                'audacieux' => [
-                    ['key' => 'home_win_over_2_5', 'label' => 'Victoire '.$home.' + plus de 2,5 buts', 'prob' => $combos['home_win_over_2_5'] ?? null, 'market' => 'Combiné'],
-                    ['key' => 'away_win_over_2_5', 'label' => 'Victoire '.$away.' + plus de 2,5 buts', 'prob' => $combos['away_win_over_2_5'] ?? null, 'market' => 'Combiné'],
-                    ['key' => 'home_win_btts_yes', 'label' => 'Victoire '.$home.' + les deux marquent', 'prob' => $combos['home_win_btts_yes'] ?? null, 'market' => 'Combiné'],
-                    ['key' => 'away_win_btts_yes', 'label' => 'Victoire '.$away.' + les deux marquent', 'prob' => $combos['away_win_btts_yes'] ?? null, 'market' => 'Combiné'],
-                    ['key' => 'home_by_2_plus', 'label' => $home.' gagne par 2 buts ou plus', 'prob' => $goalMargin['home_by_2_plus'] ?? null, 'market' => 'Marge de buts'],
-                    ['key' => 'away_by_2_plus', 'label' => $away.' gagne par 2 buts ou plus', 'prob' => $goalMargin['away_by_2_plus'] ?? null, 'market' => 'Marge de buts'],
-                    ['key' => 'home_by_3_plus', 'label' => $home.' gagne par 3 buts ou plus', 'prob' => $goalMargin['home_by_3_plus'] ?? null, 'market' => 'Marge de buts'],
-                    ['key' => 'away_by_3_plus', 'label' => $away.' gagne par 3 buts ou plus', 'prob' => $goalMargin['away_by_3_plus'] ?? null, 'market' => 'Marge de buts'],
-                    ['key' => 'btts_yes', 'label' => 'Les deux équipes marquent', 'prob' => $btts['yes'] ?? null, 'market' => 'BTTS'],
-                ],
-            ];
-
-            if ($source === 'Modèle') {
-                $candidates['prudent'] = array_merge($candidates['prudent'], [
-                    ['key' => 'home_over_0_5', 'label' => $home.' marque au moins 1 but', 'prob' => $teamTotals['home']['over_0_5'] ?? null, 'market' => 'Buts par équipe'],
-                    ['key' => 'away_over_0_5', 'label' => $away.' marque au moins 1 but', 'prob' => $teamTotals['away']['over_0_5'] ?? null, 'market' => 'Buts par équipe'],
-                    ['key' => 'home_clean_sheet', 'label' => $away.' ne marque pas', 'prob' => $cleanSheet['home'] ?? null, 'market' => 'Clean sheet'],
-                    ['key' => 'away_clean_sheet', 'label' => $home.' ne marque pas', 'prob' => $cleanSheet['away'] ?? null, 'market' => 'Clean sheet'],
-                ]);
-                $candidates['equilibre'] = array_merge($candidates['equilibre'], [
-                    ['key' => 'home_over_1_5', 'label' => $home.' marque au moins 2 buts', 'prob' => $teamTotals['home']['over_1_5'] ?? null, 'market' => 'Buts par équipe'],
-                    ['key' => 'away_over_1_5', 'label' => $away.' marque au moins 2 buts', 'prob' => $teamTotals['away']['over_1_5'] ?? null, 'market' => 'Buts par équipe'],
-                    ['key' => 'home_under_0_5', 'label' => $home.' ne marque pas', 'prob' => $teamTotals['home']['under_0_5'] ?? null, 'market' => 'Buts par équipe'],
-                    ['key' => 'away_under_0_5', 'label' => $away.' ne marque pas', 'prob' => $teamTotals['away']['under_0_5'] ?? null, 'market' => 'Buts par équipe'],
-                ]);
-                $candidates['audacieux'] = array_merge($candidates['audacieux'], [
-                    ['key' => 'home_over_2_5', 'label' => $home.' marque au moins 3 buts', 'prob' => $teamTotals['home']['over_2_5'] ?? null, 'market' => 'Buts par équipe'],
-                    ['key' => 'away_over_2_5', 'label' => $away.' marque au moins 3 buts', 'prob' => $teamTotals['away']['over_2_5'] ?? null, 'market' => 'Buts par équipe'],
-                ]);
-            }
-
-            $topScore = $prediction->top_scores_json[0] ?? null;
-            if ($supportsScoreMarkets && $topScore && isset($topScore['p'], $topScore['score'])) {
-                $candidates['audacieux'][] = [
-                    'key' => 'exact_score',
-                    'label' => 'Score exact '.$topScore['score'],
-                    'prob' => $topScore['p'],
-                    'market' => 'Score exact',
-                ];
-            }
-
-            // Sélections étendues déjà classées par le moteur de marché.
-            foreach ($this->extendedPicks($prediction, $match) as $extendedRisk => $extendedPick) {
-                $candidates[$extendedRisk][] = array_merge($extendedPick, [
-                    'preclassified' => true,
-                    'prob' => (float) $extendedPick['prob'],
-                    'source' => $sourceLabel,
-                ]);
-            }
-
-            foreach ($candidates as $risk => $options) {
-                $options = collect($options)
-                    ->filter(fn (array $option) => is_numeric($option['prob']))
-                    ->map(fn (array $option) => array_merge($option, [
-                        'match' => $match,
-                        'prob' => (float) $option['prob'],
-                        'source' => $sourceLabel,
-                    ]))
-                    ->sortByDesc('prob')
-                    ->values();
-
-                $minimum = $risk === 'prudent' ? 0.65 : ($risk === 'equilibre' ? 0.50 : 0.18);
-                $maximum = $risk === 'audacieux' ? 0.45 : 1.0;
-                if ($risk === 'audacieux' && $source === 'Modèle') {
-                    $minimum = 0.12;
-                }
-                // Une sélection déjà classée par le moteur de marché garde sa
-                // catégorie : le seuil mécanique ne la rétrograde pas.
-                $preclassified = $options->firstWhere('preclassified', true);
-                $eligible = $options->filter(fn (array $option): bool => isset($option['preclassified'])
-                    || ($option['prob'] >= $minimum && $option['prob'] <= $maximum));
-                $pick = $preclassified ?: $this->selectMarketOption($eligible, $risk, $source, (int) $match->id);
-                if ($pick) {
-                    $groups[$risk][] = $pick;
-                }
+            // Une seule définition des catégories : celle du moteur Python
+            // (derived_markets_json.market_categories). Aucune sélection n'est
+            // reclassée côté Laravel par un seuil de probabilité : sans
+            // catégorie Python, la rencontre ne produit aucune carte.
+            foreach ($this->extendedPicks($prediction, $match) as $risk => $pick) {
+                $groups[$risk][] = $pick;
             }
         }
 
@@ -555,19 +384,6 @@ class DashboardController extends Controller
             || in_array($prediction->uncertainty_tier, ['high', 'insufficient'], true);
     }
 
-    private function dailySourceLabel(Prediction $prediction): string
-    {
-        if ($this->isLimitedData($prediction)) {
-            return 'Modèle · fiabilité limitée';
-        }
-
-        return match ($prediction->prediction_origin) {
-            'AI_ESTIMATE' => 'Estimation IA',
-            'AI_ASSISTED_PYTHON' => 'Hybride',
-            default => 'Statistiques Python',
-        };
-    }
-
     /**
      * Sélections des familles étendues, déjà classées et fiabilisées par le
      * moteur Python. Aucune n'est recalculée ici.
@@ -641,8 +457,23 @@ class DashboardController extends Controller
         // historique qui le portait n'est plus présentée comme un pronostic.
         if (in_array($market, ['dnb', 'draw_no_bet'], true)) return null;
 
+        // Plafond de publication : au-delà de 0,82 la cote est trop basse pour
+        // valoir un prix, et le moteur Python marque déjà ces lignes comme
+        // triviales. Sans ce plafond, « Les plus sûrs » était saturé par des
+        // totaux quasi certains (moins de 2,5 buts par équipe à 85 %).
+        if ($probability > 0.82) return null;
+
         // Exclusion stricte des marchés triviaux/non rentables
         if (in_array($market, ['totals', 'total_goals'], true) && in_array($selection, ['over_0_5', 'under_0_5', 'over_5_5', 'under_5_5', 'under_4_5'], true)) {
+            return null;
+        }
+
+        // Totaux par équipe : les lignes 0,5 et 5,5 sont des quasi-certitudes
+        // (« une équipe marque au moins un but », « elle n'en marque pas six »)
+        // qui n'apportent aucune information et gonflent artificiellement la
+        // liste des pronostics sûrs.
+        if (in_array($market, ['team_totals', 'team_total_goals'], true)
+            && preg_match('/^(home|away)[_:](over|under)[_:](0[._]5|5[._]5)$/i', $selection)) {
             return null;
         }
         $home = $this->displayTeamName($match->homeTeam->name ?? $match->homeTeam->short_name);
@@ -732,6 +563,31 @@ class DashboardController extends Controller
             $odds = null;
         }
 
+        // Fiabilité du marché publié : on reprend le classement du moteur
+        // Python quand il contient cette sélection. Sans fiabilité connue, la
+        // sélection ne peut pas prétendre à « Les plus sûrs ».
+        $reliability = null;
+        $canonicalMarket = static function (?string $value): string {
+            $value = strtolower((string) $value);
+
+            return match ($value) {
+                '1n2' => '1x2',
+                'team_totals' => 'team_total_goals',
+                'total_goals' => 'totals',
+                default => $value,
+            };
+        };
+        foreach (($prediction->derived_markets_json['market_categories'] ?? []) as $items) {
+            if (! is_array($items)) continue;
+            foreach ($items as $item) {
+                if (! is_array($item) || ! isset($item['reliability']) || ! is_numeric($item['reliability'])) continue;
+                if ($canonicalMarket($item['market_id'] ?? null) !== $canonicalMarket($market)) continue;
+                if (($item['selection'] ?? null) !== $selection) continue;
+                $reliability = (float) $item['reliability'];
+                break 2;
+            }
+        }
+
         return [
             // Marqueur utilisé par les cartes : seule cette sélection est
             // celle que la revue a réellement examinée.
@@ -739,6 +595,7 @@ class DashboardController extends Controller
             'key' => $selection,
             'label' => $label,
             'prob' => $probability,
+            'reliability' => $reliability,
             'odds' => $odds,
             'market' => match ($market) {
                 '1N2', '1x2'         => 'Résultat',
@@ -756,7 +613,9 @@ class DashboardController extends Controller
                 'ht_double_chance'   => 'Double chance MT',
                 'corners_handicap'   => 'Handicap corners',
                 'corners', 'total_corners', 'corners_total' => 'Corners',
+                'team_total_corners', 'team_corners_total' => 'Corners par équipe',
                 'cards', 'total_cards', 'cards_total' => 'Cartons',
+                'team_total_cards', 'team_cards_total' => 'Cartons par équipe',
                 'shots', 'total_shots', 'shots_total' => 'Tirs',
                 'fouls', 'total_fouls'     => 'Fautes',
                 'clean_sheet'        => 'Clean sheet',
