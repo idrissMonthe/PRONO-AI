@@ -20,6 +20,16 @@ use Illuminate\Http\Request;
 
 class DashboardController extends Controller
 {
+    /**
+     * Marchés dérivés déjà décodés pour la requête en cours, par prédiction.
+     * `derived_markets_json` pèse près de 100 Ko (dont market_predictions) et
+     * Eloquent redécode le JSON à chaque lecture : sans ce cache, le dashboard
+     * décodait deux à trois fois le même pronostic.
+     *
+     * @var array<int, array<string, mixed>>
+     */
+    private array $decodedMarkets = [];
+
     public function __construct(
         private readonly MarketDiversitySelector $diversitySelector
     ) {}
@@ -390,7 +400,7 @@ class DashboardController extends Controller
      */
     private function extendedPicks(Prediction $prediction, FootballMatch $match): array
     {
-        $categories = $prediction->derived_markets_json['market_categories'] ?? [];
+        $categories = $this->decodedMarkets($prediction)['market_categories'] ?? [];
         if (! is_array($categories)) {
             return [];
         }
@@ -577,7 +587,7 @@ class DashboardController extends Controller
                 default => $value,
             };
         };
-        foreach (($prediction->derived_markets_json['market_categories'] ?? []) as $items) {
+        foreach (($this->decodedMarkets($prediction)['market_categories'] ?? []) as $items) {
             if (! is_array($items)) continue;
             foreach ($items as $item) {
                 if (! is_array($item) || ! isset($item['reliability']) || ! is_numeric($item['reliability'])) continue;
@@ -714,11 +724,27 @@ class DashboardController extends Controller
     }
 
     /**
+     * Marchés dérivés de la prédiction, décodés une seule fois par requête.
+     *
+     * @return array<string, mixed>
+     */
+    private function decodedMarkets(Prediction $prediction): array
+    {
+        $id = (int) $prediction->id;
+        if (! array_key_exists($id, $this->decodedMarkets)) {
+            $markets = $prediction->derived_markets_json;
+            $this->decodedMarkets[$id] = is_array($markets) ? $markets : [];
+        }
+
+        return $this->decodedMarkets[$id];
+    }
+
+    /**
      * Construit trois versions de combinés, de la plus sûre à la plus risquée.
      */
     private function buildBigParlayPicks(Carbon $windowStartUtc, Carbon $windowEndUtc): array
     {
-        $matches = FootballMatch::with(['homeTeam', 'awayTeam', 'league', 'officialPrediction'])
+        $matches = FootballMatch::with(['homeTeam', 'awayTeam', 'league', 'officialPrediction', 'oddsSnapshots'])
             ->whereIn('status', ['SCHEDULED', 'TIMED'])
             ->whereBetween('match_date_utc', [$windowStartUtc, $windowEndUtc])
             ->whereHas('officialPrediction', fn ($query) => $query
@@ -737,7 +763,7 @@ class DashboardController extends Controller
             $sourceLabel = $this->isLimitedData($prediction) ? 'Modèle · fiabilité limitée' : 'Modèle';
             $supportsScore = $this->supportsScoreMarketPicks($prediction);
 
-            $markets = $prediction->derived_markets_json ?? [];
+            $markets = $this->decodedMarkets($prediction);
             $oneN2 = $markets['1N2'] ?? [
                 'home' => (float) $prediction->prob_home,
                 'draw' => (float) $prediction->prob_draw,
