@@ -78,7 +78,7 @@
         @if($dailyParlays->isNotEmpty())
             <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
                 @foreach($dailyParlays->take(3) as $parlay)
-                    <div class="p-4 rounded-xl bg-card border border-line hover:border-bronze/60 transition-all flex flex-col justify-between space-y-3.5">
+                    <div class="p-4 rounded-xl bg-card border border-line hover:border-bronze/60 transition-colors flex flex-col justify-between space-y-3.5">
                         <div class="space-y-3">
                             <div class="flex items-center justify-between pb-2 border-b border-line/60">
                                 <span class="px-2.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider mono {{ $parlay->risk_level === 'MODERE' ? 'bg-success/20 text-success border border-success/40' : ($parlay->risk_level === 'EQUILIBRE' ? 'bg-bronze/20 text-bronze border border-bronze/40' : 'bg-danger/20 text-danger border border-danger/40') }}">
@@ -138,7 +138,7 @@
                             </div>
                         </div>
 
-                        <a href="{{ route('parlays.show', $parlay->id) }}" class="w-full text-center py-2.5 rounded-lg bg-element hover:bg-line-soft border border-line hover:border-bronze/50 text-xs font-semibold text-ink transition-all mono mt-2">
+                        <a href="{{ route('parlays.show', $parlay->id) }}" class="w-full text-center py-2.5 rounded-lg bg-element hover:bg-line-soft border border-line hover:border-bronze/50 text-xs font-semibold text-ink transition-colors mono mt-2">
                             Voir la fiche détaillée →
                         </a>
                     </div>
@@ -157,7 +157,7 @@
                         Les combinés sont automatiquement construits dès que des prédictions multimarchés fiables sont disponibles.
                     </p>
                 </div>
-                <a href="{{ route('parlays.index') }}" class="px-4 py-2 rounded-lg bg-element hover:bg-line-soft border border-line hover:border-bronze/50 text-xs font-semibold text-ink transition-all mono">
+                <a href="{{ route('parlays.index') }}" class="px-4 py-2 rounded-lg bg-element hover:bg-line-soft border border-line hover:border-bronze/50 text-xs font-semibold text-ink transition-colors mono">
                     Accéder à l'espace combinés &amp; générer →
                 </a>
             </div>

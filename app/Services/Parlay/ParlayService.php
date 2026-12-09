@@ -1102,12 +1102,7 @@ class ParlayService
         string $homeDisplay,
         string $awayDisplay
     ): array {
-        $definitions = [
-            'total_corners' => ['codes' => ['corners', 'total_corners'], 'group' => 'Corners', 'unit' => 'corners'],
-            'total_yellow_cards' => ['codes' => ['yellow_cards', 'cards'], 'group' => 'Cartons', 'unit' => 'cartons'],
-            'total_cards' => ['codes' => ['cards', 'yellow_cards'], 'group' => 'Cartons', 'unit' => 'cartons'],
-            'total_shots' => ['codes' => ['shots', 'total_shots'], 'group' => 'Statistiques', 'unit' => 'tirs'],
-        ];
+        $definitions = [];
         $items = $prediction->derived_markets_json['market_predictions'] ?? [];
         if (! is_array($items)) {
             return [];
@@ -1119,6 +1114,9 @@ class ParlayService
                 continue;
             }
             $marketId = (string) ($item['market_id'] ?? '');
+            if (\App\Services\Prediction\MarketNormalizationService::isRetiredMarket($marketId, $item['family'] ?? null)) {
+                continue;
+            }
             if (! isset($definitions[$marketId]) || ! isset($item['line'])) {
                 continue;
             }

@@ -57,7 +57,7 @@
                     fn (array $selection) => (bool) ($selection['limited_team_history'] ?? false)
                 );
             @endphp
-            <div class="p-5 rounded-lg bg-card border border-line hover:border-line-strong transition-all space-y-4">
+            <div class="p-5 rounded-lg bg-card border border-line hover:border-line-strong transition-colors space-y-4">
                 <!-- En-tête de la carte Combiné -->
                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-line/60">
                     <div>

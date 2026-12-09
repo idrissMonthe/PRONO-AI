@@ -209,7 +209,10 @@ class MarketNormalizationService
      */
     public static function isRetiredMarket(?string $marketId, ?string $family = null): bool
     {
-        return self::isShotsMarket($marketId, $family) || self::isFoulsMarket($marketId, $family);
+        return self::isShotsMarket($marketId, $family)
+            || self::isFoulsMarket($marketId, $family)
+            || self::isCornersMarket($marketId, $family)
+            || self::isCardsMarket($marketId, $family);
     }
 
     /**
@@ -281,7 +284,9 @@ class MarketNormalizationService
             'asian_handicap' => 'Handicap asiatique',
             'european_handicap' => 'Handicap européen',
             'corners_total' => 'Total de corners',
+            'team_corners_total', 'team_total_corners' => 'Corners par équipe',
             'cards_total', 'cards_yellow_total' => 'Total de cartons',
+            'team_cards_total', 'team_total_cards' => 'Cartons par équipe',
             'fouls', 'total_fouls' => 'Fautes',
             'shots_total' => 'Total de tirs',
             'shots_on_target_total' => 'Tirs cadrés',
@@ -356,7 +361,9 @@ class MarketNormalizationService
                 default => null,
             },
             'corners_total' => self::formatCountLabel('corners', $selection, $line),
+            'team_corners_total', 'team_total_corners' => self::formatTeamCountLabel('corners', $selection, $home, $away),
             'cards_total', 'cards_yellow_total' => self::formatCountLabel('cartons', $selection, $line),
+            'team_cards_total', 'team_total_cards' => self::formatTeamCountLabel('cartons', $selection, $home, $away),
             'shots_total' => self::formatCountLabel('tirs', $selection, $line),
             'fouls', 'total_fouls' => self::formatCountLabel('fautes', $selection, $line),
             'shots_on_target_total' => self::formatCountLabel('tirs cadrés', $selection, $line),

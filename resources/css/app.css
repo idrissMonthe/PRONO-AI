@@ -69,6 +69,11 @@ body {
     letter-spacing: -0.01em;
 }
 
+html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 5rem;
+}
+
 /* Icône du bouton de bascule selon le thème actif. */
 html:not(.dark) .theme-icon-moon,
 html.dark .theme-icon-sun {
@@ -164,8 +169,8 @@ html.dark .theme-icon-sun {
 .pick-tier-equilibre .pick-tier-heading h3 { color:var(--color-bronze); }
 .pick-tier-audacieux .pick-tier-heading h3 { color:var(--color-danger); }
 .pick-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.85rem; }
-.pick-card { display:flex; flex-direction:column; gap:.9rem; padding:1rem; border:1px solid var(--color-line); border-radius:.8rem; background:var(--color-card); transition:transform .2s,border-color .2s; }
-.pick-card:hover { border-color:var(--color-cyan); transform:translateY(-3px); }
+.pick-card { display:flex; flex-direction:column; gap:.9rem; padding:1rem; border:1px solid var(--color-line); border-radius:.8rem; background:var(--color-card); transition:transform .2s var(--ease-fluid),border-color .2s var(--ease-fluid),box-shadow .2s var(--ease-fluid); }
+.pick-card:hover { border-color:var(--color-cyan); transform:translateY(-3px); box-shadow:0 12px 28px rgba(0,0,0,.09); }
 .today-matches { border:1px solid rgba(13,140,149,.30); border-radius:1rem; padding:1rem; background:linear-gradient(180deg,rgba(13,140,149,.07),var(--color-card) 45%); }
 .today-card { border-color:var(--color-cyan); box-shadow:0 0 0 1px rgba(13,140,149,.25) inset; }
 .today-badge { display:inline-flex; align-items:center; gap:.35rem; padding:.15rem .5rem; border-radius:999px; background:rgba(13,140,149,.18); border:1px solid rgba(13,140,149,.5); color:var(--color-cyan); font-family:var(--font-mono); font-size:.6rem; font-weight:700; letter-spacing:.06em; text-transform:uppercase; }
@@ -247,6 +252,49 @@ aside nav a[href*="/comparator"], aside nav a[href*="/odds"], aside nav a[href*=
     outline-offset: 2px;
 }
 
+/* Révélation unique au défilement, activée uniquement si le navigateur
+   supporte l'observation et que l'utilisateur n'a pas réduit les animations. */
+html.motion-ready [data-motion-reveal] {
+    opacity: 0;
+    transform: translate3d(0, 16px, 0) scale(.996);
+    transition: opacity .46s var(--ease-fluid) var(--reveal-delay, 0ms),
+        transform .62s var(--ease-fluid) var(--reveal-delay, 0ms);
+}
+html.motion-ready [data-motion-reveal].is-visible {
+    opacity: 1;
+    transform: none;
+}
+
+/* --- Halo qui suit le curseur ----------------------------------------- */
+#cursor-spotlight {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity .45s var(--ease-fluid);
+    background: radial-gradient(
+        520px circle at var(--spot-x, 50%) var(--spot-y, 35%),
+        color-mix(in srgb, var(--color-bronze) 14%, transparent),
+        transparent 70%
+    );
+}
+html.cursor-spotlight-ready #cursor-spotlight { opacity: 1; }
+
+/* --- Bouton « remonter en haut » ------------------------------------- */
+#back-to-top {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+    pointer-events: none;
+    transition: opacity .25s var(--ease-fluid), transform .25s var(--ease-fluid),
+        color .2s ease, border-color .2s ease;
+}
+#back-to-top.is-visible {
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
+}
+
 /* Modal de match : fondu + léger zoom au lieu d'un surgissement. */
 #match-modal-overlay { opacity: 0; transition: opacity .22s var(--ease-fluid); }
 #match-modal-overlay.is-open { opacity: 1; }
@@ -291,9 +339,17 @@ footer.site-footer { view-transition-name: site-footer; }
 
 /* Respect de « mouvement réduit » : plus d'animation imposée. */
 @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
     :where(a[href], button, summary, [role="button"], label[for], [onclick]) {
         transition-duration: .01ms;
     }
+    html.motion-ready [data-motion-reveal] {
+        opacity: 1;
+        transform: none;
+        transition: none;
+    }
+    #cursor-spotlight { display: none; }
+    #back-to-top { transition: none; }
     #mobile-drawer,
     #mobile-drawer-backdrop,
     #match-modal-card,

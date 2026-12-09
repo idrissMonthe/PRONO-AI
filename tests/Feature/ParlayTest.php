@@ -243,6 +243,20 @@ class ParlayTest extends TestCase
         $prediction->derived_markets_json = [
             '1N2' => ['home' => 0.24, 'draw' => 0.36, 'away' => 0.40],
             'double_chance' => ['1X' => 0.60, 'X2' => 0.76],
+            // Catégorie produite par le moteur Python : c'est elle, et elle
+            // seule, qui alimente « Sélection du jour ».
+            'market_categories' => [
+                'prudent' => [[
+                    'market_id' => 'double_chance',
+                    'selection' => 'X2',
+                    'selection_label' => 'Chelsea ou nul',
+                    'market_name' => 'Double chance',
+                    'family' => 'double_chance',
+                    'probability' => 0.76,
+                    'reliability' => 0.72,
+                    'coverage' => 'full',
+                ]],
+            ],
         ];
         $prediction->save();
 
@@ -269,8 +283,8 @@ class ParlayTest extends TestCase
                 );
 
                 $this->assertNotNull($pick);
-                $this->assertSame('Modèle · fiabilité limitée', $pick['source']);
-                $this->assertSame('X2', $pick['key']);
+                $this->assertSame('Moteur marchés', $pick['source']);
+                $this->assertSame('double_chance:X2', $pick['key']);
                 $this->assertSame(0.76, $pick['prob']);
                 $this->assertFalse(collect($groups)->flatten(1)->contains(
                     fn (array $candidate): bool => $candidate['match']->id === $match->id
@@ -432,9 +446,34 @@ class ParlayTest extends TestCase
             $prediction->away_lambda = 1.2;
             $prediction->truncated_residual_mass = 0.000001;
             $prediction->warnings_json = [];
+            $audaciousCategory = [
+                [
+                    'market_id' => 'total_goals', 'selection' => 'over_2_5',
+                    'selection_label' => 'Plus de 2,5 buts', 'market_name' => 'Total buts',
+                    'family' => 'totals', 'probability' => 0.35, 'reliability' => 0.72, 'coverage' => 'full',
+                ],
+                [
+                    'market_id' => 'btts', 'selection' => 'yes',
+                    'selection_label' => 'Les deux équipes marquent', 'market_name' => 'BTTS',
+                    'family' => 'btts', 'probability' => 0.35, 'reliability' => 0.72, 'coverage' => 'full',
+                ],
+                [
+                    'market_id' => 'result_btts_combo', 'selection' => 'home_win_btts_yes',
+                    'selection_label' => 'Domicile gagne et les deux marquent', 'market_name' => 'Combiné',
+                    'family' => 'combos', 'probability' => 0.22, 'reliability' => 0.72, 'coverage' => 'full',
+                ],
+                [
+                    'market_id' => 'goal_margin', 'selection' => 'home_by_2_plus',
+                    'selection_label' => 'Domicile gagne par 2 buts ou plus', 'market_name' => 'Marge de buts',
+                    'family' => 'goal_margin', 'probability' => 0.30, 'reliability' => 0.72, 'coverage' => 'full',
+                ],
+            ][$index % 4];
+
             $prediction->derived_markets_json = array_merge([
                 '1N2' => ['home' => 0.42, 'draw' => 0.26, 'away' => 0.32],
-            ], $markets);
+            ], $markets, [
+                'market_categories' => ['audacieux' => [$audaciousCategory]],
+            ]);
             $prediction->save();
             $createdMatches->push($match);
         }
@@ -510,6 +549,13 @@ class ParlayTest extends TestCase
                 'away' => ['over_0_5' => 0.75, 'over_1_5' => 0.45, 'over_2_5' => 0.15, 'under_0_5' => 0.25],
             ],
             'clean_sheet' => ['home' => 0.30, 'away' => 0.20],
+            'market_categories' => [
+                'prudent' => [[
+                    'market_id' => '1x2', 'selection' => 'home',
+                    'selection_label' => 'Victoire domicile', 'market_name' => 'Résultat',
+                    'family' => '1x2', 'probability' => 0.80, 'reliability' => 0.72, 'coverage' => 'full',
+                ]],
+            ],
         ];
         $prediction->top_scores_json = [];
         $prediction->save();
@@ -605,6 +651,13 @@ class ParlayTest extends TestCase
             'team_totals' => ['home' => ['under_0_5' => 0.99], 'away' => ['under_0_5' => 0.99]],
             'goal_margin' => ['home_by_2_plus' => 0.95, 'away_by_2_plus' => 0.02],
             'combos' => ['home_win_over_2_5' => 0.80],
+            'market_categories' => [
+                'prudent' => [[
+                    'market_id' => '1x2', 'selection' => 'home',
+                    'selection_label' => 'Victoire domicile', 'market_name' => 'Résultat',
+                    'family' => '1x2', 'probability' => 0.70, 'reliability' => 0.72, 'coverage' => 'full',
+                ]],
+            ],
         ];
         $prediction->save();
 

@@ -12,7 +12,7 @@ from datetime import date, datetime, timedelta, timezone
 from functools import wraps
 from pathlib import Path
 from threading import RLock
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 from dotenv import load_dotenv
 import numpy as np
 import sklearn
@@ -43,6 +43,7 @@ from app.core.xg_features import (
     adjust_lambdas_with_xg,
 )
 from app.core.market_specialists import MarketSpecialists
+from app.core.training_validation import walk_forward_validation
 from app.core.market_registry import registry_summary
 from app.core.market_engine import MarketEngine
 from app.core.period_model import PeriodModel
@@ -55,6 +56,7 @@ from app.schemas import (
     EvaluateResponse,
     PredictRequest,
     PredictResponse,
+    ScoreMatrixRequest,
     TrainRequest,
     TrainResponse,
 )
@@ -122,9 +124,50 @@ bootstrap_cache: Dict[str, dict] = {}
 # unless XG_ADJUSTMENT_WEIGHT is set to a value validated by the backtest.
 xg_builder = XgFeatureBuilder()
 XG_ADJUSTMENT_WEIGHT_DEFAULT = 0.0
+model_training_reference: Optional[datetime] = None
+# Log loss chronologique mesuré quand le modèle servi a été accepté. Il sert
+# de référence directe : un candidat pire que ce chiffre n'est pas promu.
+served_model_log_loss: Optional[float] = None
+served_model_log_loss_samples: Optional[int] = None
+served_model_log_loss_std: Optional[float] = None
+# Les deux log loss comparés viennent de plis différents : l'écart est donc
+# jugé par rapport à son erreur-type, pas à zéro.
+NOISE_TOLERANCE_FACTOR = 1.0
+FALLBACK_SERVED_LOSS_TOLERANCE = 0.005
+
+
+def served_model_tolerance(
+    candidate_std: Optional[float],
+    candidate_samples: Optional[int],
+    served_std: Optional[float],
+    served_samples: Optional[int],
+) -> float:
+    """Tolérance de bruit de la comparaison candidat / modèle servi.
+
+    Les deux moyennes sont indépendantes : la variance de leur écart est la
+    somme de leurs variances de moyenne. Sans dispersion connue (ancien état
+    persisté), on retombe sur une tolérance plancher.
+    """
+    if (
+        candidate_std is not None
+        and served_std is not None
+        and candidate_samples
+        and served_samples
+        and candidate_samples > 0
+        and served_samples > 0
+    ):
+        variance = (
+            (float(candidate_std) ** 2) / float(candidate_samples)
+            + (float(served_std) ** 2) / float(served_samples)
+        )
+        if np.isfinite(variance) and variance > 0:
+            return NOISE_TOLERANCE_FACTOR * float(np.sqrt(variance))
+    return FALLBACK_SERVED_LOSS_TOLERANCE
 
 
 def load_model_state() -> None:
+    global model_training_reference, served_model_log_loss, served_model_log_loss_samples
+    global served_model_log_loss_std
     if not MODEL_STATE_PATH.exists():
         return
     try:
@@ -148,6 +191,32 @@ def load_model_state() -> None:
         champion_model.rho = float(state.get("rho", champion_model.rho))
         champion_model.team_match_counts = {team: int(count) for team, count in team_match_counts.items()}
         champion_model.training_hash = state.get("training_hash", "")
+        stored_served_loss = state.get("served_model_log_loss")
+        served_model_log_loss = (
+            float(stored_served_loss)
+            if isinstance(stored_served_loss, (int, float))
+            else None
+        )
+        stored_served_samples = state.get("served_model_log_loss_samples")
+        served_model_log_loss_samples = (
+            int(stored_served_samples)
+            if isinstance(stored_served_samples, int)
+            else None
+        )
+        stored_served_std = state.get("served_model_log_loss_std")
+        served_model_log_loss_std = (
+            float(stored_served_std)
+            if isinstance(stored_served_std, (int, float))
+            else None
+        )
+        stored_reference = state.get("training_reference_time")
+        model_training_reference = (
+            datetime.fromisoformat(stored_reference)
+            if isinstance(stored_reference, str)
+            else None
+        )
+        if model_training_reference is not None and model_training_reference.tzinfo is None:
+            model_training_reference = model_training_reference.replace(tzinfo=timezone.utc)
         champion_model.is_fitted = bool(state.get("is_fitted", False))
         champion_model.fit_success = champion_model.is_fitted
         champion_model.fit_message = state.get("fit_message", "Loaded persisted model")
@@ -207,6 +276,12 @@ def save_model_state() -> None:
         "team_match_counts": champion_model.team_match_counts,
         "team_strength_min_matches": MIN_TEAM_MATCHES_FOR_OFFICIAL_PREDICTIONS,
         "training_hash": champion_model.training_hash,
+        "served_model_log_loss": served_model_log_loss,
+        "served_model_log_loss_samples": served_model_log_loss_samples,
+        "served_model_log_loss_std": served_model_log_loss_std,
+        "training_reference_time": (
+            model_training_reference.isoformat() if model_training_reference else None
+        ),
         "is_fitted": champion_model.is_fitted,
         "fit_message": champion_model.fit_message,
         "training_matches": [
@@ -267,6 +342,10 @@ def serialized_model_state(rollback_on_error: bool = False):
                         "market_specialists": deepcopy(market_specialists),
                         "period_profile": deepcopy(period_profile),
                         "xg_builder": deepcopy(xg_builder),
+                        "model_training_reference": model_training_reference,
+                        "served_model_log_loss": served_model_log_loss,
+                        "served_model_log_loss_samples": served_model_log_loss_samples,
+                        "served_model_log_loss_std": served_model_log_loss_std,
                     }
                 try:
                     return function(*args, **kwargs)
@@ -311,6 +390,18 @@ def health():
     return {"status": "ok", "timestamp": datetime.now(timezone.utc).isoformat()}
 
 
+def artifact_digest() -> Optional[str]:
+    """SHA-256 du fichier d'état réellement écrit par le dernier entraînement.
+
+    Permet de comparer l'artefact servi avec le hash enregistré en base
+    (model_versions.artifact_hash) sans ouvrir le fichier de 2 Mo côté Laravel.
+    """
+    try:
+        return hashlib.sha256(MODEL_STATE_PATH.read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
 @app.get("/v1/ready")
 def ready():
     return {
@@ -325,9 +416,21 @@ def ready():
 @app.get("/v1/model/info", dependencies=[Depends(require_internal_secret)])
 def model_info():
     return {
-            "version": MODEL_VERSION if champion_model.is_fitted else "M3_UNTRAINED_FALLBACK",
+        "version": MODEL_VERSION if champion_model.is_fitted else "M3_UNTRAINED_FALLBACK",
         "model_loaded": champion_model.is_fitted,
         "family": "pure",
+        # Traçabilité : le hash des données d'entraînement et celui du fichier
+        # d'état permettent de vérifier que le modèle servi est bien le dernier
+        # entraînement accepté, et non un artefact plus ancien.
+        "training_hash": champion_model.training_hash,
+        "artifact_hash": artifact_digest(),
+        "served_model_log_loss": served_model_log_loss,
+        "served_model_log_loss_samples": served_model_log_loss_samples,
+        "served_model_log_loss_std": served_model_log_loss_std,
+        "training_matches": len(champion_model.training_matches),
+        "training_reference_time": (
+            model_training_reference.isoformat() if model_training_reference else None
+        ),
         "algorithm": "Dixon-Coles Bivariate Poisson with Time Decay and Low-Score Tau Correction",
         "market_heads": market_specialists.head_versions,
         "hyperparameters": {
@@ -346,6 +449,8 @@ def model_info():
 @app.post("/v1/train", response_model=TrainResponse, dependencies=[Depends(require_internal_secret)])
 @serialized_model_state(rollback_on_error=True)
 def train(req: TrainRequest):
+    global model_training_reference, served_model_log_loss, served_model_log_loss_samples
+    global served_model_log_loss_std
     training_rows = [
         MatchData(
             home_team=item.home_team,
@@ -358,63 +463,149 @@ def train(req: TrainRequest):
         for item in req.matches
     ]
     try:
-        ordered = sorted(training_rows, key=lambda row: row.days_ago)
+        validation_reference_time = datetime.now(timezone.utc)
+        if champion_model.is_fitted and req.force:
+            validation_report = {
+                "available": False,
+                "reason": "validation_skipped_by_force",
+                "fold_count": 0,
+                "folds": [],
+                "aggregate": {},
+                "production_champion_comparison": {
+                    "available": False,
+                    "reason": "validation_skipped_by_force",
+                },
+                "closing_odds_comparison": {
+                    "available": False,
+                    "reason": "training_payload_contains_no_historical_odds",
+                },
+            }
+        else:
+            validation_report = walk_forward_validation(
+                training_rows,
+                reference_time=validation_reference_time,
+                xi=champion_model.xi,
+                l2_reg=champion_model.l2_reg,
+                rho=champion_model.rho,
+                incumbent_matches=champion_model.training_matches if champion_model.is_fitted else None,
+                incumbent_reference_time=model_training_reference,
+            )
+        xg_adjustment_weight = float(
+            os.getenv("XG_ADJUSTMENT_WEIGHT", str(XG_ADJUSTMENT_WEIGHT_DEFAULT)) or 0.0
+        )
+        validation_report.setdefault("forecast_scope", {
+            "validated_components": ["Dixon-Coles", "market specialists", "Elo", "recent form"],
+            "excluded_components": ["xG adjustment", "match-specific bookmaker odds"],
+        })
+        validation_report["forecast_scope"]["xg_adjustment_weight"] = xg_adjustment_weight
+        validation_report["promotion_eligible"] = xg_adjustment_weight <= 0.0
+        if xg_adjustment_weight > 0.0:
+            validation_report["promotion_block_reason"] = "xg_adjustment_not_replayed_in_validation"
         accepted = True
         holdout_loss = None
         baseline_loss = None
+        served_loss_tolerance = None
         decision_reason = "initial_training"
         if champion_model.is_fitted and not req.force:
-            if len(ordered) < 25:
+            if not validation_report["available"] or not validation_report["promotion_eligible"]:
                 accepted = False
-                decision_reason = "insufficient_chronological_holdout"
+                decision_reason = (
+                    "validation_scope_incomplete"
+                    if validation_report["available"]
+                    else "insufficient_walk_forward_validation"
+                )
             else:
-                split = max(5, len(ordered) // 5)
-                recent, older = ordered[:split], ordered[split:]
-                if len(older) < 5:
-                    accepted = False
-                    decision_reason = "insufficient_chronological_training_rows"
-                else:
-                    probe = DixonColesModel(
-                        xi=champion_model.xi,
-                        l2_reg=champion_model.l2_reg,
-                        rho=champion_model.rho,
+                aggregate = validation_report["aggregate"]
+                candidate_aggregate = aggregate["candidate"]
+                holdout_loss = candidate_aggregate["one_x_two"]["log_loss"]
+                holdout_loss_std = candidate_aggregate["one_x_two"].get("log_loss_std")
+                holdout_samples = candidate_aggregate.get("sample_size")
+                baseline_loss = aggregate["empirical_baseline"]["one_x_two"]["log_loss"]
+                accepted = (
+                    np.isfinite(holdout_loss)
+                    and np.isfinite(baseline_loss)
+                    and holdout_loss <= baseline_loss + 0.03
+                )
+                incumbent_comparison = validation_report["production_champion_comparison"]
+                if accepted and incumbent_comparison["available"]:
+                    incumbent_loss = aggregate["production_champion"]["one_x_two"]["log_loss"]
+                    accepted = holdout_loss <= incumbent_loss + 0.03
+                rejection_reason = "walk_forward_rejected"
+                # Dernier verrou : le candidat doit battre le log loss mesuré
+                # du modèle réellement servi, à la tolérance de bruit près.
+                if (
+                    served_model_log_loss is not None
+                    and np.isfinite(served_model_log_loss)
+                    and np.isfinite(holdout_loss)
+                ):
+                    served_loss_tolerance = served_model_tolerance(
+                        holdout_loss_std,
+                        holdout_samples,
+                        served_model_log_loss_std,
+                        served_model_log_loss_samples,
                     )
-                    try:
-                        probe.fit(older)
-                        holdout_loss = probe.mean_1n2_log_loss(recent)
-                        # Compare against a prior estimated from the training
-                        # fold only. The fitted champion may already contain
-                        # these holdout matches, so scoring it here would leak
-                        # the answers into the validation baseline.
-                        outcome_counts = np.ones(3, dtype=float)  # Laplace smoothing
-                        for row in older:
-                            outcome_index = (
-                                0 if row.home_goals > row.away_goals
-                                else 2 if row.home_goals < row.away_goals
-                                else 1
-                            )
-                            outcome_counts[outcome_index] += 1
-                        baseline_probabilities = outcome_counts / outcome_counts.sum()
-                        outcome_indices = [
-                            (
-                                0 if row.home_goals > row.away_goals
-                                else 2 if row.home_goals < row.away_goals
-                                else 1
-                            )
-                            for row in recent
-                        ]
-                        baseline_loss = float(-np.mean(np.log(baseline_probabilities[outcome_indices])))
-                        accepted = (
-                            np.isfinite(holdout_loss)
-                            and np.isfinite(baseline_loss)
-                            and holdout_loss <= baseline_loss + 0.03
-                        )
-                        decision_reason = "chronological_holdout_accepted" if accepted else "chronological_holdout_rejected"
-                    except (RuntimeError, ValueError, FloatingPointError):
-                        accepted = False
-                        decision_reason = "chronological_holdout_failed"
+                if (
+                    accepted
+                    and served_model_log_loss is not None
+                    and np.isfinite(served_model_log_loss)
+                    and np.isfinite(holdout_loss)
+                    and holdout_loss > served_model_log_loss + served_loss_tolerance
+                ):
+                    accepted = False
+                    rejection_reason = "candidate_worse_than_served_model"
+                decision_reason = (
+                    "walk_forward_accepted" if accepted else rejection_reason
+                )
+                validation_report["served_model_comparison"] = {
+                    "available": served_model_log_loss is not None,
+                    "served_model_log_loss": served_model_log_loss,
+                    "served_model_holdout_matches": served_model_log_loss_samples,
+                    "candidate_log_loss": holdout_loss,
+                    "noise_tolerance": served_loss_tolerance,
+                    "kept_served_model": not accepted
+                    and decision_reason == "candidate_worse_than_served_model",
+                }
+        if holdout_loss is None and validation_report.get("available"):
+            # Premier entraînement (ou passage forcé) : la validation
+            # walk-forward existe déjà. On retient son log loss pour que le
+            # prochain candidat soit comparé au modèle réellement servi.
+            aggregate = validation_report.get("aggregate") or {}
+            candidate_metrics = (aggregate.get("candidate") or {})
+            candidate_loss = (candidate_metrics.get("one_x_two") or {}).get("log_loss")
+            if isinstance(candidate_loss, (int, float)) and np.isfinite(candidate_loss):
+                holdout_loss = float(candidate_loss)
+                served_model_log_loss_samples = int(
+                    candidate_metrics.get("sample_size") or 0
+                ) or None
+                baseline_metrics = (aggregate.get("empirical_baseline") or {})
+                baseline_loss = (baseline_metrics.get("one_x_two") or {}).get("log_loss")
         if accepted:
             champion_model.fit(training_rows)
+            # Seul un modèle promu fixe la nouvelle référence de comparaison.
+            if holdout_loss is not None and np.isfinite(holdout_loss):
+                served_model_log_loss = float(holdout_loss)
+                promoted_metrics = (
+                    validation_report.get("aggregate", {}).get("candidate", {})
+                )
+                served_model_log_loss_samples = int(
+                    promoted_metrics.get("sample_size") or 0
+                ) or None
+                promoted_std = (promoted_metrics.get("one_x_two") or {}).get(
+                    "log_loss_std"
+                )
+                served_model_log_loss_std = (
+                    float(promoted_std)
+                    if isinstance(promoted_std, (int, float))
+                    and np.isfinite(promoted_std)
+                    else None
+                )
+            elif req.force:
+                # Un entraînement forcé n'est pas mesuré : garder l'ancienne
+                # référence ferait comparer les candidats suivants au modèle
+                # qui vient d'être remplacé.
+                served_model_log_loss = None
+                served_model_log_loss_samples = None
+                served_model_log_loss_std = None
         else:
             # Keep the complete champion state. Updating Elo, specialists, xG,
             # period shares, or its training hash from a rejected candidate
@@ -425,9 +616,13 @@ def train(req: TrainRequest):
                 "decision_reason": decision_reason,
                 "holdout_log_loss": holdout_loss,
                 "baseline_log_loss": baseline_loss,
+                "served_model_log_loss": served_model_log_loss,
+                "served_model_log_loss_tolerance": served_loss_tolerance,
+                "validation_report": validation_report,
                 "match_count": len(training_rows),
                 "team_count": len(champion_model.team_match_counts),
                 "training_hash": champion_model.training_hash,
+                "artifact_hash": artifact_digest(),
                 "models": {
                     "dixon_coles": {
                         "trained": champion_model.is_fitted,
@@ -501,6 +696,7 @@ def train(req: TrainRequest):
     champion_model.training_hash = hashlib.sha256(
         json.dumps([item.model_dump() for item in req.matches], sort_keys=True).encode('utf-8')
     ).hexdigest()
+    model_training_reference = validation_reference_time
     save_model_state()
     bootstrap_cache.clear()
     return {
@@ -509,9 +705,12 @@ def train(req: TrainRequest):
         "decision_reason": decision_reason,
         "holdout_log_loss": holdout_loss,
         "baseline_log_loss": baseline_loss,
+        "served_model_log_loss": served_model_log_loss,
+        "validation_report": validation_report,
         "match_count": len(training_rows),
         "team_count": len(champion_model.team_match_counts),
         "training_hash": champion_model.training_hash,
+        "artifact_hash": artifact_digest(),
         "models": {
             "dixon_coles": {
                 "trained": champion_model.is_fitted,
@@ -810,6 +1009,7 @@ def predict(req: PredictRequest):
         "matrix": {
             "max_goals": n,
             "truncated_mass": float(residual_mass),
+            "grid": [[round(float(cell), 6) for cell in row] for row in matrix],
         },
         "quality": {
             "score": req.quality_score,
@@ -843,6 +1043,33 @@ def markets_registry():
         "summary": registry_summary(),
         "families": FAMILIES,
         "markets": [definition.to_dict() for definition in MARKETS],
+    }
+
+
+@app.post("/v1/score-matrix", dependencies=[Depends(require_internal_secret)])
+def score_matrix(req: ScoreMatrixRequest) -> Dict[str, Any]:
+    """Grille de scores pour deux lambdas, sans recalcul de la prédiction.
+
+    Sert aux fiches de match déjà enregistrées : la grille n'est pas stockée en
+    base, mais elle se déduit exactement des lambdas enregistrés et du rho du
+    modèle servi. C'est la même fonction que celle utilisée par /v1/predict.
+    """
+    if not champion_model.is_fitted:
+        raise HTTPException(status_code=503, detail="Model is not fitted.")
+
+    matrix, residual_mass, n = compute_score_matrix(
+        req.lambda_home, req.lambda_away, champion_model.rho
+    )
+
+    return {
+        "model_version": MODEL_VERSION,
+        "lambda_home": req.lambda_home,
+        "lambda_away": req.lambda_away,
+        "matrix": {
+            "max_goals": n,
+            "truncated_mass": float(residual_mass),
+            "grid": [[round(float(cell), 6) for cell in row] for row in matrix],
+        },
     }
 
 
@@ -886,8 +1113,11 @@ def evaluate_predictions(req: EvaluateRequest):
 
     multiclass_ece = calculate_multiclass_ece(probability_rows, outcomes, n_bins=10, adaptive=True)
     ece = multiclass_ece["global_ece"]
-    sklearn_labels = ["HOME", "DRAW", "AWAY"]
-    sklearn_probabilities = np.asarray(probability_rows, dtype=float)
+    probability_column_by_label = {"HOME": 0, "DRAW": 1, "AWAY": 2}
+    sklearn_labels = sorted(probability_column_by_label)
+    sklearn_probabilities = np.asarray(probability_rows, dtype=float)[
+        :, [probability_column_by_label[label] for label in sklearn_labels]
+    ]
     outcome_aliases = {"1": "HOME", "N": "DRAW", "2": "AWAY"}
     sklearn_outcomes = np.asarray([
         outcome_aliases.get(str(outcome).upper(), str(outcome).upper())

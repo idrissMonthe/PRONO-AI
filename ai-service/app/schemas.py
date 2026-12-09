@@ -33,6 +33,13 @@ class QualityBlock(BaseModel):
 class MatrixMetaBlock(BaseModel):
     max_goals: int
     truncated_mass: float
+    # Grille score-par-score réellement utilisée, ligne = buts domicile.
+    grid: Optional[List[List[float]]] = None
+
+
+class ScoreMatrixRequest(BaseModel):
+    lambda_home: float = Field(ge=0.1, le=8.0)
+    lambda_away: float = Field(ge=0.1, le=8.0)
 
 
 class ScorePrediction(BaseModel):
@@ -206,7 +213,15 @@ class TrainResponse(BaseModel):
     decision_reason: Optional[str] = None
     holdout_log_loss: Optional[float] = None
     baseline_log_loss: Optional[float] = None
+    # Log loss du modèle actuellement servi : un candidat pire est refusé.
+    served_model_log_loss: Optional[float] = None
+    # Tolérance de bruit appliquée à cette comparaison.
+    served_model_log_loss_tolerance: Optional[float] = None
+    validation_report: Optional[Dict[str, Any]] = None
     match_count: int
     team_count: int
     training_hash: str
+    # SHA-256 du fichier d'état écrit juste après l'entraînement : c'est lui
+    # qu'on stocke dans model_versions.artifact_hash pour vérifier le modèle servi.
+    artifact_hash: Optional[str] = None
     models: Dict[str, TrainedModelStatus]

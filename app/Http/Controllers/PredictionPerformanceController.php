@@ -21,6 +21,9 @@ class PredictionPerformanceController extends Controller
         // elles ne font pas partie des statistiques de performance.
         $query = PredictionEvaluation::with(['match.homeTeam', 'match.awayTeam', 'match.league', 'prediction.modelVersion'])
             ->where('market_group', 'not like', '%_ALT%')
+            ->where('market_group', 'not like', '%corner%')
+            ->where('market_group', 'not like', '%card%')
+            ->where('market_group', 'not like', '%carton%')
             ->orderByDesc('evaluated_at_utc');
 
         if (! empty($data['status'])) {
@@ -31,7 +34,11 @@ class PredictionPerformanceController extends Controller
         }
 
         $evaluations = $query->paginate(30)->withQueryString();
-        $all = PredictionEvaluation::query()->whereIn('status', ['WON', 'LOST', 'PUSH']);
+        $all = PredictionEvaluation::query()
+            ->whereIn('status', ['WON', 'LOST', 'PUSH'])
+            ->where('market_group', 'not like', '%corner%')
+            ->where('market_group', 'not like', '%card%')
+            ->where('market_group', 'not like', '%carton%');
         $total = (clone $all)->whereIn('status', ['WON', 'LOST'])->count();
         $won = (clone $all)->where('status', 'WON')->count();
         $lost = (clone $all)->where('status', 'LOST')->count();
@@ -41,6 +48,9 @@ class PredictionPerformanceController extends Controller
         $marketStats = PredictionEvaluation::query()
             ->whereIn('status', ['WON', 'LOST'])
             ->where('market_group', 'not like', '%_ALT%')
+            ->where('market_group', 'not like', '%corner%')
+            ->where('market_group', 'not like', '%card%')
+            ->where('market_group', 'not like', '%carton%')
             ->selectRaw("market_group, COUNT(*) as total, SUM(CASE WHEN status = 'WON' THEN 1 ELSE 0 END) as won")
             ->groupBy('market_group')
             ->orderByDesc('total')

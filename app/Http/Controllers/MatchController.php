@@ -11,6 +11,7 @@ use App\Services\Prediction\MarketNormalizationService;
 use App\Services\Prediction\PredictionClient;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Http\Request;
 
 class MatchController extends Controller
@@ -402,7 +403,7 @@ class MatchController extends Controller
                         'ci95' => $prediction->intervals_json['ci95']['away'] ?? [],
                     ],
                 ],
-                'markets'         => $prediction->derived_markets_json ?? [],
+                'markets'         => $this->sanitizedDerivedMarkets($prediction->derived_markets_json ?? []),
                 'top_scores'      => $prediction->top_scores_json ?? [],
                 'quality'         => ['score' => (float) $prediction->quality_score, 'tier' => $prediction->quality_tier],
                 'confidence_tier' => $prediction->confidence_tier,
@@ -424,6 +425,18 @@ class MatchController extends Controller
         // La grille n'est affichée que si le moteur l'a réellement fournie.
         // Aucun xG de repli et aucun rho inventé ne servent à la reconstruire.
         $scoreMatrix = $this->providedScoreMatrix($predData);
+
+        // La grille n'est pas stockée avec la prédiction : elle se déduit des
+        // lambdas enregistrés par le même Dixon-Coles que la prédiction.
+        if ($scoreMatrix === null && $prediction && $prediction->home_lambda !== null && $prediction->away_lambda !== null) {
+            $homeLambda = round((float) $prediction->home_lambda, 4);
+            $awayLambda = round((float) $prediction->away_lambda, 4);
+            $scoreMatrix = Cache::remember(
+                'score-matrix:'.($prediction->model_version_id ?? 0).':'.$homeLambda.':'.$awayLambda,
+                now()->addHours(6),
+                fn () => $predictionClient->scoreMatrix($homeLambda, $awayLambda)
+            );
+        }
 
         // ─────────────────────────────────────────────────────────────────────
         // TAB 3: COTES RÉELLES & DÉVIGEAGE (Shin / Multiplicatif)
@@ -632,6 +645,20 @@ class MatchController extends Controller
     private function providedScoreMatrix(array $predData): ?array
     {
         $matrix = $predData['score_matrix'] ?? null;
+
+        // Le service renvoie la grille dans `matrix.grid` ; `matrix` peut aussi
+        // être la grille brute. On accepte les deux formes et l'ancienne clé.
+        if (! is_array($matrix) || $matrix === []) {
+            $meta = $predData['matrix'] ?? null;
+            if (is_array($meta)) {
+                if (isset($meta['grid']) && is_array($meta['grid'])) {
+                    $matrix = $meta['grid'];
+                } elseif (array_is_list($meta) && $meta !== []) {
+                    $matrix = $meta;
+                }
+            }
+        }
+
         if (! is_array($matrix) || $matrix === []) {
             return null;
         }
@@ -682,5 +709,52 @@ class MatchController extends Controller
             'bookmaker' => $odd->source === 'the-odds-api' ? ($odd->bookmaker?->name ?? 'The Odds API') : 'Historique local',
             'updated_at' => $odd->snapshot_time_utc ? Carbon::parse($odd->snapshot_time_utc)->timezone($timezone)->format('d/m/Y H:i') : null,
         ];
+    }
+
+    /**
+     * Masque les marchés retirés (tirs, fautes, corners, cartons) dans les
+     * données dérivées exposées à la modale, même sur d'anciens enregistrements.
+     */
+    private function sanitizedDerivedMarkets(array $markets): array
+    {
+        $retired = static fn ($market, $family = null): bool => MarketNormalizationService::isRetiredMarket(
+            is_string($market) ? $market : null,
+            is_string($family) ? $family : null
+        );
+
+        foreach (array_keys($markets) as $key) {
+            if (is_string($key) && $retired($key, $key)) {
+                unset($markets[$key]);
+            }
+        }
+
+        if (is_array($markets['market_predictions'] ?? null)) {
+            $markets['market_predictions'] = array_values(array_filter(
+                $markets['market_predictions'],
+                fn ($item): bool => ! is_array($item) || ! $retired($item['market_id'] ?? null, $item['family'] ?? null)
+            ));
+        }
+
+        if (is_array($markets['market_categories'] ?? null)) {
+            foreach ($markets['market_categories'] as $tier => $items) {
+                if (! is_array($items)) {
+                    continue;
+                }
+                $markets['market_categories'][$tier] = array_values(array_filter(
+                    $items,
+                    fn ($item): bool => ! is_array($item) || ! $retired($item['market_id'] ?? null, $item['family'] ?? null)
+                ));
+            }
+        }
+
+        if (is_array($markets['market_coverage']['families'] ?? null)) {
+            foreach (array_keys($markets['market_coverage']['families']) as $family) {
+                if ($retired(null, (string) $family)) {
+                    unset($markets['market_coverage']['families'][$family]);
+                }
+            }
+        }
+
+        return $markets;
     }
 }

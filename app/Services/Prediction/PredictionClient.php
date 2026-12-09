@@ -17,7 +17,7 @@ class PredictionClient
     {
         $this->baseUrl = config('services.ai_service.url', env('AI_SERVICE_URL', 'http://127.0.0.1:8001'));
         $this->secret = config('services.ai_service.secret');
-        $this->timeout = 5;
+        $this->timeout = max(1, (int) config('services.ai_service.timeout', 15));
     }
 
     public function checkHealth(): bool
@@ -79,6 +79,38 @@ class PredictionClient
         throw new RuntimeException('AI Service prediction failed with HTTP '.$response->status().'.');
     }
 
+    /**
+     * Grille de scores pour deux lambdas déjà enregistrés. Aucun recalcul de
+     * marché : le service applique le même Dixon-Coles que la prédiction.
+     */
+    public function scoreMatrix(float $lambdaHome, float $lambdaAway): ?array
+    {
+        if (empty($this->secret)) {
+            return null;
+        }
+
+        try {
+            $response = Http::timeout(5)
+                ->withHeaders(['X-Service-Secret' => $this->secret])
+                ->post("{$this->baseUrl}/v1/score-matrix", [
+                    'lambda_home' => $lambdaHome,
+                    'lambda_away' => $lambdaAway,
+                ]);
+
+            if ($response->successful()) {
+                $grid = $response->json('matrix.grid');
+
+                return is_array($grid) && $grid !== [] ? $grid : null;
+            }
+
+            Log::warning('AI Service score matrix non-200 response', ['status' => $response->status()]);
+        } catch (Exception $e) {
+            Log::warning('AI Service score matrix failed: '.$e->getMessage());
+        }
+
+        return null;
+    }
+
     public function devig(array $odds, string $method = 'shin'): array
     {
         try {
@@ -132,6 +164,32 @@ class PredictionClient
         }
 
         throw new RuntimeException('Le service d’évaluation est indisponible.');
+    }
+
+    /**
+     * Version, hash d'entraînement et hash d'artefact du modèle réellement servi.
+     */
+    public function modelInfo(): ?array
+    {
+        if (empty($this->secret)) {
+            return null;
+        }
+
+        try {
+            $response = Http::timeout($this->timeout)
+                ->withHeaders(['X-Service-Secret' => $this->secret])
+                ->get("{$this->baseUrl}/v1/model/info");
+
+            if ($response->successful()) {
+                $payload = $response->json();
+
+                return is_array($payload) ? $payload : null;
+            }
+        } catch (Exception $e) {
+            Log::warning('AI Service model info failed: '.$e->getMessage());
+        }
+
+        return null;
     }
 
     public function train(array $matches, bool $force = false): array

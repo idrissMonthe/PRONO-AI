@@ -249,16 +249,15 @@ class PredictionRevisionServiceTest extends TestCase
         ]);
         $result['market_categories'] = [
             'prudent' => [[
-                'market_id' => 'total_corners',
-                'market_name' => 'Total de corners Over/Under',
-                'family' => 'corners',
-                'selection' => 'over:8.5',
-                'selection_label' => 'Plus de 8,5 corners',
-                'line' => 8.5,
-                'probability' => 0.68,
-                'coverage' => 'partial',
-                'reliability' => 0.71,
-                'market_status' => 'conditional',
+                'market_id' => 'double_chance',
+                'market_name' => 'Double chance',
+                'family' => 'result',
+                'selection' => '1X',
+                'selection_label' => 'Domicile ou nul',
+                'probability' => 0.78,
+                'coverage' => 'full',
+                'reliability' => 0.78,
+                'market_status' => 'supported',
             ]],
             'equilibre' => [],
             'audacieux' => [],
@@ -268,8 +267,8 @@ class PredictionRevisionServiceTest extends TestCase
         $review = $service->review($result, ['quality_score' => 85]);
 
         $this->assertSame(PredictionRevisionService::STATUS_VALIDATED, $review['review_status']);
-        $this->assertSame('total_corners', $service->publishedCandidate($review)['market']);
-        $this->assertSame('Plus de 8,5 corners', $service->storedReview($review)['published_selection']['label']);
+        $this->assertSame('double_chance', $service->publishedCandidate($review)['market']);
+        $this->assertSame('Domicile ou nul', $service->storedReview($review)['published_selection']['label']);
         // Le candidat Python d'origine reste consultable séparément.
         $this->assertSame('1N2', $service->storedReview($review)['python']['market']);
     }
@@ -279,5 +278,59 @@ class PredictionRevisionServiceTest extends TestCase
         $this->assertSame('Validé par le moteur local', PredictionRevisionService::statusLabel(PredictionRevisionService::STATUS_VALIDATED));
         $this->assertSame('Non validé', PredictionRevisionService::statusLabel(PredictionRevisionService::STATUS_WITHOUT_ALTERNATIVE));
         $this->assertSame('Non évalué (revue indisponible)', PredictionRevisionService::statusLabel(PredictionRevisionService::STATUS_FAILED));
+    }
+
+    public function test_trivial_and_over_ceiling_classified_selections_are_skipped_and_under_2_5_team_total_does_not_dominate(): void
+    {
+        $result = $this->predictionResult([
+            '1N2' => ['home' => 0.62, 'draw' => 0.23, 'away' => 0.15],
+            'double_chance' => ['1X' => 0.78, 'X2' => 0.38, '12' => 0.77],
+            'team_totals' => ['home' => ['under_2_5' => 0.80, 'over_0_5' => 0.75]],
+        ]);
+        $result['market_categories'] = [
+            'prudent' => [
+                [
+                    'market_id' => 'team_total_goals',
+                    'family' => 'goals',
+                    'selection' => 'home:over_0_5',
+                    'line' => 0.5,
+                    'probability' => 0.75,
+                    'coverage' => 'full',
+                    'reliability' => 0.75,
+                    'market_status' => 'supported',
+                ],
+                [
+                    'market_id' => 'totals',
+                    'family' => 'goals',
+                    'selection' => 'over_1_5',
+                    'line' => 1.5,
+                    'probability' => 0.84,
+                    'coverage' => 'full',
+                    'reliability' => 0.75,
+                    'market_status' => 'supported',
+                ],
+                [
+                    'market_id' => 'double_chance',
+                    'family' => 'result',
+                    'selection' => '1X',
+                    'probability' => 0.78,
+                    'coverage' => 'full',
+                    'reliability' => 0.75,
+                    'market_status' => 'supported',
+                ],
+            ],
+            'equilibre' => [],
+            'audacieux' => [],
+        ];
+
+        $service = $this->service();
+        $review = $service->review($result, ['quality_score' => 85]);
+        $published = $service->publishedCandidate($review);
+
+        $this->assertNotNull($published);
+        $this->assertSame('double_chance', $published['market']);
+        $this->assertSame('1X', $published['selection']);
+        $this->assertLessThanOrEqual(0.82, (float) $published['probability']);
+        $this->assertNotSame('team_totals', $review['python_candidate']['market']);
     }
 }

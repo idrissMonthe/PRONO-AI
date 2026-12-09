@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\FootballMatch;
+use App\Models\ModelVersion;
 use App\Models\TeamMatchStat;
 use App\Services\Prediction\PredictionClient;
 use Carbon\Carbon;
@@ -74,6 +75,7 @@ class TrainPredictionModelCommand extends Command
             }
 
             $result = $predictionClient->train($matches, $forced);
+            $this->renderValidationScope($result['validation_report'] ?? null);
             if (! ($result['accepted'] ?? true)) {
                 $this->warn('Candidat rejeté : le modèle existant a été conservé ('.($result['decision_reason'] ?? 'validation chronologique non concluante').').');
                 if (isset($result['holdout_log_loss'], $result['baseline_log_loss'])) {
@@ -81,6 +83,21 @@ class TrainPredictionModelCommand extends Command
                         'Log loss chronologique : candidat %.4f · référence Laplace du pli d’entraînement %.4f.',
                         (float) $result['holdout_log_loss'],
                         (float) $result['baseline_log_loss'],
+                    ));
+                }
+                if (isset($result['served_model_log_loss'], $result['holdout_log_loss'])) {
+                    $tolerance = $result['served_model_log_loss_tolerance'] ?? null;
+                    $this->line(sprintf(
+                        'Modèle servi conservé : candidat %.4f · modèle servi %.4f%s.',
+                        (float) $result['holdout_log_loss'],
+                        (float) $result['served_model_log_loss'],
+                        is_numeric($tolerance)
+                            ? sprintf(
+                                ' · tolérance de bruit ± %.4f (rejet au-delà de %.4f)',
+                                (float) $tolerance,
+                                (float) $result['served_model_log_loss'] + (float) $tolerance,
+                            )
+                            : '',
                     ));
                 }
 
@@ -118,10 +135,78 @@ class TrainPredictionModelCommand extends Command
                 ));
             }
             $this->line("Hash d’entraînement : {$result['training_hash']}");
+            $this->recordModelHashes($predictionClient, $result);
+
             return self::SUCCESS;
         } catch (Throwable $e) {
             $this->error('Échec de l’entraînement : '.$e->getMessage());
             return self::FAILURE;
+        }
+    }
+
+    /** Affiche clairement ce que le rapport walk-forward mesure et exclut. */
+    private function renderValidationScope(mixed $report): void
+    {
+        if (! is_array($report)) {
+            $this->warn('Rapport walk-forward absent : la portée de validation ne peut pas être vérifiée.');
+
+            return;
+        }
+
+        $scope = $report['forecast_scope'] ?? [];
+        $validated = $scope['validated_components'] ?? [];
+        $excluded = $scope['excluded_components'] ?? [];
+        $this->line('Portée validée : '.($validated ? implode(', ', $validated) : 'non précisée').'.');
+        $this->line('Composants hors validation : '.($excluded ? implode(', ', $excluded) : 'aucun déclaré').'.');
+
+        if (($report['available'] ?? false) !== true) {
+            $this->warn('Validation chronologique indisponible : '.($report['reason'] ?? 'cause non précisée').'.');
+        }
+
+        if (($report['promotion_eligible'] ?? true) !== true) {
+            $this->warn('Promotion bloquée : '.($report['promotion_block_reason'] ?? 'la validation ne couvre pas toute la prédiction publiée').'.');
+        }
+    }
+
+    /**
+     * Trace le modèle réellement servi : data_hash (les données d'entraînement)
+     * et artifact_hash (le fichier d'état écrit par le service). La comparaison
+     * avec /v1/model/info permet de détecter un artefact plus ancien que la base.
+     */
+    private function recordModelHashes(PredictionClient $predictionClient, array $result): void
+    {
+        $info = $predictionClient->modelInfo();
+        $versionName = (string) ($info['version'] ?? 'M3_MARKET_SPECIALISTS_v6');
+        $trainingHash = $result['training_hash'] ?? ($info['training_hash'] ?? null);
+        $artifactHash = $result['artifact_hash'] ?? ($info['artifact_hash'] ?? null);
+
+        if (! is_string($trainingHash) || $trainingHash === '') {
+            $this->warn('Hash d’entraînement absent : la version en base n’a pas été mise à jour.');
+
+            return;
+        }
+
+        $model = ModelVersion::firstOrCreate(
+            ['version_name' => $versionName],
+            ['family' => 'hybrid', 'algorithm' => 'Dixon-Coles + marché calibré', 'status' => 'candidate']
+        );
+
+        $attributes = ['data_hash' => $trainingHash];
+        if (is_string($artifactHash) && $artifactHash !== '') {
+            $attributes['artifact_hash'] = $artifactHash;
+        }
+        $model->forceFill($attributes)->save();
+
+        $this->line("Modèle servi : {$versionName} — data_hash enregistré dans model_versions.");
+        if (! isset($attributes['artifact_hash'])) {
+            $this->warn('Hash d’artefact indisponible : impossible de vérifier le fichier servi.');
+
+            return;
+        }
+
+        $this->line("Hash d’artefact : {$attributes['artifact_hash']}");
+        if (isset($info['artifact_hash']) && $info['artifact_hash'] !== $attributes['artifact_hash']) {
+            $this->warn('Le hash relu via /v1/model/info diffère de celui du train : artefact suspect.');
         }
     }
 }

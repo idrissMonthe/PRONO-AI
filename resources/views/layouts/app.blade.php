@@ -33,6 +33,9 @@
 </head>
 <body class="bg-canvas text-ink min-h-screen flex flex-col font-sans antialiased selection:bg-bronze/30 selection:text-ink overflow-x-hidden">
 
+    <!-- Halo décoratif qui suit le curseur (masqué si mouvement réduit). -->
+    <div id="cursor-spotlight" aria-hidden="true"></div>
+
     <!-- En-tête Global (CDC Section 4.1) -->
     <header class="site-header border-b border-line bg-card sticky top-0 z-30 px-4 sm:px-6 py-2.5 flex items-center justify-between">
         <div class="flex items-center space-x-3">
@@ -158,7 +161,7 @@
         </div>
     </aside>
 
-    <div class="flex flex-1 min-w-0">
+    <div class="relative z-10 flex flex-1 min-w-0">
         <!-- Navigation Latérale Bureau (CDC Section 3.7) -->
         <aside class="site-nav hidden lg:flex w-56 border-r border-line bg-card flex-col p-3 shrink-0">
             <nav class="space-y-1">
@@ -225,13 +228,21 @@
     </div>
 
     <!-- Bannière Éthique & Jeu Responsable Obligatoire (CDC 28.2) -->
-    <footer class="site-footer border-t border-line bg-card px-4 sm:px-6 py-2.5 text-[10px] text-ink-muted flex items-center justify-center sm:justify-between gap-2 text-center sm:text-left">
+    <footer class="site-footer relative z-10 border-t border-line bg-card px-4 sm:px-6 py-2.5 text-[10px] text-ink-muted flex items-center justify-center sm:justify-between gap-2 text-center sm:text-left">
         <div class="flex flex-col sm:flex-row items-center sm:space-x-2 gap-1">
             <span class="text-bronze font-semibold shrink-0">Note :</span>
             <span>Les probabilités ne sont pas des certitudes; aucune mise réelle n’est effectuée.</span>
         </div>
         <a href="{{ route('settings.index') }}" class="hidden sm:inline mono text-ink-muted/70 hover:text-ink">Diagnostic</a>
     </footer>
+
+    <!-- Remontée rapide sur les pages longues -->
+    <button id="back-to-top" type="button" aria-label="Remonter en haut de la page" title="Remonter en haut"
+        class="fixed bottom-5 right-5 z-40 inline-flex h-10 w-10 items-center justify-center rounded-full border border-line bg-card/90 text-ink-muted shadow-lg backdrop-blur hover:text-bronze hover:border-bronze">
+        <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7"></path>
+        </svg>
+    </button>
 
     <!-- Script de gestion du tiroir mobile -->
     <script>

@@ -69,4 +69,25 @@ Une hiérarchie partielle (pente par compétition sur un modèle commun) serait 
 
 - `XG_ADJUSTMENT_WEIGHT` reste désactivé : aucun gain statistiquement démontré n'a été observé (p = 0,565 sur le test de Diebold-Mariano précédent).
 - Un ajustement échoué ne remplace jamais un modèle valide : les paramètres ne sont commités qu'après validation complète.
-- Le contrôle chronologique (`probe` sur les rencontres récentes) peut refuser un réentraînement et conserver les paramètres précédents.
+- Avant un réentraînement non forcé, `/v1/train` utilise désormais trois fenêtres chronologiques expansives, en gardant ensemble les rencontres d'une même date. Il faut au moins 30 dates distinctes et 10 rencontres d'entraînement initiales ; sinon un candidat existant est refusé pour évaluation insuffisante.
+- Le rapport `validation_report` donne les métriques par pli et agrégées pour 1N2 (log-loss, Brier, RPS, ECE), plus/moins 2,5, BTTS et score exact. Il compare le pipeline Dixon-Coles + spécialistes + Elo + forme récente aux probabilités Dixon-Coles seules et à des fréquences lissées calculées exclusivement sur le pli d'entraînement.
+- Le modèle incumbent est évalué en le réentraînant sur son historique daté, strictement antérieur au cutoff de chaque pli. Les artefacts plus anciens sans date de référence ne permettent pas cette comparaison ; le rapport le marque indisponible plutôt que de noter un champion qui aurait déjà vu les résultats du holdout. La première date de référence est persistée au prochain entraînement accepté.
+- Le payload d'entraînement ne contient pas les cotes historiques : la comparaison aux cotes de clôture est donc explicitement indisponible. Si `XG_ADJUSTMENT_WEIGHT` est supérieur à zéro, la promotion automatique est bloquée car cette version du validateur ne rejoue pas l'ajustement xG. `--force` conserve son rôle de contournement explicite.
+
+## 7. Comparaison 5 000 vs 8 609 matchs et décision de restauration
+
+Deux entraînements ont été comparés sur la même journée, avec le même protocole walk-forward :
+
+| Limite | Matchs | Équipes | Log loss candidat | Référence Laplace | `data_hash` | Décision |
+|---|---|---|---|---|---|---|
+| `--limit=5000` | 5 000 | 317 | **1,0166** | 1,0696 | `2a482513f78c0755a81e80301814cb7cf3cdda4327b7386fdd1e9ea49fcc945d` | modèle restauré |
+| `--limit=9000` | 8 609 | 343 | 1,0314 | 1,0718 | `51ef070f74f5a2d59ac982f6760bcd208d9133814f17eb0d2ab809a213ddbf80` | écarté |
+
+**Décision : restaurer le modèle à 5 000 matchs.** Le modèle à 8 609 matchs avait remplacé le modèle 5 000 alors que son log loss est plus mauvais (+0,0148). Ajouter de l'historique plus ancien a dégradé la prévision sur les plis récents ; le volume seul ne suffit donc pas à choisir la limite.
+
+Deux réserves restent associées à ce chiffre :
+
+- Les deux runs n'ont pas les mêmes plis (ils dépendent de leur propre jeu de données) et la référence Laplace diffère : ce n'est pas une comparaison appariée. Un harnais à folds figés est nécessaire pour trancher la limite de données.
+- La restauration a été appliquée par `oracle:train-model --limit=5000`, puis un garde-fou a été ajouté : `/v1/train` refuse désormais un candidat dont le log loss est pire que celui du modèle servi (`candidate_worse_than_served_model`) et conserve l'état du modèle en service. Ce log loss de référence est stocké avec le modèle (`served_model_log_loss`, `served_model_log_loss_std`). La comparaison applique une tolérance de bruit : les deux mesures viennent de plis différents, donc le rejet exige un écart supérieur à `sqrt(σ²_candidat/n_candidat + σ²_servi/n_servi)`. Sans dispersion connue (ancien état persisté), la tolérance plancher est 0,005. Un entraînement forcé n'est pas mesuré : il efface cette référence, sinon les candidats suivants seraient comparés au modèle qui vient d'être remplacé.
+
+Après la restauration, un nouvel entraînement 5 000 le 2026-12-08 a produit le modèle servi (`data_hash` `d330aeee9fd338aed3d5d4cde04182b13a61982086edcbfa87adb58ca9cb65f1`, log loss 1,0174, 2 704 matchs de holdout). Le candidat à 8 616 matchs du même jour (1,0318) a été refusé par ce garde-fou et le modèle servi n'a pas changé.

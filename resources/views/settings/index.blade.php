@@ -29,13 +29,24 @@
 
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
                 <!-- Statut de la Chaîne -->
+                @php
+                    $integrityStatus = $integrity['status'] ?? 'not_run';
+                @endphp
                 <div class="p-4 rounded bg-element border border-line space-y-2">
                     <div class="text-ink-muted">Intégrité des analyses</div>
-                    <div class="text-lg font-bold text-success flex items-center gap-2">
-                        <span class="w-2.5 h-2.5 rounded-full bg-success"></span>
-                        {{ $integrity['status'] === 'valid' ? 'Intégrité vérifiée' : 'Intégrité à vérifier' }}
+                    <div class="text-lg font-bold flex items-center gap-2 {{ $integrityStatus === 'valid' ? 'text-success' : ($integrityStatus === 'compromised' ? 'text-danger' : 'text-ink-muted') }}">
+                        <span class="w-2.5 h-2.5 rounded-full {{ $integrityStatus === 'valid' ? 'bg-success' : ($integrityStatus === 'compromised' ? 'bg-danger' : 'bg-ink-muted') }}"></span>
+                        {{ $integrityStatus === 'valid' ? 'Intégrité vérifiée' : ($integrityStatus === 'compromised' ? 'Intégrité compromise' : 'Non vérifiée') }}
                     </div>
-                    <div class="text-[10px] text-ink-muted">{{ $integrity['total_blocks'] }} analyse(s) contrôlée(s)</div>
+                    <div class="text-[10px] text-ink-muted">
+                        {{ $integrity['total_blocks'] }} analyse(s) contrôlée(s)
+                        @if($integrityStatus === 'not_run')
+                            · lancez la vérification avec le bouton ci-dessus
+                        @endif
+                    </div>
+                    @if(!empty($integrity['checked_at']))
+                        <div class="text-[10px] text-ink-muted">Dernière vérification : {{ \Carbon\Carbon::parse($integrity['checked_at'])->timezone('Africa/Douala')->format('d/m/Y \à H:i') }}</div>
+                    @endif
                 </div>
 
                 <!-- FastAPI Service IA -->

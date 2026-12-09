@@ -713,13 +713,32 @@ class PredictionRevisionService
             return null;
         }
 
-        // Exclusion stricte des marchés sans données, insuffisants ou à fiabilité sous 0.35
+        // Exclusion stricte des marchés sans données, insuffisants, à fiabilité sous 0.35
+        // ou des lignes triviales (0.5 / 5.5 / under 4.5) qui n'apportent aucune valeur.
+        $isTrivialLine = static function (array $c): bool {
+            $m = strtolower(trim((string) ($c['market'] ?? '')));
+            $s = strtolower(trim((string) ($c['selection'] ?? '')));
+            $line = isset($c['line']) && is_numeric($c['line']) ? (float) $c['line'] : null;
+
+            if (in_array($m, ['totals', 'total_goals'], true)) {
+                return in_array($line, [0.5, 5.5], true)
+                    || in_array($s, ['over_0_5', 'under_0_5', 'over_5_5', 'under_5_5', 'under_4_5'], true);
+            }
+            if (in_array($m, ['team_totals', 'team_total_goals'], true)) {
+                return in_array($line, [0.5, 5.5], true)
+                    || (bool) preg_match('/^(home|away)[_:](over|under)[_:](0[._]5|5[._]5)$/i', $s);
+            }
+
+            return false;
+        };
+
         $validCandidates = array_values(array_filter(
             $candidates,
             fn (array $c): bool => ($c['coverage'] ?? 'full') !== 'none'
                 && ! in_array($c['market_status'] ?? 'supported', ['insufficient', 'unsupported'], true)
                 && (float) ($c['reliability'] ?? 0.50) >= 0.35
                 && ! MarketNormalizationService::isRetiredMarket($c['market'] ?? null, $c['family'] ?? null)
+                && ! $isTrivialLine($c)
         ));
 
         if ($validCandidates === []) {
@@ -736,9 +755,10 @@ class PredictionRevisionService
         $eligibleBase = $preferred !== [] ? $preferred : $validCandidates;
 
         $floor = (float) config('services.hybrid_prediction.publish_probability_floor', 0.50);
-        $ceiling = (float) config('services.hybrid_prediction.publish_probability_ceiling', 0.88);
+        $ceiling = (float) config('services.hybrid_prediction.publish_probability_ceiling', 0.82);
 
-        // Sélection du pool dans une bande de probabilité, avec repli progressif.
+        // Sélection du pool dans une bande de probabilité, avec repli progressif
+        // qui respecte le plafond de publication dès qu'un candidat <= $ceiling existe.
         $withinBand = function (array $candidates) use ($floor, $ceiling): array {
             $inBand = array_values(array_filter(
                 $candidates,
@@ -749,12 +769,12 @@ class PredictionRevisionService
                 return $inBand;
             }
 
-            $aboveFloor = array_values(array_filter(
+            $belowCeiling = array_values(array_filter(
                 $candidates,
-                fn (array $c): bool => (float) $c['probability'] >= $floor
+                fn (array $c): bool => (float) $c['probability'] <= $ceiling
             ));
 
-            return $aboveFloor !== [] ? $aboveFloor : $candidates;
+            return $belowCeiling !== [] ? $belowCeiling : $candidates;
         };
 
         // Dépriorisation des marchés de période (totaux et BTTS par mi-temps,
@@ -804,7 +824,30 @@ class PredictionRevisionService
             // aucun autre marché n'est disponible.
             $lowPriorityPenalty = MarketNormalizationService::isLowPriorityMarket($c['market'] ?? '', $c['family'] ?? null) ? -0.30 : 0.0;
 
-            return (0.45 * $prob) + (0.35 * $rel) + (0.15 * $cov) + $evBonus + $lowPriorityPenalty;
+            // Pénalisation des lignes défensives à haute probabilité sans cote
+            // bookmaker réelle (ex: équipe -2,5 buts, match -3,5 buts) pour éviter
+            // qu'elles n'écrasent 1N2, Double chance, BTTS et Total buts 1,5/2,5.
+            $defensiveBiasPenalty = 0.0;
+            if (($c['odds_source'] ?? '') !== 'bookmaker') {
+                $m = strtolower((string) ($c['market'] ?? ''));
+                $s = strtolower((string) ($c['selection'] ?? ''));
+                $line = isset($c['line']) && is_numeric($c['line']) ? (float) $c['line'] : null;
+                if (in_array($m, ['team_totals', 'team_total_goals'], true)) {
+                    $isHighUnder = str_contains($s, 'under_2_5') || str_contains($s, 'under_2.5')
+                        || ($line !== null && $line >= 2.5 && str_contains($s, 'under'));
+                    if ($isHighUnder) {
+                        $defensiveBiasPenalty = -0.11;
+                    }
+                } elseif (in_array($m, ['totals', 'total_goals'], true)) {
+                    $isHighUnder = str_contains($s, 'under_3_5') || str_contains($s, 'under_4_5')
+                        || ($line !== null && $line >= 3.5 && str_contains($s, 'under'));
+                    if ($isHighUnder) {
+                        $defensiveBiasPenalty = -0.08;
+                    }
+                }
+            }
+
+            return (0.45 * $prob) + (0.35 * $rel) + (0.15 * $cov) + $evBonus + $lowPriorityPenalty + $defensiveBiasPenalty;
         };
 
         usort($pool, fn (array $a, array $b): int => $scoreFn($b) <=> $scoreFn($a));
@@ -1089,6 +1132,8 @@ class PredictionRevisionService
             is_array($categories['equilibre'] ?? null) ? $categories['equilibre'] : [],
         );
 
+        $ceiling = (float) config('services.hybrid_prediction.publish_probability_ceiling', 0.82);
+
         foreach ($items as $item) {
             if (! is_array($item)
                 || empty($item['market_id'])
@@ -1097,6 +1142,29 @@ class PredictionRevisionService
                 continue;
             }
             if (MarketNormalizationService::isRetiredMarket($item['market_id'] ?? null, $item['family'] ?? null)) {
+                continue;
+            }
+            if (($item['coverage'] ?? 'full') === 'none'
+                || in_array($item['market_status'] ?? 'supported', ['insufficient', 'unsupported'], true)
+                || (is_numeric($item['reliability'] ?? null) && (float) $item['reliability'] < 0.35)) {
+                continue;
+            }
+            $prob = (float) $item['probability'];
+            if ($prob > $ceiling) {
+                continue;
+            }
+
+            $m = strtolower(trim((string) $item['market_id']));
+            $s = strtolower(trim((string) $item['selection']));
+            $line = isset($item['line']) && is_numeric($item['line']) ? (float) $item['line'] : null;
+            if (in_array($m, ['totals', 'total_goals'], true)
+                && (in_array($line, [0.5, 5.5], true)
+                    || in_array($s, ['over_0_5', 'under_0_5', 'over_5_5', 'under_5_5', 'under_4_5'], true))) {
+                continue;
+            }
+            if (in_array($m, ['team_totals', 'team_total_goals'], true)
+                && (in_array($line, [0.5, 5.5], true)
+                    || preg_match('/^(home|away)[_:](over|under)[_:](0[._]5|5[._]5)$/i', $s))) {
                 continue;
             }
 

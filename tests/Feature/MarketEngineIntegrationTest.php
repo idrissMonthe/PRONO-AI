@@ -97,7 +97,7 @@ class MarketEngineIntegrationTest extends TestCase
     public function test_extended_markets_are_persisted_and_classified(): void
     {
         $match = $this->ingestMatch();
-        $corners = [
+        $retiredCorners = [
             'match_id' => (string) $match->id,
             'market_id' => 'total_corners',
             'market_name' => 'Total de corners Over/Under',
@@ -113,10 +113,26 @@ class MarketEngineIntegrationTest extends TestCase
             'model' => 'negative_binomial',
             'market_status' => 'conditional',
         ];
+        $secondHalfGoals = [
+            'match_id' => (string) $match->id,
+            'market_id' => 'sh_total_goals',
+            'market_name' => 'Total de buts 2e mi-temps',
+            'family' => 'periods',
+            'period' => 'second_half',
+            'selection' => 'over_1_5',
+            'selection_label' => 'Plus de 1,5 buts en 2e mi-temps',
+            'line' => 1.5,
+            'probability' => 0.66,
+            'coverage' => 'full',
+            'reliability' => 0.76,
+            'uncertainty' => 0.35,
+            'model' => 'period_poisson',
+            'market_status' => 'supported',
+        ];
 
         Http::fake([
             '*127.0.0.1:8001/v1/predict*' => Http::response($this->predictPayload($match, [
-                'prudent' => [$corners],
+                'prudent' => [$retiredCorners, $secondHalfGoals],
                 'equilibre' => [],
                 'audacieux' => [],
             ])),
@@ -126,13 +142,12 @@ class MarketEngineIntegrationTest extends TestCase
 
         $prediction = Prediction::where('match_id', $match->id)->where('is_official', true)->first();
         $this->assertNotNull($prediction);
-        $this->assertSame('total_corners', $prediction->derived_markets_json['market_categories']['prudent'][0]['market_id']);
-        $this->assertSame(0.68, (float) $prediction->derived_markets_json['market_predictions'][0]['probability']);
+        $this->assertSame('sh_total_goals', $prediction->derived_markets_json['market_categories']['prudent'][0]['market_id']);
+        $this->assertSame(0.66, (float) $prediction->derived_markets_json['market_predictions'][0]['probability']);
         $this->assertArrayHasKey('market_coverage', $prediction->derived_markets_json);
 
-        // Le libellé remonte dans la catégorie correspondante du dashboard
-        // lorsque la revue n'invalide pas le pronostic. Les corners restent
-        // exclus de « prudent » et sont reclassés dans « equilibre ».
+        // Les corners sont totalement masqués (jamais persistés ni affichés),
+        // tandis que les marchés actifs classés par le moteur remontent bien.
         $prediction->forceFill([
             'review_decision' => \App\Services\Prediction\PredictionRevisionService::STATUS_VALIDATED,
         ])->save();
@@ -140,9 +155,11 @@ class MarketEngineIntegrationTest extends TestCase
         $picks = $response->viewData('dailyPicks');
         $prudentLabels = collect($picks['prudent'] ?? [])->pluck('label')->all();
         $equilibreLabels = collect($picks['equilibre'] ?? [])->pluck('label')->all();
-        $this->assertNotContains('Plus de 8,5 corners', $prudentLabels, 'Picks : '.json_encode($picks));
-        $this->assertContains('Plus de 8,5 corners', $equilibreLabels, 'Picks : '.json_encode($picks).' | abstained='.var_export($prediction->is_abstained, true).' published='.var_export($prediction->published_market, true));
-        $response->assertSee('Plus de 8,5 corners', false);
+        $this->assertNotContains('Plus de 8,5 corners', $prudentLabels);
+        $this->assertNotContains('Plus de 8,5 corners', $equilibreLabels);
+        $this->assertContains('Plus de 1,5 buts en 2e mi-temps', $prudentLabels, 'Picks : '.json_encode($picks));
+        $response->assertDontSee('Plus de 8,5 corners', false);
+        $response->assertSee('Plus de 1,5 buts en 2e mi-temps', false);
     }
 
     public function test_absent_extended_data_publishes_no_invented_markets(): void

@@ -537,6 +537,16 @@ class TheOddsApiService
      */
     private function createMatchFromEvent(array $event, string $sport, Carbon $commence): ?FootballMatch
     {
+        $externalId = 'the-odds-api:'.(string) ($event['id'] ?? substr(sha1(
+            (string) ($event['home_team'] ?? '').'|'.(string) ($event['away_team'] ?? '').'|'.$commence->toIso8601String()
+        ), 0, 24));
+        $existingByExternalId = FootballMatch::query()
+            ->where('external_id', substr($externalId, 0, 64))
+            ->first();
+        if ($existingByExternalId) {
+            return $existingByExternalId;
+        }
+
         $competition = $this->competitionFor($sport);
         if ($competition === null) {
             return null;
@@ -575,7 +585,22 @@ class TheOddsApiService
             return null;
         }
 
-        $externalId = 'the-odds-api:'.(string) ($event['id'] ?? substr(sha1($homeName.'|'.$awayName.'|'.$commence->toIso8601String()), 0, 24));
+        // L'event peut ne pas avoir été rapproché avant la résolution (alias
+        // incomplet). Une fois les équipes canoniques connues, refaire une
+        // recherche exacte évite de créer une seconde ligne pour la même affiche.
+        $existingFixture = FootballMatch::query()
+            ->where('league_id', $league->id)
+            ->where('home_team_id', $home->id)
+            ->where('away_team_id', $away->id)
+            ->whereBetween('match_date_utc', [$commence->copy()->subHours(24), $commence->copy()->addHours(24)])
+            ->get()
+            ->sortBy(fn (FootballMatch $candidate): int => abs(
+                $candidate->match_date_utc->getTimestamp() - $commence->getTimestamp()
+            ))
+            ->first();
+        if ($existingFixture) {
+            return $existingFixture;
+        }
 
         return FootballMatch::create([
             'external_id' => substr($externalId, 0, 64),

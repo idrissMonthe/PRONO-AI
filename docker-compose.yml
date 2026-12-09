@@ -52,6 +52,7 @@ services:
 
     volumes:
       - ./ai-service/app:/app/app         # hot-reload du code
+      - ./ai-service/tests:/app/tests     # suite pytest exécutable dans le conteneur
       - ./ai-service/data:/app/data       # modèle entraîné persisté
 
     environment:

@@ -3,6 +3,7 @@
 namespace App\Services\Import;
 
 use Carbon\CarbonImmutable;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
@@ -426,9 +427,17 @@ class FootballDataUkConnector
             .'/'.$season.'/'.$division.'.csv';
 
         // Le site renvoie une page vide sans en-tête navigateur.
-        $response = Http::withHeaders([
-            'User-Agent' => (string) ($this->config['user_agent'] ?? 'Mozilla/5.0 (compatible; PRONO-IA/1.0)'),
-        ])->timeout(max(10, (int) ($this->config['timeout'] ?? 45)))->get($url);
+        try {
+            $response = $this->get($url);
+        } catch (RuntimeException $exception) {
+            if (trim($cached) !== '') {
+                return $cached;
+            }
+
+            Log::warning('Football-Data.co.uk: fichier indisponible.', ['url' => $url, 'error' => $exception->getMessage()]);
+
+            throw new RuntimeException(sprintf('Fichier Football-Data.co.uk indisponible (%s).', $url), 0, $exception);
+        }
 
         if (! $response->successful() || trim($response->body()) === '') {
             if (trim($cached) !== '') {
@@ -476,11 +485,33 @@ class FootballDataUkConnector
         $url = (string) ($this->config['fixtures_url'] ?? 'https://www.football-data.co.uk/fixtures.csv');
 
         // Le site renvoie une page vide sans en-tête navigateur.
-        $response = Http::withHeaders([
-            'User-Agent' => (string) ($this->config['user_agent'] ?? 'Mozilla/5.0 (compatible; PRONO-IA/1.0)'),
-        ])->timeout(max(10, (int) ($this->config['timeout'] ?? 45)))->get($url);
+        try {
+            $response = $this->get($url);
+        } catch (RuntimeException $exception) {
+            $stale = $this->cachedFixturesFile($path, $metaPath);
+            if ($stale !== null) {
+                Log::warning('Football-Data.co.uk: fixtures.csv injoignable, dernier relevé réutilisé.', [
+                    'url' => $url, 'error' => $exception->getMessage(),
+                ]);
+
+                return $stale;
+            }
+
+            Log::warning('Football-Data.co.uk: fixtures.csv indisponible.', ['url' => $url, 'error' => $exception->getMessage()]);
+
+            throw new RuntimeException(sprintf('Fichier fixtures.csv indisponible (%s).', $url), 0, $exception);
+        }
 
         if (! $response->successful() || trim($response->body()) === '') {
+            $stale = $this->cachedFixturesFile($path, $metaPath);
+            if ($stale !== null) {
+                Log::warning('Football-Data.co.uk: fixtures.csv indisponible, dernier relevé réutilisé.', [
+                    'url' => $url, 'status' => $response->status(),
+                ]);
+
+                return $stale;
+            }
+
             Log::warning('Football-Data.co.uk: fixtures.csv indisponible.', ['url' => $url, 'status' => $response->status()]);
 
             throw new RuntimeException(sprintf('Fichier fixtures.csv indisponible (%s, HTTP %d).', $url, $response->status()));
@@ -497,6 +528,81 @@ class FootballDataUkConnector
         }
 
         return ['csv' => $response->body(), 'captured_at' => $capturedAt];
+    }
+
+    /**
+     * Dernier relevé de fixtures gardé sur disque, même expiré.
+     *
+     * Une panne de DNS de quelques secondes suffisait à perdre le relevé du
+     * jour (ligne d'import à zéro). Le fichier conservé porte sa propre date
+     * `Last-Modified` : les cotes restent datées du relevé réel, jamais de
+     * l'heure de l'import.
+     *
+     * @return array{csv: string, captured_at: CarbonImmutable}|null
+     */
+    private function cachedFixturesFile(string $path, string $metaPath): ?array
+    {
+        if (! is_file($path) || ! is_file($metaPath)) {
+            return null;
+        }
+
+        $cached = (string) @file_get_contents($path);
+        $captured = $this->parseTimestamp((string) @file_get_contents($metaPath));
+
+        if (trim($cached) === '' || $captured === null) {
+            return null;
+        }
+
+        return ['csv' => $cached, 'captured_at' => $captured];
+    }
+
+    /**
+     * Télécharge une URL avec plusieurs tentatives.
+     *
+     * Le site tombe parfois en panne de DNS quelques secondes (`cURL error 6`)
+     * ou répond 5xx : une seule tentative perdait le relevé du jour.
+     */
+    private function get(string $url): Response
+    {
+        $attempts = max(1, (int) ($this->config['retries'] ?? 3));
+        $delay = max(0, (int) ($this->config['retry_delay_ms'] ?? 1500));
+        $lastError = null;
+        $response = null;
+
+        for ($attempt = 1; $attempt <= $attempts; $attempt++) {
+            try {
+                $response = Http::withHeaders([
+                    'User-Agent' => (string) ($this->config['user_agent'] ?? 'Mozilla/5.0 (compatible; PRONO-IA/1.0)'),
+                ])->timeout(max(10, (int) ($this->config['timeout'] ?? 45)))->get($url);
+
+                if (! $response->serverError() && $response->status() !== 429) {
+                    return $response;
+                }
+
+                $lastError = 'HTTP '.$response->status();
+            } catch (Throwable $exception) {
+                $response = null;
+                $lastError = $exception->getMessage();
+            }
+
+            if ($attempt < $attempts) {
+                Log::warning('Football-Data.co.uk: nouvelle tentative.', [
+                    'url' => $url, 'tentative' => $attempt, 'tentatives' => $attempts, 'error' => $lastError,
+                ]);
+
+                if ($delay > 0) {
+                    usleep($delay * 1000);
+                }
+            }
+        }
+
+        if ($response !== null) {
+            // 5xx ou 429 après la dernière tentative : l'appelant décide du
+            // repli (cache pour les résultats, dernier relevé pour fixtures).
+            return $response;
+        }
+
+        throw new RuntimeException(sprintf('Football-Data.co.uk injoignable (%s) : %s', $url, $lastError ?? 'erreur inconnue'));
     }
 
     private function parseTimestamp(string $value): ?CarbonImmutable

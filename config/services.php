@@ -58,7 +58,7 @@ return [
         // Au-dessus du plafond, la ligne reste analysée mais ne masque pas
         // un autre marché déjà situé dans la bande.
         'publish_probability_floor' => (float) env('PREDICTION_PUBLISH_PROBABILITY_FLOOR', 0.55),
-        'publish_probability_ceiling' => (float) env('PREDICTION_PUBLISH_PROBABILITY_CEILING', 0.85),
+        'publish_probability_ceiling' => (float) env('PREDICTION_PUBLISH_PROBABILITY_CEILING', 0.82),
         'min_calibration_sample' => max(1, (int) env('PREDICTION_MIN_CALIBRATION_SAMPLE', 30)),
     ],
 
@@ -195,6 +195,9 @@ return [
     'ai_service' => [
         'url' => env('AI_SERVICE_URL', 'http://127.0.0.1:8001'),
         'secret' => env('AI_SERVICE_SECRET'),
+        // Certaines prédictions complètes (marchés étendus + historique xG)
+        // dépassent 5 s : un délai trop court les rejette à tort.
+        'timeout' => (int) env('AI_SERVICE_TIMEOUT', 15),
     ],
 
 ];

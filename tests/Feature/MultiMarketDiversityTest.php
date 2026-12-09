@@ -131,8 +131,8 @@ class MultiMarketDiversityTest extends TestCase
         $this->assertContains('double_chance', $markets, 'La double chance doit être évaluée.');
         $this->assertContains('totals', $markets, 'Les totaux de buts doivent être présents.');
         $this->assertContains('btts', $markets, 'Le marché BTTS doit être présent.');
-        $this->assertContains('corners', $markets, 'Le marché des corners doit être évalué.');
-        $this->assertContains('cards', $markets, 'Le marché de la discipline (cartons) doit être évalué.');
+        $this->assertNotContains('corners', $markets, 'Les corners doivent être retirés.');
+        $this->assertNotContains('cards', $markets, 'Les cartons doivent être retirés.');
     }
 
     /**

@@ -4,20 +4,31 @@ namespace App\Http\Controllers;
 
 use App\Models\AppSetting;
 use App\Models\AuditEvent;
+use App\Models\PredictionHashChain;
 use App\Services\Integrity\HashChainService;
 use App\Services\Prediction\PredictionClient;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 
 class SettingsController extends Controller
 {
-    public function index(
-        HashChainService $hashService,
-        PredictionClient $predictionClient
-    ) {
+    public function index(PredictionClient $predictionClient)
+    {
         $settings = AppSetting::all()->pluck('value_json', 'key')->toArray();
 
-        // Integrity ledger test
-        $integrity = $hashService->verifyLedgerIntegrity();
+        // La vérification complète coûte plusieurs secondes sur 34 000 blocs :
+        // elle n'est plus lancée à chaque ouverture. La page affiche le dernier
+        // résultat connu, et le bouton dédié lance le contrôle à la demande.
+        $cachedIntegrity = Cache::get('ledger.integrity.result');
+        $integrity = is_array($cachedIntegrity)
+            ? $cachedIntegrity
+            : [
+                'status' => 'not_run',
+                'total_blocks' => PredictionHashChain::count(),
+                'message' => 'Aucune vérification lancée depuis la dernière purge du cache.',
+                'broken_at_id' => null,
+                'checked_at' => null,
+            ];
 
         // System health checks (CDC 14.3 & 15.2)
         $aiServiceOnline = $predictionClient->checkHealth();
@@ -115,6 +126,9 @@ class SettingsController extends Controller
     public function verifyLedger(HashChainService $hashService)
     {
         $res = $hashService->verifyLedgerIntegrity();
+        $res['checked_at'] = now()->utc()->toIso8601String();
+        Cache::forever('ledger.integrity.result', $res);
+
         return redirect()->route('settings.index')->with(
             $res['status'] === 'valid' ? 'success' : 'error',
             $res['message']

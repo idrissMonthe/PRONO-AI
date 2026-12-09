@@ -115,6 +115,14 @@ class MarketNormalizationTest extends TestCase
             'Moins de 9 tirs — Marseille',
             MarketNormalizationService::getSelectionLabel('team_total_shots', 'away:under:9.0', 'Paris SG', 'Marseille')
         );
+        $this->assertSame(
+            'Plus de 2,75 corners — Paris SG',
+            MarketNormalizationService::getSelectionLabel('team_total_corners', 'home:over:2.75', 'Paris SG', 'Marseille')
+        );
+        $this->assertSame(
+            'Moins de 2,5 cartons — Marseille',
+            MarketNormalizationService::getSelectionLabel('team_total_cards', 'away:under:2.5', 'Paris SG', 'Marseille')
+        );
     }
 
     public function test_candidates_from_result_excludes_none_coverage_and_insufficient_status(): void

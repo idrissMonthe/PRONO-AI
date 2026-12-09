@@ -48,6 +48,8 @@ class FootballDataUkFixturesTest extends TestCase
             'imports.football_data_uk.fixtures_url' => 'https://www.football-data.co.uk/fixtures.csv',
             'imports.football_data_uk.fixtures_cache_ttl' => 900,
             'imports.football_data_uk.fixtures_divisions' => [],
+            'imports.football_data_uk.retries' => 3,
+            'imports.football_data_uk.retry_delay_ms' => 0,
             'imports.football_data_uk.competitions' => [
                 'E0' => ['code' => 'PL', 'name' => 'Premier League', 'country' => 'England'],
             ],
@@ -110,6 +112,66 @@ class FootballDataUkFixturesTest extends TestCase
                 $this->lastModified->timestamp,
                 $row->snapshot_time_utc->utc()->startOfSecond()->timestamp,
                 'La cote doit être datée du relevé publié, jamais de l’exécution.'
+            );
+        }
+    }
+
+    /**
+     * Les imports des 5 et 7 décembre 2026 ont échoué sur un `cURL error 6`
+     * (DNS) : une seule tentative perdait le relevé du jour. Une erreur
+     * passagère du site doit être retentée, pas transformée en échec.
+     */
+    public function test_a_transient_server_error_is_retried(): void
+    {
+        $attempts = 0;
+        Http::fake([
+            'www.football-data.co.uk/fixtures.csv' => function () use (&$attempts) {
+                $attempts++;
+
+                if ($attempts === 1) {
+                    return Http::response('', 503);
+                }
+
+                return Http::response($this->csv(), 200, [
+                    'Last-Modified' => $this->lastModified->toRfc7231String(),
+                ]);
+            },
+        ]);
+
+        $this->artisan('oracle:sync-football-data-uk-fixtures')->assertExitCode(0);
+
+        $this->assertSame(2, $attempts, 'La deuxième tentative doit suffire.');
+        $this->assertSame(1, FootballMatch::count());
+    }
+
+    /**
+     * Quand le site reste injoignable, le dernier relevé conservé sur disque
+     * est réutilisé au lieu de perdre le passage. Les cotes gardent la date du
+     * fichier publié, jamais l'heure de l'import.
+     */
+    public function test_the_last_saved_fixtures_file_is_reused_when_the_site_is_unreachable(): void
+    {
+        // Relevé déjà présent sur disque, plus vieux que le cache court.
+        File::put($this->cache.'/fixtures.csv', $this->csv());
+        File::put($this->cache.'/fixtures.meta', $this->lastModified->toIso8601String());
+        touch($this->cache.'/fixtures.csv', time() - 7200);
+        touch($this->cache.'/fixtures.meta', time() - 7200);
+
+        Http::fake([
+            'www.football-data.co.uk/fixtures.csv' => Http::failedConnection(),
+        ]);
+
+        $this->artisan('oracle:sync-football-data-uk-fixtures')->assertExitCode(0);
+
+        $this->assertSame(1, FootballMatch::count());
+
+        $odds = OddsSnapshot::all();
+        $this->assertNotEmpty($odds);
+        foreach ($odds as $row) {
+            $this->assertSame(
+                $this->lastModified->timestamp,
+                $row->snapshot_time_utc->utc()->startOfSecond()->timestamp,
+                'Les cotes doivent rester datées du relevé publié.'
             );
         }
     }

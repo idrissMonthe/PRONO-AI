@@ -2,7 +2,7 @@
 <div id="match-modal-overlay" class="fixed inset-0 z-50 hidden overflow-y-auto bg-black/80 backdrop-blur-sm transition-opacity duration-200" aria-labelledby="modal-title" role="dialog" aria-modal="true">
     <div class="flex min-h-screen items-center justify-center p-2 sm:p-4 md:p-6 text-center">
         <!-- Conteneur principal du modal -->
-        <div id="match-modal-card" class="relative w-full max-w-4xl transform rounded-xl bg-canvas border border-line text-left shadow-2xl transition-all overflow-hidden flex flex-col max-h-[92vh]">
+        <div id="match-modal-card" class="relative w-full max-w-4xl transform rounded-xl bg-canvas border border-line text-left shadow-2xl transition-[opacity,transform] overflow-hidden flex flex-col max-h-[92vh]">
             
             <!-- En-tête Fixe du Modal -->
             <div class="px-5 py-4 border-b border-line bg-card flex items-center justify-between shrink-0">

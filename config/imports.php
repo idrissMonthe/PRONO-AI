@@ -271,6 +271,14 @@ return [
         'enabled' => filter_var(env('FOOTBALL_DATA_UK_ENABLED', true), FILTER_VALIDATE_BOOL),
         'base_url' => env('FOOTBALL_DATA_UK_BASE_URL', 'https://www.football-data.co.uk/mmz4281'),
         'timeout' => (int) env('FOOTBALL_DATA_UK_TIMEOUT', 45),
+
+        /*
+        | Le site tombe parfois en panne de DNS quelques secondes (cURL 6) :
+        | une seule tentative suffisait à perdre le relevé du jour. Les
+        | tentatives sont propres à cette source.
+        */
+        'retries' => (int) env('FOOTBALL_DATA_UK_RETRIES', 3),
+        'retry_delay_ms' => (int) env('FOOTBALL_DATA_UK_RETRY_DELAY_MS', 1500),
         'user_agent' => env('FOOTBALL_DATA_UK_USER_AGENT', 'Mozilla/5.0 (compatible; PRONO-IA/1.0)'),
         'cache_path' => env('FOOTBALL_DATA_UK_CACHE_PATH', storage_path('app/football-data-uk')),
 

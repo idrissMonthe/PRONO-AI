@@ -1,5 +1,7 @@
 """Contrat API des marchés étendus (/v1/predict et /v1/markets/registry)."""
 
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -46,12 +48,169 @@ def client(monkeypatch, tmp_path):
     monkeypatch.setattr(prediction_api, "market_specialists", MarketSpecialists())
     monkeypatch.setattr(prediction_api, "elo_engine", EloEngine())
     monkeypatch.setattr(prediction_api, "period_profile", PeriodModel())
+    monkeypatch.setattr(prediction_api, "served_model_log_loss", None)
+    monkeypatch.setattr(prediction_api, "served_model_log_loss_samples", None)
+    monkeypatch.setattr(prediction_api, "model_training_reference", None)
     return TestClient(app)
 
 
 def train(client) -> None:
     response = client.post("/v1/train", json={"matches": build_history()}, headers=HEADERS)
     assert response.status_code == 200, response.text
+
+
+def test_the_served_model_log_loss_is_recorded_at_training(client):
+    train(client)
+    assert prediction_api.served_model_log_loss is not None
+    assert prediction_api.served_model_log_loss > 0
+
+
+def test_a_candidate_worse_than_the_served_model_is_rejected(client, monkeypatch):
+    train(client)
+    champion_hash = prediction_api.champion_model.training_hash
+    champion_matches = len(prediction_api.champion_model.training_matches)
+    monkeypatch.setattr(prediction_api, "served_model_log_loss", 1.00)
+    monkeypatch.setattr(prediction_api, "walk_forward_validation", lambda *args, **kwargs: {
+        "available": True,
+        "fold_count": 3,
+        "folds": [],
+        "aggregate": {
+            "candidate": {"sample_size": 50, "one_x_two": {"log_loss": 1.05}},
+            "empirical_baseline": {"sample_size": 50, "one_x_two": {"log_loss": 1.20}},
+            "production_champion": {"sample_size": 50, "one_x_two": {"log_loss": 1.30}},
+        },
+        "production_champion_comparison": {"available": True},
+        "forecast_scope": {},
+    })
+
+    response = client.post("/v1/train", json={"matches": build_history(80)}, headers=HEADERS)
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["accepted"] is False
+    assert payload["decision_reason"] == "candidate_worse_than_served_model"
+    assert payload["served_model_log_loss"] == 1.00
+    assert payload["holdout_log_loss"] == 1.05
+    assert payload["validation_report"]["served_model_comparison"]["kept_served_model"] is True
+    assert prediction_api.champion_model.training_hash == champion_hash
+    assert len(prediction_api.champion_model.training_matches) == champion_matches
+
+
+def _validation_report(candidate_loss: float, candidate_std: float) -> dict:
+    return {
+        "available": True,
+        "fold_count": 3,
+        "folds": [],
+        "aggregate": {
+            "candidate": {
+                "sample_size": 50,
+                "one_x_two": {"log_loss": candidate_loss, "log_loss_std": candidate_std},
+            },
+            "empirical_baseline": {
+                "sample_size": 50,
+                "one_x_two": {"log_loss": 1.20, "log_loss_std": 0.5},
+            },
+            "production_champion": {
+                "sample_size": 50,
+                "one_x_two": {"log_loss": 1.30, "log_loss_std": 0.5},
+            },
+        },
+        "production_champion_comparison": {"available": True},
+        "forecast_scope": {},
+    }
+
+
+def test_forced_training_clears_the_stale_served_log_loss(client):
+    train(client)
+    assert prediction_api.served_model_log_loss is not None
+
+    response = client.post(
+        "/v1/train",
+        json={"matches": build_history(70), "force": True},
+        headers=HEADERS,
+    )
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["accepted"] is True
+    assert payload["decision_reason"] == "forced_training"
+    # Le modèle forcé n'a pas été mesuré : aucune référence ne doit rester.
+    assert payload["served_model_log_loss"] is None
+    assert prediction_api.served_model_log_loss is None
+    assert prediction_api.served_model_log_loss_samples is None
+    assert prediction_api.served_model_log_loss_std is None
+    state = json.loads(prediction_api.MODEL_STATE_PATH.read_text(encoding="utf-8"))
+    assert state["served_model_log_loss"] is None
+    assert state["served_model_log_loss_std"] is None
+
+
+def test_a_candidate_within_the_noise_tolerance_is_promoted(client, monkeypatch):
+    train(client)
+    monkeypatch.setattr(prediction_api, "served_model_log_loss", 1.00)
+    monkeypatch.setattr(prediction_api, "served_model_log_loss_samples", 50)
+    monkeypatch.setattr(prediction_api, "served_model_log_loss_std", 0.5)
+    # Tolérance = sqrt(0.5²/50 + 0.5²/50) = 0.1 : 1.05 est dans le bruit.
+    monkeypatch.setattr(
+        prediction_api,
+        "walk_forward_validation",
+        lambda *args, **kwargs: _validation_report(1.05, 0.5),
+    )
+
+    response = client.post("/v1/train", json={"matches": build_history(80)}, headers=HEADERS)
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["accepted"] is True
+    assert payload["validation_report"]["served_model_comparison"]["noise_tolerance"] > 0.09
+    assert prediction_api.served_model_log_loss == 1.05
+
+
+def test_a_candidate_worse_beyond_the_noise_tolerance_is_rejected(client, monkeypatch):
+    train(client)
+    champion_hash = prediction_api.champion_model.training_hash
+    monkeypatch.setattr(prediction_api, "served_model_log_loss", 1.00)
+    monkeypatch.setattr(prediction_api, "served_model_log_loss_samples", 50)
+    monkeypatch.setattr(prediction_api, "served_model_log_loss_std", 0.5)
+    monkeypatch.setattr(
+        prediction_api,
+        "walk_forward_validation",
+        lambda *args, **kwargs: _validation_report(1.20, 0.5),
+    )
+
+    response = client.post("/v1/train", json={"matches": build_history(80)}, headers=HEADERS)
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["accepted"] is False
+    assert payload["decision_reason"] == "candidate_worse_than_served_model"
+    assert payload["validation_report"]["served_model_comparison"]["noise_tolerance"] > 0.09
+    assert prediction_api.champion_model.training_hash == champion_hash
+
+
+def test_a_candidate_better_than_the_served_model_is_promoted(client, monkeypatch):
+    train(client)
+    monkeypatch.setattr(prediction_api, "served_model_log_loss", 1.00)
+    monkeypatch.setattr(prediction_api, "walk_forward_validation", lambda *args, **kwargs: {
+        "available": True,
+        "fold_count": 3,
+        "folds": [],
+        "aggregate": {
+            "candidate": {"sample_size": 50, "one_x_two": {"log_loss": 0.95}},
+            "empirical_baseline": {"sample_size": 50, "one_x_two": {"log_loss": 1.20}},
+            "production_champion": {"sample_size": 50, "one_x_two": {"log_loss": 1.30}},
+        },
+        "production_champion_comparison": {"available": True},
+        "forecast_scope": {},
+    })
+
+    response = client.post("/v1/train", json={"matches": build_history(80)}, headers=HEADERS)
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["accepted"] is True
+    assert payload["decision_reason"] == "walk_forward_accepted"
+    assert payload["served_model_log_loss"] == 0.95
+    assert prediction_api.served_model_log_loss == 0.95
 
 
 def test_registry_endpoint_lists_statuses(client):
