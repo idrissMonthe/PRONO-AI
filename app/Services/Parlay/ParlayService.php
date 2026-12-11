@@ -38,10 +38,25 @@ class ParlayService
     }
 
     /**
+     * Retourne tout le bassin de sélections bookmaker pour une journée précise,
+     * sans créer de coupons enregistrés ni élargir la recherche aux jours suivants.
+     */
+    public function bookmakerCandidatesForDate(Carbon $date): Collection
+    {
+        return $this->generateDailyParlays($date, true, true)
+            ->filter(fn (array $candidate): bool => ($candidate['price_basis'] ?? null) === 'bookmaker')
+            ->values();
+    }
+
+    /**
      * Génère les combinés pour une date donnée à partir des prédictions réelles.
      * Règle de transparence stricte : aucun match fictif ou passé.
      */
-    public function generateDailyParlays(?Carbon $date = null): Collection
+    public function generateDailyParlays(
+        ?Carbon $date = null,
+        bool $returnCandidates = false,
+        bool $sameDayOnly = false
+    ): Collection
     {
         $tz = 'Africa/Douala';
         $targetDate = $date ? $date->copy()->timezone($tz)->startOfDay() : Carbon::now($tz)->startOfDay();
@@ -62,7 +77,7 @@ class ParlayService
             ->get();
 
         // Si moins de 2 matchs sur la journée exacte, étendre aux 3 prochains jours futurs
-        if ($matches->count() < 2) {
+        if (! $sameDayOnly && $matches->count() < 2) {
             $windowEndUtc = $targetDate->copy()->addDays(3)->endOfDay()->utc();
 
             $matches = FootballMatch::with(['homeTeam', 'awayTeam', 'league', 'officialPrediction.modelVersion', 'oddsSnapshots.bookmaker'])
@@ -82,7 +97,7 @@ class ParlayService
         }
 
         // Si toujours moins de 2 matchs (ex: trêve internationale ou pause), étendre aux 10 prochains jours
-        if ($matches->count() < 2) {
+        if (! $sameDayOnly && $matches->count() < 2) {
             $windowEndUtc = $targetDate->copy()->addDays(10)->endOfDay()->utc();
 
             $matches = FootballMatch::with(['homeTeam', 'awayTeam', 'league', 'officialPrediction.modelVersion', 'oddsSnapshots.bookmaker'])
@@ -117,10 +132,6 @@ class ParlayService
             // 1N2 qu'en handicap, et mélanger les deux produisait des prix
             // incohérents avec la probabilité affichée.
             $h2hOdds = $this->oddsFor($match, '1N2');
-            $homeOdds = $h2hOdds->firstWhere('selection', 'HOME');
-            $drawOdds = $h2hOdds->firstWhere('selection', 'DRAW');
-            $awayOdds = $h2hOdds->firstWhere('selection', 'AWAY');
-
             $pHome = (float) ($derived['1N2']['home'] ?? $pred->prob_home);
             $pDraw = (float) ($derived['1N2']['draw'] ?? $pred->prob_draw);
             $pAway = (float) ($derived['1N2']['away'] ?? $pred->prob_away);
@@ -129,50 +140,40 @@ class ParlayService
             $awayDisplay = $this->displayTeamName($match->awayTeam->name ?? $match->awayTeam->short_name);
             $matchLabel = "{$homeDisplay} vs {$awayDisplay}";
 
-            // A. Marché 1N2 (Résultat du Match avec cotes The Odds API)
-            if ($homeOdds && (float)$homeOdds->decimal_odds > 1.15 && $pHome >= 0.35
-                && $this->modelAgreesWithMarket($pHome, (float) $homeOdds->decimal_odds)) {
-                $o = (float) $homeOdds->decimal_odds;
-                $candidates[] = [
-                    'match_id'        => $match->id,
-                    'match_label'     => $matchLabel,
-                    'league'          => $match->league->name ?? 'Ligue',
-                    'match_date_utc'  => $match->match_date_utc->toIso8601String(),
-                    'selection'       => 'HOME',
-                    'selection_label' => "Victoire {$homeDisplay}",
-                    'market_group'    => '1N2',
-                    'model_prob'      => round($pHome, 4),
-                    'model_prob_pct'  => round($pHome * 100, 1),
-                    'model_version'   => $pred->modelVersion->version_name ?? 'M3_MARKET_SPECIALISTS_v6',
-                    'odds'            => round($o, 2),
-                    'odds_source'     => $homeOdds->bookmaker->name ?? 'Pinnacle',
-                    'odds_updated_at' => $homeOdds->snapshot_time_utc?->toIso8601String() ?? now()->toIso8601String(),
-                    'fair_odds'       => round(1.0 / max(0.01, $pHome), 2),
-                    'ev_pct'          => round((($pHome * $o) - 1.0) * 100, 2),
-                    'price_basis'     => 'bookmaker',
-                ];
-            }
-            if ($awayOdds && (float)$awayOdds->decimal_odds > 1.15 && $pAway >= 0.35
-                && $this->modelAgreesWithMarket($pAway, (float) $awayOdds->decimal_odds)) {
-                $o = (float) $awayOdds->decimal_odds;
-                $candidates[] = [
-                    'match_id'        => $match->id,
-                    'match_label'     => $matchLabel,
-                    'league'          => $match->league->name ?? 'Ligue',
-                    'match_date_utc'  => $match->match_date_utc->toIso8601String(),
-                    'selection'       => 'AWAY',
-                    'selection_label' => "Victoire {$awayDisplay}",
-                    'market_group'    => '1N2',
-                    'model_prob'      => round($pAway, 4),
-                    'model_prob_pct'  => round($pAway * 100, 1),
-                    'model_version'   => $pred->modelVersion->version_name ?? 'M3_MARKET_SPECIALISTS_v6',
-                    'odds'            => round($o, 2),
-                    'odds_source'     => $awayOdds->bookmaker->name ?? 'Pinnacle',
-                    'odds_updated_at' => $awayOdds->snapshot_time_utc?->toIso8601String() ?? now()->toIso8601String(),
-                    'fair_odds'       => round(1.0 / max(0.01, $pAway), 2),
-                    'ev_pct'          => round((($pAway * $o) - 1.0) * 100, 2),
-                    'price_basis'     => 'bookmaker',
-                ];
+            // A. Marché 1N2 : garder tous les snapshots admissibles pour que
+            // le coupon puisse choisir le meilleur prix frais par sélection.
+            foreach ([
+                'HOME' => ['probability' => $pHome, 'label' => "Victoire {$homeDisplay}", 'minimum' => 0.35],
+                'DRAW' => ['probability' => $pDraw, 'label' => 'Match nul', 'minimum' => 0.20],
+                'AWAY' => ['probability' => $pAway, 'label' => "Victoire {$awayDisplay}", 'minimum' => 0.35],
+            ] as $selection => $market) {
+                foreach ($h2hOdds->where('selection', $selection) as $odd) {
+                    $probability = (float) $market['probability'];
+                    $odds = (float) $odd->decimal_odds;
+                    if ($probability < $market['minimum'] || $odds <= 1.15
+                        || ! $this->modelAgreesWithMarket($probability, $odds)) {
+                        continue;
+                    }
+
+                    $candidates[] = [
+                        'match_id' => $match->id,
+                        'match_label' => $matchLabel,
+                        'league' => $match->league->name ?? 'Ligue',
+                        'match_date_utc' => $match->match_date_utc->toIso8601String(),
+                        'selection' => $selection,
+                        'selection_label' => $market['label'],
+                        'market_group' => '1N2',
+                        'model_prob' => round($probability, 4),
+                        'model_prob_pct' => round($probability * 100, 1),
+                        'model_version' => $pred->modelVersion->version_name ?? 'M3_MARKET_SPECIALISTS_v6',
+                        'odds' => round($odds, 2),
+                        'odds_source' => $odd->bookmaker->name ?? 'Bookmaker non identifié',
+                        'odds_updated_at' => $odd->snapshot_time_utc?->toIso8601String(),
+                        'fair_odds' => round(1.0 / max(0.01, $probability), 2),
+                        'ev_pct' => round((($probability * $odds) - 1.0) * 100, 2),
+                        'price_basis' => 'bookmaker',
+                    ];
+                }
             }
 
             // B. Marché Totaux de Buts (Over / Under avec vraies cotes bookmakers The Odds API)
@@ -207,8 +208,8 @@ class ParlayService
                         'model_prob_pct'  => round($p * 100, 1),
                         'model_version'   => $pred->modelVersion->version_name ?? 'M3_MARKET_SPECIALISTS_v6',
                         'odds'            => round($o, 2),
-                        'odds_source'     => $tOdd->bookmaker->name ?? 'Pinnacle',
-                        'odds_updated_at' => $tOdd->snapshot_time_utc?->toIso8601String() ?? now()->toIso8601String(),
+                        'odds_source'     => $tOdd->bookmaker->name ?? 'Bookmaker non identifié',
+                        'odds_updated_at' => $tOdd->snapshot_time_utc?->toIso8601String(),
                         'fair_odds'       => round(1.0 / max(0.01, $p), 2),
                         'ev_pct'          => round((($p * $o) - 1.0) * 100, 2),
                         'price_basis'     => 'bookmaker',
@@ -250,89 +251,53 @@ class ParlayService
                     'model_prob_pct'  => round($p * 100, 1),
                     'model_version'   => $pred->modelVersion->version_name ?? 'M3_MARKET_SPECIALISTS_v6',
                     'odds'            => round($o, 2),
-                    'odds_source'     => $hOdd->bookmaker->name ?? 'Pinnacle',
-                    'odds_updated_at' => $hOdd->snapshot_time_utc?->toIso8601String() ?? now()->toIso8601String(),
+                    'odds_source'     => $hOdd->bookmaker->name ?? 'Bookmaker non identifié',
+                    'odds_updated_at' => $hOdd->snapshot_time_utc?->toIso8601String(),
                     'fair_odds'       => round(1.0 / max(0.01, $p), 2),
                     'ev_pct'          => round((($p * $o) - 1.0) * 100, 2),
                     'price_basis'     => 'bookmaker',
                 ];
             }
 
-            // C. Marché Double Chance (Cotes bookmakers dérivées des cotes réelles The Odds API)
-            if ($homeOdds && $drawOdds && $awayOdds) {
-                $oH = (float) $homeOdds->decimal_odds;
-                $oD = (float) $drawOdds->decimal_odds;
-                $oA = (float) $awayOdds->decimal_odds;
-
-                // Formule bookmaker standard pour cote combinée double chance
-                $odds1X = round(1.0 / ((1.0 / $oH) + (1.0 / $oD)), 2);
-                $oddsX2 = round(1.0 / ((1.0 / $oD) + (1.0 / $oA)), 2);
-                $odds12 = round(1.0 / ((1.0 / $oH) + (1.0 / $oA)), 2);
-
-                $prob1X = (float) ($derived['double_chance']['1X'] ?? ($pHome + $pDraw));
-                $probX2 = (float) ($derived['double_chance']['X2'] ?? ($pDraw + $pAway));
-                $prob12 = (float) ($derived['double_chance']['12'] ?? ($pHome + $pAway));
-
-                if ($prob1X >= 0.55 && $odds1X >= 1.15 && $this->modelAgreesWithMarket($prob1X, $odds1X)) {
-                    $candidates[] = [
-                        'match_id'        => $match->id,
-                        'match_label'     => $matchLabel,
-                        'league'          => $match->league->name ?? 'Ligue',
-                        'match_date_utc'  => $match->match_date_utc->toIso8601String(),
-                        'selection'       => 'DC_1X',
-                        'selection_label' => "{$homeDisplay} ou Nul (1X)",
-                        'market_group'    => 'Double chance',
-                        'model_prob'      => round($prob1X, 4),
-                        'model_prob_pct'  => round($prob1X * 100, 1),
-                        'model_version'   => $pred->modelVersion->version_name ?? 'M3_MARKET_SPECIALISTS_v6',
-                        'odds'            => $odds1X,
-                        'odds_source'     => $homeOdds->bookmaker->name ?? 'Pinnacle',
-                        'odds_updated_at' => $homeOdds->snapshot_time_utc?->toIso8601String() ?? now()->toIso8601String(),
-                        'fair_odds'       => round(1.0 / max(0.01, $prob1X), 2),
-                        'ev_pct'          => round((($prob1X * $odds1X) - 1.0) * 100, 2),
-                        'price_basis'     => 'bookmaker',
-                    ];
+            // C. Double chance : exige une cote directement publiée pour 1X/X2/12.
+            // L'estimation issue des cotes 1N2 n'est pas un prix bookmaker réel.
+            $doubleChanceProbabilities = [
+                '1X' => (float) ($derived['double_chance']['1X'] ?? ($pHome + $pDraw)),
+                'X2' => (float) ($derived['double_chance']['X2'] ?? ($pDraw + $pAway)),
+                '12' => (float) ($derived['double_chance']['12'] ?? ($pHome + $pAway)),
+            ];
+            $doubleChanceLabels = [
+                '1X' => "{$homeDisplay} ou Nul (1X)",
+                'X2' => "Nul ou {$awayDisplay} (X2)",
+                '12' => 'Pas de nul (12)',
+            ];
+            foreach ($this->oddsFor($match, 'double_chance') as $doubleChanceOdd) {
+                $selection = strtoupper((string) $doubleChanceOdd->selection);
+                $probability = $doubleChanceProbabilities[$selection] ?? null;
+                $odds = (float) $doubleChanceOdd->decimal_odds;
+                if ($probability === null || $probability < 0.55 || $odds <= 1.15
+                    || ! $this->modelAgreesWithMarket($probability, $odds)) {
+                    continue;
                 }
-                if ($probX2 >= 0.55 && $oddsX2 >= 1.15 && $this->modelAgreesWithMarket($probX2, $oddsX2)) {
-                    $candidates[] = [
-                        'match_id'        => $match->id,
-                        'match_label'     => $matchLabel,
-                        'league'          => $match->league->name ?? 'Ligue',
-                        'match_date_utc'  => $match->match_date_utc->toIso8601String(),
-                        'selection'       => 'DC_X2',
-                        'selection_label' => "Nul ou {$awayDisplay} (X2)",
-                        'market_group'    => 'Double chance',
-                        'model_prob'      => round($probX2, 4),
-                        'model_prob_pct'  => round($probX2 * 100, 1),
-                        'model_version'   => $pred->modelVersion->version_name ?? 'M3_MARKET_SPECIALISTS_v6',
-                        'odds'            => $oddsX2,
-                        'odds_source'     => $awayOdds->bookmaker->name ?? 'Pinnacle',
-                        'odds_updated_at' => $awayOdds->snapshot_time_utc?->toIso8601String() ?? now()->toIso8601String(),
-                        'fair_odds'       => round(1.0 / max(0.01, $probX2), 2),
-                        'ev_pct'          => round((($probX2 * $oddsX2) - 1.0) * 100, 2),
-                        'price_basis'     => 'bookmaker',
-                    ];
-                }
-                if ($prob12 >= 0.55 && $odds12 >= 1.15 && $this->modelAgreesWithMarket($prob12, $odds12)) {
-                    $candidates[] = [
-                        'match_id'        => $match->id,
-                        'match_label'     => $matchLabel,
-                        'league'          => $match->league->name ?? 'Ligue',
-                        'match_date_utc'  => $match->match_date_utc->toIso8601String(),
-                        'selection'       => 'DC_12',
-                        'selection_label' => 'Pas de nul (12)',
-                        'market_group'    => 'Double chance',
-                        'model_prob'      => round($prob12, 4),
-                        'model_prob_pct'  => round($prob12 * 100, 1),
-                        'model_version'   => $pred->modelVersion->version_name ?? 'M3_MARKET_SPECIALISTS_v6',
-                        'odds'            => $odds12,
-                        'odds_source'     => $homeOdds->bookmaker->name ?? 'Pinnacle',
-                        'odds_updated_at' => $homeOdds->snapshot_time_utc?->toIso8601String() ?? now()->toIso8601String(),
-                        'fair_odds'       => round(1.0 / max(0.01, $prob12), 2),
-                        'ev_pct'          => round((($prob12 * $odds12) - 1.0) * 100, 2),
-                        'price_basis'     => 'bookmaker',
-                    ];
-                }
+
+                $candidates[] = [
+                    'match_id' => $match->id,
+                    'match_label' => $matchLabel,
+                    'league' => $match->league->name ?? 'Ligue',
+                    'match_date_utc' => $match->match_date_utc->toIso8601String(),
+                    'selection' => 'DC_'.$selection,
+                    'selection_label' => $doubleChanceLabels[$selection],
+                    'market_group' => 'Double chance',
+                    'model_prob' => round($probability, 4),
+                    'model_prob_pct' => round($probability * 100, 1),
+                    'model_version' => $pred->modelVersion->version_name ?? 'M3_MARKET_SPECIALISTS_v6',
+                    'odds' => round($odds, 2),
+                    'odds_source' => $doubleChanceOdd->bookmaker->name ?? 'Bookmaker non identifié',
+                    'odds_updated_at' => $doubleChanceOdd->snapshot_time_utc?->toIso8601String(),
+                    'fair_odds' => round(1.0 / max(0.01, $probability), 2),
+                    'ev_pct' => round((($probability * $odds) - 1.0) * 100, 2),
+                    'price_basis' => 'bookmaker',
+                ];
             }
 
             // D. Marché BTTS si cote disponible
@@ -356,8 +321,8 @@ class ParlayService
                         'model_prob_pct'  => round($p * 100, 1),
                         'model_version'   => $pred->modelVersion->version_name ?? 'M3_MARKET_SPECIALISTS_v6',
                         'odds'            => round($o, 2),
-                        'odds_source'     => $bOdd->bookmaker->name ?? 'Pinnacle',
-                        'odds_updated_at' => $bOdd->snapshot_time_utc?->toIso8601String() ?? now()->toIso8601String(),
+                        'odds_source'     => $bOdd->bookmaker->name ?? 'Bookmaker non identifié',
+                        'odds_updated_at' => $bOdd->snapshot_time_utc?->toIso8601String(),
                         'fair_odds'       => round(1.0 / max(0.01, $p), 2),
                         'ev_pct'          => round((($p * $o) - 1.0) * 100, 2),
                         'price_basis'     => 'bookmaker',
@@ -396,8 +361,8 @@ class ParlayService
                     'model_prob_pct'  => round((float) $p * 100, 1),
                     'model_version'   => $pred->modelVersion->version_name ?? 'M3_MARKET_SPECIALISTS_v6',
                     'odds'            => round($o, 2),
-                    'odds_source'     => $teamOdd->bookmaker->name ?? 'Pinnacle',
-                    'odds_updated_at' => $teamOdd->snapshot_time_utc?->toIso8601String() ?? now()->toIso8601String(),
+                    'odds_source'     => $teamOdd->bookmaker->name ?? 'Bookmaker non identifié',
+                    'odds_updated_at' => $teamOdd->snapshot_time_utc?->toIso8601String(),
                     'fair_odds'       => round(1.0 / max(0.01, (float) $p), 2),
                     'ev_pct'          => round((((float) $p * $o) - 1.0) * 100, 2),
                     'price_basis'     => 'bookmaker',
@@ -420,6 +385,22 @@ class ParlayService
 
             return $candidate;
         }, $candidates);
+
+        if ($returnCandidates) {
+            $calibratedFamilies = collect($candidates)
+                ->pluck('market_family')
+                ->filter()
+                ->unique()
+                ->mapWithKeys(fn (string $family): array => [
+                    $family => $this->revisionService->familyCalibrated($family),
+                ]);
+
+            return collect($candidates)->map(function (array $candidate) use ($calibratedFamilies): array {
+                $candidate['family_calibrated'] = (bool) ($calibratedFamilies[$candidate['market_family'] ?? ''] ?? false);
+
+                return $candidate;
+            });
+        }
 
         if (count($candidates) < 2) {
             Log::info('ParlayService: moins de 2 candidats valides pour la date', [
@@ -1102,7 +1083,12 @@ class ParlayService
         string $homeDisplay,
         string $awayDisplay
     ): array {
-        $definitions = [];
+        $definitions = [
+            'total_corners' => ['codes' => ['corners_total', 'total_corners'], 'group' => 'Corners', 'unit' => 'corners'],
+            'total_yellow_cards' => ['codes' => ['cards_yellow_total', 'total_yellow_cards'], 'group' => 'Cartons jaunes', 'unit' => 'cartons jaunes'],
+            'total_shots' => ['codes' => ['shots_total', 'total_shots'], 'group' => 'Tirs', 'unit' => 'tirs'],
+            'shots_on_target' => ['codes' => ['shots_on_target_total', 'shots_on_target'], 'group' => 'Tirs cadrés', 'unit' => 'tirs cadrés'],
+        ];
         $items = $prediction->derived_markets_json['market_predictions'] ?? [];
         if (! is_array($items)) {
             return [];
@@ -1133,48 +1119,43 @@ class ParlayService
                 continue;
             }
 
-            $odd = null;
-            $source = null;
-            $updatedAt = null;
+            $quotes = collect();
             foreach ($definitions[$marketId]['codes'] as $code) {
-                $snapshot = $this->oddsFor($match, $code)->first(
+                $quotes = $quotes->merge($this->oddsFor($match, $code)->filter(
                     fn ($candidate) => strtoupper((string) $candidate->selection) === $direction
                         && $candidate->line !== null
                         && abs((float) $candidate->line - $line) < 0.01
-                );
-                if ($snapshot) {
-                    $odd = (float) $snapshot->decimal_odds;
-                    $source = $snapshot->bookmaker->name ?? null;
-                    $updatedAt = $snapshot->snapshot_time_utc?->toIso8601String();
-                    break;
-                }
+                ));
             }
-            if ($odd === null || $odd <= 1.15 || ! $this->modelAgreesWithMarket($probability, $odd)) {
-                continue;
-            }
-
             $prefix = $direction === 'OVER' ? 'Plus de ' : 'Moins de ';
-            $candidates[] = [
-                'match_id'        => $match->id,
-                'match_label'     => "{$homeDisplay} vs {$awayDisplay}",
-                'league'          => $match->league->name ?? 'Ligue',
-                'match_date_utc'  => $match->match_date_utc->toIso8601String(),
-                'selection'       => $marketId.'_'.$direction.'_'.$line,
-                'selection_label' => $prefix.rtrim(rtrim(number_format($line, 2, ',', ''), '0'), ',').' '.$definitions[$marketId]['unit'],
-                'market_group'    => $definitions[$marketId]['group'],
-                'model_prob'      => round($probability, 4),
-                'model_prob_pct'  => round($probability * 100, 1),
-                'model_version'   => $prediction->modelVersion->version_name ?? 'M3_MARKET_SPECIALISTS_v6',
-                'odds'            => round($odd, 2),
-                'odds_source'     => $source ?? 'Pinnacle',
-                'odds_updated_at' => $updatedAt ?? now()->toIso8601String(),
-                'fair_odds'       => round(1.0 / max(0.01, $probability), 2),
-                'ev_pct'          => round((($probability * $odd) - 1.0) * 100, 2),
-                'price_basis'     => 'bookmaker',
-                'market_id'       => $marketId,
-                'reliability'     => round($reliability, 4),
-                'coverage'        => $coverage,
-            ];
+            foreach ($quotes->unique('id') as $quote) {
+                $odd = (float) $quote->decimal_odds;
+                if ($odd <= 1.15 || ! $this->modelAgreesWithMarket($probability, $odd)) {
+                    continue;
+                }
+
+                $candidates[] = [
+                    'match_id' => $match->id,
+                    'match_label' => "{$homeDisplay} vs {$awayDisplay}",
+                    'league' => $match->league->name ?? 'Ligue',
+                    'match_date_utc' => $match->match_date_utc->toIso8601String(),
+                    'selection' => $marketId.'_'.$direction.'_'.$line,
+                    'selection_label' => $prefix.rtrim(rtrim(number_format($line, 2, ',', ''), '0'), ',').' '.$definitions[$marketId]['unit'],
+                    'market_group' => $definitions[$marketId]['group'],
+                    'model_prob' => round($probability, 4),
+                    'model_prob_pct' => round($probability * 100, 1),
+                    'model_version' => $prediction->modelVersion->version_name ?? 'M3_MARKET_SPECIALISTS_v6',
+                    'odds' => round($odd, 2),
+                    'odds_source' => $quote->bookmaker->name ?? 'Bookmaker non identifié',
+                    'odds_updated_at' => $quote->snapshot_time_utc?->toIso8601String(),
+                    'fair_odds' => round(1.0 / max(0.01, $probability), 2),
+                    'ev_pct' => round((($probability * $odd) - 1.0) * 100, 2),
+                    'price_basis' => 'bookmaker',
+                    'market_id' => $marketId,
+                    'reliability' => round($reliability, 4),
+                    'coverage' => $coverage,
+                ];
+            }
         }
 
         return $candidates;

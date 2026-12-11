@@ -2,9 +2,11 @@
 
 use App\Http\Controllers\ComparatorController;
 use App\Http\Controllers\AdminAccessController;
+use App\Http\Controllers\CouponBuilderController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DataManagementController;
 use App\Http\Controllers\MatchController;
+use App\Http\Controllers\MontanteController;
 use App\Http\Controllers\OddsMarketController;
 use App\Http\Controllers\ParlayController;
 use App\Http\Controllers\PredictionPerformanceController;
@@ -19,6 +21,11 @@ Route::post('/admin/logout', [AdminAccessController::class, 'logout'])->middlewa
 Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
 Route::get('/results', [DashboardController::class, 'results'])->name('results');
 Route::get('/performance', [PredictionPerformanceController::class, 'index'])->name('performance.index');
+Route::get('/montante', [MontanteController::class, 'index'])->name('montante.index');
+Route::post('/montante/regenerate', [MontanteController::class, 'regenerate'])->middleware('throttle:heavy')->name('montante.regenerate');
+Route::get('/coupon-builder', [CouponBuilderController::class, 'index'])->name('coupon-builder.index');
+Route::post('/coupon-builder/generate', [CouponBuilderController::class, 'generate'])->middleware('throttle:heavy')->name('coupon-builder.generate');
+Route::post('/coupon-builder/regenerate', [CouponBuilderController::class, 'regenerate'])->middleware('throttle:heavy')->name('coupon-builder.regenerate');
 
 // 2. Matches & Exploration
 Route::prefix('matches')->name('matches.')->group(function () {

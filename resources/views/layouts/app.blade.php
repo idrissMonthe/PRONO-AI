@@ -120,8 +120,12 @@
                     <span class="w-4 text-center">✓</span><span>Résultats</span>
                 </a>
 
-                <a href="{{ route('performance.index') }}" class="flex items-center space-x-3 px-3 py-2.5 rounded-md text-sm font-medium transition-colors {{ request()->routeIs('performance.*') ? 'bg-element text-bronze border border-line' : 'text-ink-muted hover:text-ink hover:bg-panel' }}">
-                    <span class="w-4 text-center">↗</span><span>Performance IA</span>
+                <a href="{{ route('montante.index') }}" class="flex items-center space-x-3 px-3 py-2.5 rounded-md text-sm font-medium transition-colors {{ request()->routeIs('montante.*') ? 'bg-element text-bronze border border-line' : 'text-ink-muted hover:text-ink hover:bg-panel' }}">
+                    <span class="w-4 text-center">↗</span><span>Montante</span>
+                </a>
+
+                <a href="{{ route('coupon-builder.index') }}" class="flex items-center space-x-3 px-3 py-2.5 rounded-md text-sm font-medium transition-colors {{ request()->routeIs('coupon-builder.*') ? 'bg-element text-bronze border border-line' : 'text-ink-muted hover:text-ink hover:bg-panel' }}">
+                    <span class="w-4 text-center">＋</span><span>Créer un coupon</span>
                 </a>
 
                 <a href="{{ route('comparator.index') }}" class="flex items-center space-x-3 px-3 py-2.5 rounded-md text-sm font-medium transition-colors {{ request()->routeIs('comparator.*') ? 'bg-element text-bronze border border-line' : 'text-ink-muted hover:text-ink hover:bg-panel' }}">
@@ -179,8 +183,12 @@
                     <span class="w-4 text-center">✓</span><span>Résultats</span>
                 </a>
 
-                <a href="{{ route('performance.index') }}" class="flex items-center space-x-3 px-3 py-2.5 rounded-md text-sm font-medium transition-colors {{ request()->routeIs('performance.*') ? 'bg-element text-bronze border border-line' : 'text-ink-muted hover:text-ink hover:bg-panel' }}">
-                    <span class="w-4 text-center">↗</span><span>Performance IA</span>
+                <a href="{{ route('montante.index') }}" class="flex items-center space-x-3 px-3 py-2.5 rounded-md text-sm font-medium transition-colors {{ request()->routeIs('montante.*') ? 'bg-element text-bronze border border-line' : 'text-ink-muted hover:text-ink hover:bg-panel' }}">
+                    <span class="w-4 text-center">↗</span><span>Montante</span>
+                </a>
+
+                <a href="{{ route('coupon-builder.index') }}" class="flex items-center space-x-3 px-3 py-2.5 rounded-md text-sm font-medium transition-colors {{ request()->routeIs('coupon-builder.*') ? 'bg-element text-bronze border border-line' : 'text-ink-muted hover:text-ink hover:bg-panel' }}">
+                    <span class="w-4 text-center">＋</span><span>Créer un coupon</span>
                 </a>
 
                 <a href="{{ route('comparator.index') }}" class="flex items-center space-x-3 px-3 py-2.5 rounded-md text-sm font-medium transition-colors {{ request()->routeIs('comparator.*') ? 'bg-element text-bronze border border-line' : 'text-ink-muted hover:text-ink hover:bg-panel' }}">
