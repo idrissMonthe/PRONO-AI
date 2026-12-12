@@ -1,0 +1,112 @@
+{
+  "source": "oracle:data-coverage",
+  "competition": "ELC",
+  "verified_pairs": [
+    {
+      "merge": "Wolves",
+      "keep": "Wolverhampton Wanderers",
+      "evidence": [
+        "configured_import_alias"
+      ],
+      "requires_fixture_review": false
+    },
+    {
+      "merge": "Blackburn",
+      "keep": "Blackburn Rovers",
+      "evidence": [
+        "one_name_is_a_strict_prefix_of_the_other",
+        "configured_import_alias"
+      ],
+      "requires_fixture_review": true
+    },
+    {
+      "merge": "Bolton",
+      "keep": "Bolton Wanderers",
+      "evidence": [
+        "one_name_is_a_strict_prefix_of_the_other",
+        "configured_import_alias"
+      ],
+      "requires_fixture_review": false
+    },
+    {
+      "merge": "Preston",
+      "keep": "Preston North End",
+      "evidence": [
+        "one_name_is_a_strict_prefix_of_the_other",
+        "configured_import_alias"
+      ],
+      "requires_fixture_review": true
+    },
+    {
+      "merge": "Charlton",
+      "keep": "Charlton Athletic",
+      "evidence": [
+        "one_name_is_a_strict_prefix_of_the_other",
+        "configured_import_alias"
+      ],
+      "requires_fixture_review": true
+    },
+    {
+      "merge": "Derby",
+      "keep": "Derby County",
+      "evidence": [
+        "one_name_is_a_strict_prefix_of_the_other",
+        "configured_import_alias"
+      ],
+      "requires_fixture_review": true
+    },
+    {
+      "merge": "Lincoln",
+      "keep": "Lincoln City",
+      "evidence": [
+        "one_name_is_a_strict_prefix_of_the_other",
+        "configured_import_alias"
+      ],
+      "requires_fixture_review": false
+    },
+    {
+      "merge": "QPR",
+      "keep": "Queens Park Rangers",
+      "evidence": [
+        "configured_import_alias"
+      ],
+      "requires_fixture_review": true
+    },
+    {
+      "merge": "Birmingham",
+      "keep": "Birmingham City",
+      "evidence": [
+        "one_name_is_a_strict_prefix_of_the_other",
+        "configured_import_alias"
+      ],
+      "requires_fixture_review": true
+    },
+    {
+      "merge": "Cardiff",
+      "keep": "Cardiff City",
+      "evidence": [
+        "one_name_is_a_strict_prefix_of_the_other",
+        "configured_import_alias"
+      ],
+      "requires_fixture_review": false
+    },
+    {
+      "merge": "Oxford",
+      "keep": "Oxford United",
+      "evidence": [
+        "one_name_is_a_strict_prefix_of_the_other",
+        "configured_import_alias"
+      ],
+      "requires_fixture_review": true
+    },
+    {
+      "merge": "Sheffield Weds",
+      "keep": "Sheffield Wednesday",
+      "evidence": [
+        "configured_import_alias"
+      ],
+      "requires_fixture_review": true
+    }
+  ],
+  "rule": "same league + explicit alias evidence; merged only when no contradicting fixture; never on name similarity alone"
+}

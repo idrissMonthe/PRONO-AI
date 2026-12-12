@@ -198,6 +198,9 @@ return [
         // Certaines prédictions complètes (marchés étendus + historique xG)
         // dépassent 5 s : un délai trop court les rejette à tort.
         'timeout' => (int) env('AI_SERVICE_TIMEOUT', 15),
+        // La validation walk-forward réentraîne plusieurs plis avant de
+        // répondre; son délai est distinct de celui des prédictions.
+        'training_timeout' => (int) env('AI_SERVICE_TRAINING_TIMEOUT', 1800),
     ],
 
 ];

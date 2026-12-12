@@ -142,11 +142,12 @@ def served_model_tolerance(
     served_std: Optional[float],
     served_samples: Optional[int],
 ) -> float:
-    """Tolérance de bruit de la comparaison candidat / modèle servi.
+    """Diagnostic d'incertitude de la comparaison candidat / modèle servi.
 
     Les deux moyennes sont indépendantes : la variance de leur écart est la
     somme de leurs variances de moyenne. Sans dispersion connue (ancien état
-    persisté), on retombe sur une tolérance plancher.
+    persisté), on retombe sur une valeur plancher. Ce diagnostic ne relâche
+    jamais le seuil strict de promotion.
     """
     if (
         candidate_std is not None
@@ -189,6 +190,15 @@ def load_model_state() -> None:
         champion_model.attack_strengths = np.array(state["attack_strengths"], dtype=float)
         champion_model.defense_strengths = np.array(state["defense_strengths"], dtype=float)
         champion_model.rho = float(state.get("rho", champion_model.rho))
+        champion_model.competition_offsets = {
+            str(key): (float(value[0]), float(value[1]))
+            for key, value in state.get("competition_offsets", {}).items()
+            if isinstance(value, (list, tuple)) and len(value) == 2
+        }
+        champion_model.competition_match_counts = {
+            str(key): int(value)
+            for key, value in state.get("competition_match_counts", {}).items()
+        }
         champion_model.team_match_counts = {team: int(count) for team, count in team_match_counts.items()}
         champion_model.training_hash = state.get("training_hash", "")
         stored_served_loss = state.get("served_model_log_loss")
@@ -228,6 +238,7 @@ def load_model_state() -> None:
                 away_goals=int(item["away_goals"]),
                 days_ago=float(item["days_ago"]),
                 is_neutral=bool(item.get("is_neutral", False)),
+                competition=str(item.get("competition") or "unknown"),
             )
             for item in state.get("training_matches", [])
             if isinstance(item, dict)
@@ -271,6 +282,8 @@ def save_model_state() -> None:
         "mu": champion_model.mu,
         "home_adv": champion_model.home_adv,
         "rho": champion_model.rho,
+        "competition_offsets": champion_model.competition_offsets,
+        "competition_match_counts": champion_model.competition_match_counts,
         "attack_strengths": champion_model.attack_strengths.tolist(),
         "defense_strengths": champion_model.defense_strengths.tolist(),
         "team_match_counts": champion_model.team_match_counts,
@@ -292,6 +305,7 @@ def save_model_state() -> None:
                 "away_goals": item.away_goals,
                 "days_ago": item.days_ago,
                 "is_neutral": item.is_neutral,
+                "competition": item.competition,
             }
             for item in champion_model.training_matches
         ],
@@ -459,37 +473,21 @@ def train(req: TrainRequest):
             away_goals=item.away_goals,
             days_ago=item.days_ago,
             is_neutral=item.is_neutral,
+            competition=item.competition or "unknown",
         )
         for item in req.matches
     ]
     try:
         validation_reference_time = datetime.now(timezone.utc)
-        if champion_model.is_fitted and req.force:
-            validation_report = {
-                "available": False,
-                "reason": "validation_skipped_by_force",
-                "fold_count": 0,
-                "folds": [],
-                "aggregate": {},
-                "production_champion_comparison": {
-                    "available": False,
-                    "reason": "validation_skipped_by_force",
-                },
-                "closing_odds_comparison": {
-                    "available": False,
-                    "reason": "training_payload_contains_no_historical_odds",
-                },
-            }
-        else:
-            validation_report = walk_forward_validation(
-                training_rows,
-                reference_time=validation_reference_time,
-                xi=champion_model.xi,
-                l2_reg=champion_model.l2_reg,
-                rho=champion_model.rho,
-                incumbent_matches=champion_model.training_matches if champion_model.is_fitted else None,
-                incumbent_reference_time=model_training_reference,
-            )
+        validation_report = walk_forward_validation(
+            training_rows,
+            reference_time=validation_reference_time,
+            xi=champion_model.xi,
+            l2_reg=champion_model.l2_reg,
+            rho=champion_model.rho,
+            incumbent_matches=champion_model.training_matches if champion_model.is_fitted else None,
+            incumbent_reference_time=model_training_reference,
+        )
         xg_adjustment_weight = float(
             os.getenv("XG_ADJUSTMENT_WEIGHT", str(XG_ADJUSTMENT_WEIGHT_DEFAULT)) or 0.0
         )
@@ -506,7 +504,7 @@ def train(req: TrainRequest):
         baseline_loss = None
         served_loss_tolerance = None
         decision_reason = "initial_training"
-        if champion_model.is_fitted and not req.force:
+        if champion_model.is_fitted:
             if not validation_report["available"] or not validation_report["promotion_eligible"]:
                 accepted = False
                 decision_reason = (
@@ -526,13 +524,23 @@ def train(req: TrainRequest):
                     and np.isfinite(baseline_loss)
                     and holdout_loss <= baseline_loss + 0.03
                 )
+                rejection_reason = "walk_forward_rejected"
                 incumbent_comparison = validation_report["production_champion_comparison"]
                 if accepted and incumbent_comparison["available"]:
                     incumbent_loss = aggregate["production_champion"]["one_x_two"]["log_loss"]
-                    accepted = holdout_loss <= incumbent_loss + 0.03
-                rejection_reason = "walk_forward_rejected"
-                # Dernier verrou : le candidat doit battre le log loss mesuré
-                # du modèle réellement servi, à la tolérance de bruit près.
+                    accepted = holdout_loss <= incumbent_loss
+                    if not accepted:
+                        rejection_reason = "candidate_worse_than_champion"
+                championship = validation_report.get("competition_comparisons", {}).get("ELC")
+                if accepted and isinstance(championship, dict) and championship.get("sample_size", 0) >= 30:
+                    championship_loss = championship["candidate"]["one_x_two"]["log_loss"]
+                    pooled_championship_loss = championship["candidate_pooled"]["one_x_two"]["log_loss"]
+                    if championship_loss > pooled_championship_loss:
+                        accepted = False
+                        rejection_reason = "candidate_regresses_championship"
+                # Règle stricte demandée : un modèle déjà servi n'est jamais
+                # remplacé par un candidat dont le log loss validé est supérieur.
+                # L'incertitude reste rapportée, mais ne relâche pas ce verrou.
                 if (
                     served_model_log_loss is not None
                     and np.isfinite(served_model_log_loss)
@@ -549,7 +557,7 @@ def train(req: TrainRequest):
                     and served_model_log_loss is not None
                     and np.isfinite(served_model_log_loss)
                     and np.isfinite(holdout_loss)
-                    and holdout_loss > served_model_log_loss + served_loss_tolerance
+                    and holdout_loss > served_model_log_loss
                 ):
                     accepted = False
                     rejection_reason = "candidate_worse_than_served_model"
@@ -562,12 +570,12 @@ def train(req: TrainRequest):
                     "served_model_holdout_matches": served_model_log_loss_samples,
                     "candidate_log_loss": holdout_loss,
                     "noise_tolerance": served_loss_tolerance,
-                    "kept_served_model": not accepted
-                    and decision_reason == "candidate_worse_than_served_model",
+                    "promotion_rule": "candidate_log_loss_must_not_exceed_served_log_loss",
+                    "kept_served_model": not accepted,
                 }
         if holdout_loss is None and validation_report.get("available"):
-            # Premier entraînement (ou passage forcé) : la validation
-            # walk-forward existe déjà. On retient son log loss pour que le
+            # Premier entraînement : la validation walk-forward existe déjà.
+            # On retient son log loss pour que le
             # prochain candidat soit comparé au modèle réellement servi.
             aggregate = validation_report.get("aggregate") or {}
             candidate_metrics = (aggregate.get("candidate") or {})
@@ -746,6 +754,7 @@ def predict(req: PredictRequest):
             req.is_neutral_ground,
             competition_total=req.competition_goals_per_match,
             international=req.is_international,
+            competition=req.competition,
         )
 
     # Availability and schedule adjustments are applied only when sourced data exists.

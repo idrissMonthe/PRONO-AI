@@ -51,6 +51,7 @@ def walk_forward_validation(
             "fold_count": 0,
             "folds": [],
             "aggregate": {},
+            "competition_comparisons": {},
             "forecast_scope": {
                 "validated_components": ["Dixon-Coles", "market specialists", "Elo", "recent form"],
                 "excluded_components": ["xG adjustment", "match-specific bookmaker odds"],
@@ -68,8 +69,12 @@ def walk_forward_validation(
 
     folds: List[Dict[str, object]] = []
     collected: Dict[str, List[Tuple[Dict[str, float], str]]] = {
-        name: [] for name in ("candidate", "dixon_coles", "empirical_baseline", "production_champion")
+        name: [] for name in (
+            "candidate", "candidate_pooled", "dixon_coles",
+            "empirical_baseline", "production_champion",
+        )
     }
+    competition_scores: Dict[str, Dict[str, List[Tuple[Dict[str, float], str]]]] = {}
     incumbent_available = bool(incumbent_matches and incumbent_reference_time)
 
     for fold_index, test_rows in enumerate(windows):
@@ -84,12 +89,25 @@ def walk_forward_validation(
         candidate_specialists = MarketSpecialists()
         candidate_specialists.fit(training_rows)
         candidate_records = _forecast_records(candidate, candidate_specialists, test_rows)
+        pooled_records = _forecast_records(
+            candidate, candidate_specialists, test_rows, competition_aware=False
+        )
         baseline_records = _baseline_records(training_rows, test_rows, candidate_records)
         raw_records = _raw_model_records(candidate, test_rows)
 
         collected["candidate"].extend(candidate_records)
+        collected["candidate_pooled"].extend(pooled_records)
         collected["empirical_baseline"].extend(baseline_records)
         collected["dixon_coles"].extend(raw_records)
+        for row, aware, pooled in zip(test_rows, candidate_records, pooled_records):
+            league = str(getattr(row, "competition", "unknown") or "unknown")
+            if league == "unknown":
+                continue
+            grouped = competition_scores.setdefault(
+                league, {"candidate": [], "candidate_pooled": []}
+            )
+            grouped["candidate"].append(aware)
+            grouped["candidate_pooled"].append(pooled)
         fold_metrics: Dict[str, object] = {
             "candidate": _summarize(candidate_records),
             "dixon_coles": _summarize(raw_records),
@@ -107,6 +125,7 @@ def walk_forward_validation(
                         incumbent_reference_time - timedelta(days=row.days_ago)
                     )).total_seconds() / 86400.0),
                     row.is_neutral,
+                    row.competition,
                 )
                 for row in incumbent_matches or []
                 if (
@@ -145,6 +164,14 @@ def walk_forward_validation(
             for name, records in collected.items()
             if records and (name != "production_champion" or incumbent_available)
         },
+        "competition_comparisons": {
+            competition: {
+                "sample_size": len(variants["candidate"]),
+                "candidate": _summarize(variants["candidate"]),
+                "candidate_pooled": _summarize(variants["candidate_pooled"]),
+            }
+            for competition, variants in sorted(competition_scores.items())
+        },
         "production_champion_comparison": {
             "available": incumbent_available and bool(collected["production_champion"]),
             "method": "incumbent history refit using only matches before each fold cutoff",
@@ -170,6 +197,8 @@ def _forecast_records(
     model: DixonColesModel,
     specialists: MarketSpecialists,
     matches: Sequence[MatchData],
+    *,
+    competition_aware: bool = True,
 ) -> List[Tuple[Dict[str, float], str]]:
     records: List[Tuple[Dict[str, float], str]] = []
     elo_engine = EloEngine()
@@ -190,7 +219,10 @@ def _forecast_records(
     form = {team: points[-5:] for team, points in form.items()}
 
     for match in matches:
-        home, away, _ = model.predict_lambdas(match.home_team, match.away_team, match.is_neutral)
+        home, away, _ = model.predict_lambdas(
+            match.home_team, match.away_team, match.is_neutral,
+            competition=match.competition if competition_aware else None,
+        )
         base, _, _ = compute_score_matrix(home, away, model.rho)
         specialist_matrices = specialists.predict(base, match.home_team, match.away_team)
         reconciled = reconcile_score_matrices(base, specialist_matrices, SPECIALIST_WEIGHTS)
@@ -241,11 +273,17 @@ def _forecast_records(
 
 
 def _raw_model_records(
-    model: DixonColesModel, matches: Sequence[MatchData]
+    model: DixonColesModel,
+    matches: Sequence[MatchData],
+    *,
+    competition_aware: bool = True,
 ) -> List[Tuple[Dict[str, float], str]]:
     records: List[Tuple[Dict[str, float], str]] = []
     for match in matches:
-        home, away, _ = model.predict_lambdas(match.home_team, match.away_team, match.is_neutral)
+        home, away, _ = model.predict_lambdas(
+            match.home_team, match.away_team, match.is_neutral,
+            competition=match.competition if competition_aware else None,
+        )
         matrix, _, _ = compute_score_matrix(home, away, model.rho)
         records.extend(_matrix_records(matrix, match))
     return records
@@ -300,11 +338,13 @@ def _baseline_records(
     btts_count = 1.0
     no_btts_count = 1.0
     exact_counts: Dict[Tuple[int, int], float] = {}
+    league_counts: Dict[str, np.ndarray] = {}
     grid_size = int(candidate_records[0][0]["score_grid_size"])
     for row in training:
-        outcome_counts[0 if row.home_goals > row.away_goals else (
+        outcome_index = 0 if row.home_goals > row.away_goals else (
             2 if row.home_goals < row.away_goals else 1
-        )] += 1
+        )
+        outcome_counts[outcome_index] += 1
         if row.home_goals + row.away_goals > 2.5:
             over_count += 1
         else:
@@ -315,17 +355,38 @@ def _baseline_records(
             no_btts_count += 1
         score = (row.home_goals, row.away_goals)
         exact_counts[score] = exact_counts.get(score, 0.0) + 1.0
+        league = str(getattr(row, "competition", "unknown") or "unknown")
+        if league != "unknown":
+            counts = league_counts.setdefault(league, np.ones(7, dtype=float))
+            counts[outcome_index] += 1
+            counts[3 if row.home_goals + row.away_goals > 2.5 else 4] += 1
+            counts[5 if row.home_goals > 0 and row.away_goals > 0 else 6] += 1
     outcome_probabilities = outcome_counts / outcome_counts.sum()
     over_probability = over_count / (over_count + under_count)
     btts_probability = btts_count / (btts_count + no_btts_count)
     exact_denominator = len(training) + grid_size * grid_size
-    return [
-        ({
-            "p_home": float(outcome_probabilities[0]),
-            "p_draw": float(outcome_probabilities[1]),
-            "p_away": float(outcome_probabilities[2]),
-            "p_over_2_5": over_probability,
-            "p_btts_yes": btts_probability,
+    result = []
+    for index, (record, test_match) in enumerate(zip(candidate_records, test)):
+        outcomes = outcome_probabilities.copy()
+        over = over_probability
+        btts = btts_probability
+        league = str(getattr(test_match, "competition", "unknown") or "unknown")
+        league_count = league_counts.get(league)
+        if league_count is not None:
+            n = max(0, int(league_count[:3].sum() - 3))
+            shrink = n / (n + 40.0)
+            league_outcomes = league_count[:3] / league_count[:3].sum()
+            outcomes = shrink * league_outcomes + (1.0 - shrink) * outcome_probabilities
+            league_over = league_count[3] / (league_count[3] + league_count[4])
+            over = shrink * league_over + (1.0 - shrink) * over_probability
+            league_btts = league_count[5] / (league_count[5] + league_count[6])
+            btts = shrink * league_btts + (1.0 - shrink) * btts_probability
+        result.append(({
+            "p_home": float(outcomes[0]),
+            "p_draw": float(outcomes[1]),
+            "p_away": float(outcomes[2]),
+            "p_over_2_5": float(over),
+            "p_btts_yes": float(btts),
             "p_exact_score": (
                 exact_counts.get(
                     (int(record[0]["home_goals"]), int(record[0]["away_goals"])), 0.0
@@ -337,9 +398,8 @@ def _baseline_records(
             "home_goals": record[0]["home_goals"],
             "away_goals": record[0]["away_goals"],
             "score_grid_size": record[0]["score_grid_size"],
-        }, record[1])
-        for record in candidate_records
-    ]
+        }, record[1]))
+    return result
 
 
 def _summarize(records: Sequence[Tuple[Dict[str, float], str]]) -> Dict[str, object]:

@@ -120,9 +120,11 @@ def _validation_report(candidate_loss: float, candidate_std: float) -> dict:
     }
 
 
-def test_forced_training_clears_the_stale_served_log_loss(client):
+def test_forced_training_still_runs_the_chronological_validation(client):
+    """`force` ne contourne plus la validation quand un modèle est servi."""
     train(client)
-    assert prediction_api.served_model_log_loss is not None
+    served_loss = prediction_api.served_model_log_loss
+    assert served_loss is not None
 
     response = client.post(
         "/v1/train",
@@ -132,19 +134,15 @@ def test_forced_training_clears_the_stale_served_log_loss(client):
 
     assert response.status_code == 200, response.text
     payload = response.json()
-    assert payload["accepted"] is True
-    assert payload["decision_reason"] == "forced_training"
-    # Le modèle forcé n'a pas été mesuré : aucune référence ne doit rester.
-    assert payload["served_model_log_loss"] is None
-    assert prediction_api.served_model_log_loss is None
-    assert prediction_api.served_model_log_loss_samples is None
-    assert prediction_api.served_model_log_loss_std is None
-    state = json.loads(prediction_api.MODEL_STATE_PATH.read_text(encoding="utf-8"))
-    assert state["served_model_log_loss"] is None
-    assert state["served_model_log_loss_std"] is None
+    assert payload["decision_reason"] != "forced_training"
+    report = payload["validation_report"] or {}
+    assert report.get("reason") != "validation_skipped_by_force"
+    # La référence du modèle servi reste celle mesurée : elle n'est plus effacée.
+    assert payload["served_model_log_loss"] == served_loss
+    assert prediction_api.served_model_log_loss == served_loss
 
 
-def test_a_candidate_within_the_noise_tolerance_is_promoted(client, monkeypatch):
+def test_a_candidate_within_the_noise_tolerance_is_still_rejected(client, monkeypatch):
     train(client)
     monkeypatch.setattr(prediction_api, "served_model_log_loss", 1.00)
     monkeypatch.setattr(prediction_api, "served_model_log_loss_samples", 50)
@@ -160,9 +158,11 @@ def test_a_candidate_within_the_noise_tolerance_is_promoted(client, monkeypatch)
 
     assert response.status_code == 200, response.text
     payload = response.json()
-    assert payload["accepted"] is True
+    # L'incertitude reste rapportée, mais elle ne relâche pas le seuil strict.
+    assert payload["accepted"] is False
+    assert payload["decision_reason"] == "candidate_worse_than_served_model"
     assert payload["validation_report"]["served_model_comparison"]["noise_tolerance"] > 0.09
-    assert prediction_api.served_model_log_loss == 1.05
+    assert prediction_api.served_model_log_loss == 1.00
 
 
 def test_a_candidate_worse_beyond_the_noise_tolerance_is_rejected(client, monkeypatch):

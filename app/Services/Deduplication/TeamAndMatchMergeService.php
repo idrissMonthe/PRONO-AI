@@ -49,15 +49,15 @@ class TeamAndMatchMergeService
      * @param  array<int,int>  $teamMap  duplicate team id => canonical team id
      * @return array<string,int|bool>
      */
-    public function merge(array $teamMap, bool $dryRun = false): array
+    public function merge(array $teamMap, bool $dryRun = false, ?array $leagueIds = null): array
     {
         $teamMap = $this->normalizeTeamMap($teamMap);
 
         if ($dryRun) {
-            return $this->plan($teamMap);
+            return $this->plan($teamMap, $leagueIds);
         }
 
-        return DB::transaction(fn (): array => $this->execute($teamMap));
+        return DB::transaction(fn (): array => $this->execute($teamMap, $leagueIds));
     }
 
     /**
@@ -100,7 +100,7 @@ class TeamAndMatchMergeService
      * @param  array<int,int>  $teamMap
      * @return array<string,int|bool>
      */
-    private function plan(array $teamMap): array
+    private function plan(array $teamMap, ?array $leagueIds = null): array
     {
         $stats = $this->emptyStats();
         $stats['teams_merged'] = count($teamMap);
@@ -117,7 +117,7 @@ class TeamAndMatchMergeService
             'data_source', 'status', 'last_synced_at',
         ]);
 
-        foreach ($this->groupMatches($matches, $teamMap) as $group) {
+        foreach ($this->groupMatches($matches, $teamMap, $leagueIds) as $group) {
             foreach ($this->sortMatches($group)->skip(1) as $duplicate) {
                 $stats['matches_merged']++;
                 $stats['odds_moved'] += DB::table('odds_snapshots')->where('match_id', $duplicate->id)->count();
@@ -133,7 +133,7 @@ class TeamAndMatchMergeService
             }
         }
 
-        $stats['parlays_updated'] = $this->countParlaysReferencing(array_keys($this->matchMapFromGroups($matches, $teamMap)));
+        $stats['parlays_updated'] = $this->countParlaysReferencing(array_keys($this->matchMapFromGroups($matches, $teamMap, $leagueIds)));
 
         return $stats;
     }
@@ -142,7 +142,7 @@ class TeamAndMatchMergeService
      * @param  array<int,int>  $teamMap
      * @return array<string,int|bool>
      */
-    private function execute(array $teamMap): array
+    private function execute(array $teamMap, ?array $leagueIds = null): array
     {
         $stats = $this->emptyStats();
 
@@ -159,7 +159,7 @@ class TeamAndMatchMergeService
 
         $matchMap = [];
 
-        foreach ($this->groupMatches($matches) as $group) {
+        foreach ($this->groupMatches($matches, [], $leagueIds) as $group) {
             $sorted = $this->sortMatches($group);
             $canonical = $sorted->first();
 
@@ -301,9 +301,11 @@ class TeamAndMatchMergeService
      * @param  array<int,int>  $teamMap
      * @return Collection<string,Collection<int,object>>
      */
-    private function groupMatches(Collection $matches, array $teamMap = []): Collection
+    private function groupMatches(Collection $matches, array $teamMap = [], ?array $leagueIds = null): Collection
     {
         return $matches
+            ->filter(fn (object $match): bool => $leagueIds === null
+                || in_array((int) $match->league_id, $leagueIds, true))
             ->groupBy(function (object $match) use ($teamMap): string {
                 $home = $teamMap[$match->home_team_id] ?? $match->home_team_id;
                 $away = $teamMap[$match->away_team_id] ?? $match->away_team_id;
@@ -413,11 +415,11 @@ class TeamAndMatchMergeService
      * @param  array<int,int>  $teamMap
      * @return array<int,int>
      */
-    private function matchMapFromGroups(Collection $matches, array $teamMap): array
+    private function matchMapFromGroups(Collection $matches, array $teamMap, ?array $leagueIds = null): array
     {
         $map = [];
 
-        foreach ($this->groupMatches($matches, $teamMap) as $group) {
+        foreach ($this->groupMatches($matches, $teamMap, $leagueIds) as $group) {
             $sorted = $this->sortMatches($group);
             $canonical = $sorted->first();
             foreach ($sorted->skip(1) as $duplicate) {

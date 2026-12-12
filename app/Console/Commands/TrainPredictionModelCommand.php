@@ -12,12 +12,12 @@ use Throwable;
 
 class TrainPredictionModelCommand extends Command
 {
-    protected $signature = 'oracle:train-model {--limit=5000 : Nombre maximal de matchs historiques} {--force : Impose le réentraînement malgré la garde de validité chronologique}';
+    protected $signature = 'oracle:train-model {--limit=5000 : Nombre maximal de matchs historiques} {--force : Recalcule le candidat en conservant la validation stricte avant promotion}';
     protected $description = 'Entraîne le modèle Dixon-Coles sur les matchs terminés disponibles.';
 
     public function handle(PredictionClient $predictionClient): int
     {
-        $matches = FootballMatch::with(['homeTeam', 'awayTeam', 'league:id,code'])
+        $matches = FootballMatch::with(['homeTeam', 'awayTeam', 'league:id,code', 'season:id,name'])
             ->where('status', 'FINISHED')
             // Ne jamais apprendre à partir d'un match daté dans le futur,
             // même si un fournisseur l'a marqué FINISHED avec un score.
@@ -35,9 +35,30 @@ class TrainPredictionModelCommand extends Command
             ->get()
             ->keyBy(fn (TeamMatchStat $stat): string => $stat->match_id.':'.$stat->team_id);
 
-        $rows = $matches->map(function (FootballMatch $match) use ($stats): array {
+        // Une source xG par compétition et par saison. Une source licenciée qui
+        // ne couvre qu'une ligue n'est plus écartée au profit d'une autre
+        // majoritaire ailleurs. Dans une même poule, une seule source reste
+        // retenue : le modèle n'apprend jamais sur un mélange local.
+        $scopeByMatch = $matches->mapWithKeys(fn (FootballMatch $match): array => [
+            $match->id => ($match->league?->code ?? 'inconnu').'|'.($match->season?->name ?? 'inconnu'),
+        ])->all();
+        $xgByScope = TeamMatchStat::trainingXgProvidersByScope(
+            $stats->values(),
+            fn (TeamMatchStat $stat): string => $scopeByMatch[$stat->match_id] ?? 'inconnu|inconnu',
+        );
+        $this->line('Sources xG retenues : '.($xgByScope === []
+            ? 'aucune'
+            : collect($xgByScope)->map(fn (array $entry, string $scope): string => $scope.' → '.$entry['provider'])->implode(', ')).'.');
+        foreach ($xgByScope as $scope => $entry) {
+            if ($entry['dropped'] !== []) {
+                $this->warn("xG de plusieurs sources pour {$scope} : {$entry['provider']} retenu, écarté : ".implode(', ', $entry['dropped']).'.');
+            }
+        }
+
+        $rows = $matches->map(function (FootballMatch $match) use ($stats, $xgByScope, $scopeByMatch): array {
             $home = $stats->get($match->id.':'.$match->home_team_id);
             $away = $stats->get($match->id.':'.$match->away_team_id);
+            $xgProvider = $xgByScope[$scopeByMatch[$match->id] ?? 'inconnu|inconnu']['provider'] ?? null;
 
             return [
                 'home_team' => $match->homeTeam->name,
@@ -49,8 +70,12 @@ class TrainPredictionModelCommand extends Command
                 'days_ago' => max(0, (int) Carbon::parse($match->match_date_utc)->diffInDays(now())),
                 'is_neutral' => (bool) $match->is_neutral_ground,
                 'competition' => $match->league?->code,
-                'home_xg' => $home?->xg === null ? null : (float) $home->xg,
-                'away_xg' => $away?->xg === null ? null : (float) $away->xg,
+                // Le xG de football-data.co.uk est exclu : ses conditions
+                // interdisent l'entraînement d'un modèle d'IA. Les scores,
+                // tirs et cotes de cette source restent utilisés pour les
+                // autres marchés.
+                'home_xg' => $home?->trainingXg($xgProvider),
+                'away_xg' => $away?->trainingXg($xgProvider),
                 'home_shots' => $home?->shots,
                 'away_shots' => $away?->shots,
                 'home_shots_on_target' => $home?->shots_on_target,
@@ -71,7 +96,7 @@ class TrainPredictionModelCommand extends Command
         try {
             $forced = (bool) $this->option('force');
             if ($forced) {
-                $this->warn('Entraînement forcé : la garde de holdout chronologique est ignorée pour ce passage.');
+                $this->warn('Recalcul forcé du candidat : validation et non-régression restent obligatoires si un modèle est déjà servi.');
             }
 
             $result = $predictionClient->train($matches, $forced);
@@ -93,9 +118,8 @@ class TrainPredictionModelCommand extends Command
                         (float) $result['served_model_log_loss'],
                         is_numeric($tolerance)
                             ? sprintf(
-                                ' · tolérance de bruit ± %.4f (rejet au-delà de %.4f)',
+                                ' · incertitude estimée ± %.4f (informatif; rejet dès que le candidat est supérieur)',
                                 (float) $tolerance,
-                                (float) $result['served_model_log_loss'] + (float) $tolerance,
                             )
                             : '',
                     ));

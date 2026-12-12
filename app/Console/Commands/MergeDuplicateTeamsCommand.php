@@ -4,11 +4,13 @@ namespace App\Console\Commands;
 
 use App\Services\Deduplication\TeamAndMatchMergeService;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
 
 class MergeDuplicateTeamsCommand extends Command
 {
     protected $signature = 'oracle:merge-duplicate-teams
-        {--dry-run : Affiche le plan sans modifier la base}';
+        {--dry-run : Affiche le plan sans modifier la base}
+        {--competition= : Limite la fusion des rencontres à ce code de championnat (ex. ELC)}';
 
     protected $description = 'Fusionne les équipes en doublon et les rencontres dupliquées qui en découlent.';
 
@@ -85,10 +87,40 @@ class MergeDuplicateTeamsCommand extends Command
         164 => 87,  // FC Koln -> 1. FC Köln
     ];
 
+    /**
+     * Paires vérifiées par `oracle:data-coverage` pour le Championship (ELC) :
+     * même championnat, alias explicite (table `team_aliases` ou config
+     * d'import), aucune affiche contradictoire non signalée. L'équipe au nom
+     * complet est conservée, celle des sources abrégées est absorbée.
+     *
+     * @var array<int,int>
+     */
+    private const ELC_TEAM_MAP = [
+        293 => 581, // Birmingham -> Birmingham City
+        277 => 586, // Blackburn -> Blackburn Rovers
+        278 => 590, // Bolton -> Bolton Wanderers
+        294 => 592, // Cardiff -> Cardiff City
+        282 => 582, // Charlton -> Charlton Athletic
+        283 => 585, // Derby -> Derby County
+        285 => 591, // Lincoln -> Lincoln City
+        296 => 587, // Oxford -> Oxford United
+        279 => 584, // Preston -> Preston North End
+        289 => 583, // QPR -> Queens Park Rangers
+        298 => 588, // Sheffield Weds -> Sheffield Wednesday
+        179 => 589, // Wolves -> Wolverhampton Wanderers
+    ];
+
     public function handle(TeamAndMatchMergeService $service): int
     {
         $dryRun = (bool) $this->option('dry-run');
-        $stats = $service->merge(self::TEAM_MAP, $dryRun);
+        $code = strtoupper(trim((string) $this->option('competition')));
+        $leagueId = $code === '' ? null : DB::table('leagues')->where('code', $code)->value('id');
+        if ($code !== '' && $leagueId === null) {
+            $this->error('Championnat inconnu : '.$code);
+
+            return self::FAILURE;
+        }
+        $stats = $service->merge(self::TEAM_MAP + self::ELC_TEAM_MAP, $dryRun, $leagueId === null ? null : [(int) $leagueId]);
 
         $this->info($dryRun
             ? 'Simulation de fusion des doublons (aucune écriture).'

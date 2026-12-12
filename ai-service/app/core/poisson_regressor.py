@@ -28,7 +28,8 @@ class MatchData:
         home_goals: int,
         away_goals: int,
         days_ago: float,
-        is_neutral: bool = False
+        is_neutral: bool = False,
+        competition: str = "unknown",
     ):
         self.home_team = home_team
         self.away_team = away_team
@@ -36,6 +37,7 @@ class MatchData:
         self.away_goals = away_goals
         self.days_ago = days_ago
         self.is_neutral = is_neutral
+        self.competition = str(competition or "unknown")
 
 
 class DixonColesModel:
@@ -60,6 +62,8 @@ class DixonColesModel:
         self.fit_success: bool = False
         self.fit_message: str = "Not fitted"
         self.training_matches: List[MatchData] = []
+        self.competition_offsets: Dict[str, Tuple[float, float]] = {}
+        self.competition_match_counts: Dict[str, int] = {}
 
     def fit(
         self,
@@ -363,9 +367,67 @@ class DixonColesModel:
         self.rho = candidate_rho
         self.attack_strengths = candidate_attack
         self.defense_strengths = candidate_defense
+        self.competition_offsets, self.competition_match_counts = self._fit_competition_offsets(matches)
         self.is_fitted = True
         self.training_matches = list(matches)
         return self
+
+    def _fit_competition_offsets(
+        self, matches: List[MatchData], prior_matches: float = 40.0
+    ) -> Tuple[Dict[str, Tuple[float, float]], Dict[str, int]]:
+        """Fit shrunk home/away scoring intercepts per competition.
+
+        The team model is fitted first; league effects then explain only the
+        remaining scoring-rate difference. A quadratic prior equivalent to
+        40 matches prevents small leagues from receiving extreme offsets.
+        """
+        grouped: Dict[str, List[Tuple[float, float, float, float, float]]] = {}
+        for match in matches:
+            competition = str(getattr(match, "competition", "unknown") or "unknown")
+            if competition == "unknown":
+                continue
+            home_index = self.team_indices.get(match.home_team)
+            away_index = self.team_indices.get(match.away_team)
+            att_home = float(self.attack_strengths[home_index]) if home_index is not None else 0.0
+            def_home = float(self.defense_strengths[home_index]) if home_index is not None else 0.0
+            att_away = float(self.attack_strengths[away_index]) if away_index is not None else 0.0
+            def_away = float(self.defense_strengths[away_index]) if away_index is not None else 0.0
+            log_home = self.mu + (0.0 if match.is_neutral else self.home_adv) + att_home - def_away
+            log_away = self.mu + att_away - def_home
+            weight = float(np.exp(-self.xi * match.days_ago))
+            grouped.setdefault(competition, []).append((
+                float(np.exp(np.clip(log_home, -5.0, 5.0))),
+                float(np.exp(np.clip(log_away, -5.0, 5.0))),
+                float(match.home_goals), float(match.away_goals), weight,
+            ))
+
+        offsets: Dict[str, Tuple[float, float]] = {}
+        counts: Dict[str, int] = {}
+        for competition, values in grouped.items():
+            counts[competition] = len(values)
+            home_rate = np.asarray([row[0] for row in values], dtype=float)
+            away_rate = np.asarray([row[1] for row in values], dtype=float)
+            home_goals = np.asarray([row[2] for row in values], dtype=float)
+            away_goals = np.asarray([row[3] for row in values], dtype=float)
+            weights = np.asarray([row[4] for row in values], dtype=float)
+
+            def objective(offsets_array: np.ndarray) -> float:
+                home_offset, away_offset = offsets_array
+                rates_h = home_rate * np.exp(home_offset)
+                rates_a = away_rate * np.exp(away_offset)
+                likelihood = np.sum(weights * (
+                    rates_h - home_goals * np.log(np.maximum(rates_h, 1e-12))
+                    + rates_a - away_goals * np.log(np.maximum(rates_a, 1e-12))
+                ))
+                return float(likelihood + 0.5 * prior_matches * np.sum(offsets_array ** 2))
+
+            result = minimize(
+                objective, np.zeros(2), method="L-BFGS-B",
+                bounds=((-0.35, 0.35), (-0.35, 0.35)),
+            )
+            if result.success and np.all(np.isfinite(result.x)):
+                offsets[competition] = (float(result.x[0]), float(result.x[1]))
+        return offsets, counts
 
     def bootstrap_1n2_intervals(
         self,
@@ -448,6 +510,7 @@ class DixonColesModel:
         is_neutral: bool = False,
         competition_total: Optional[float] = None,
         international: bool = False,
+        competition: Optional[str] = None,
     ) -> Tuple[float, float, List[str]]:
         """
         Returns (lambda_home, lambda_away, warnings).
@@ -500,6 +563,11 @@ class DixonColesModel:
 
         log_lh = self.mu + h + att_h - def_a
         log_la = self.mu + att_a - def_h
+        league_offset = self.competition_offsets.get(str(competition or ""))
+        if league_offset is not None:
+            log_lh += league_offset[0]
+            log_la += league_offset[1]
+            warnings.append("competition_scoring_offset_applied")
 
         lh = float(np.exp(np.clip(log_lh, np.log(0.1), np.log(8.0))))
         la = float(np.exp(np.clip(log_la, np.log(0.1), np.log(8.0))))
@@ -523,7 +591,10 @@ class DixonColesModel:
             return float("inf")
         total = 0.0
         for match in matches:
-            home_lambda, away_lambda, _ = self.predict_lambdas(match.home_team, match.away_team, match.is_neutral)
+            home_lambda, away_lambda, _ = self.predict_lambdas(
+                match.home_team, match.away_team, match.is_neutral,
+                competition=getattr(match, "competition", None),
+            )
             matrix, _, _ = compute_score_matrix(home_lambda, away_lambda, self.rho)
             probabilities = extract_match_markets_from_matrix(matrix)["1N2"]
             if match.home_goals > match.away_goals:

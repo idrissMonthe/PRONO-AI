@@ -195,9 +195,8 @@ class TrainingMatch(BaseModel):
 
 class TrainRequest(BaseModel):
     matches: List[TrainingMatch] = Field(min_length=5, max_length=50000)
-    # Ignore la comparaison de holdout chronologique et impose le
-    # réentraînement : utile quand l'historique gagne une compétition entière,
-    # que l'ancien modèle ne peut pas évaluer équitablement.
+    # Force le recalcul du candidat. Si un modèle est déjà servi, la validation
+    # chronologique et la règle stricte de non-régression restent obligatoires.
     force: bool = False
 
 
@@ -215,7 +214,7 @@ class TrainResponse(BaseModel):
     baseline_log_loss: Optional[float] = None
     # Log loss du modèle actuellement servi : un candidat pire est refusé.
     served_model_log_loss: Optional[float] = None
-    # Tolérance de bruit appliquée à cette comparaison.
+    # Incertitude estimée, informative uniquement; le contrôle de promotion est strict.
     served_model_log_loss_tolerance: Optional[float] = None
     validation_report: Optional[Dict[str, Any]] = None
     match_count: int

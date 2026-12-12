@@ -199,7 +199,8 @@ class PredictionClient
         }
 
         try {
-            $response = Http::timeout(300)
+            $trainingTimeout = max(300, (int) config('services.ai_service.training_timeout', 1800));
+            $response = Http::timeout($trainingTimeout)
                 ->withHeaders(['X-Service-Secret' => $this->secret])
                 ->post("{$this->baseUrl}/v1/train", ['matches' => $matches, 'force' => $force]);
 

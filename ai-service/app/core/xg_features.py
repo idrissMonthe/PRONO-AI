@@ -393,7 +393,15 @@ class XgFeatureBuilder:
         baseline_home = _weighted_mean([row.xg_for for row, _ in home], [weight for _, weight in home])
         baseline_away = _weighted_mean([row.xg_for for row, _ in away], [weight for _, weight in away])
 
-        matches_with_xg = len(home) + len(away)
+        # Une entrée par match mesuré, pas deux : les seuils de couverture sont
+        # exprimés en matchs. Compter les deux côtés doublait le niveau affiché
+        # et faisait passer 5 matchs pour une couverture « complète ».
+        matches_with_xg = sum(
+            1 for match in self._matches
+            if match.match_date < as_of
+            and (competition is None or match.competition == competition)
+            and _is_valid_xg(match.home_xg) and _is_valid_xg(match.away_xg)
+        )
         tier = coverage_tier(matches_with_xg)
         overall_parts = [value for value in (baseline_home, baseline_away) if value is not None]
         overall = float(sum(overall_parts) / len(overall_parts)) if overall_parts else None
