@@ -46,6 +46,7 @@ class MultiSourceImporter
             'divergent' => 0,
             'skipped' => 0,
             'stats_rows' => 0,
+            'player_stats_rows' => 0,
             'odds_rows' => 0,
             'metadata' => ['divergences' => [], 'errors' => []],
         ];
@@ -149,11 +150,16 @@ class MultiSourceImporter
                     continue;
                 }
 
+                $externalTeamIds = $match->metadata['external_team_ids'] ?? [];
+                ProviderEntityMap::record('team', $match->source, isset($externalTeamIds['home']) ? (string) $externalTeamIds['home'] : null, (int) $homeTeam->id);
+                ProviderEntityMap::record('team', $match->source, isset($externalTeamIds['away']) ? (string) $externalTeamIds['away'] : null, (int) $awayTeam->id);
+
                 // Faits annexes fournis par la source (statistiques d'équipe
                 // et cotes de clôture). Écrits seulement après un match
                 // réellement persisté.
                 $facts = $this->persistFacts($persisted, $match);
-                $counters['stats_rows'] = ($counters['stats_rows'] ?? 0) + $facts['stats'];
+                $counters['stats_rows'] += $facts['stats'];
+                $counters['player_stats_rows'] += $facts['players'];
                 $counters['odds_rows'] = ($counters['odds_rows'] ?? 0) + $facts['odds'];
 
                 if ($existing) {
@@ -176,6 +182,109 @@ class MultiSourceImporter
                     'external_id' => $match->externalId,
                     'error' => $exception->getMessage(),
                 ]);
+            }
+        }
+
+        return $counters;
+    }
+
+    /**
+     * Projette les périodes d'absence uniquement sur les matchs qu'elles
+     * couvrent et pour lesquels la source les avait déjà enregistrées.
+     * @return array{imported: int, skipped: int}
+     */
+    public function importAbsences(array $absences, bool $dryRun = false): array
+    {
+        $counters = ['imported' => 0, 'skipped' => 0];
+        if (! DB::getSchemaBuilder()->hasTable('player_availabilities')) {
+            return ['imported' => 0, 'skipped' => count($absences)];
+        }
+
+        foreach ($absences as $absence) {
+            if (! is_array($absence) || ! isset($absence['external_team_id'], $absence['player_name'], $absence['recorded_at'], $absence['from_date'])) {
+                $counters['skipped']++;
+                continue;
+            }
+
+            $certainty = strtolower(trim((string) ($absence['certainty'] ?? '')));
+            $kind = strtolower(trim((string) ($absence['kind'] ?? '')));
+            $certaintyTokens = preg_split('/[^a-z]+/', $certainty.' '.$kind, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+            if (array_intersect($certaintyTokens, ['certain', 'confirmed', 'definite', 'out', 'suspended', 'suspension', 'banned'])) {
+                $status = 'confirmed_absent';
+            } elseif (array_intersect($certaintyTokens, ['doubt', 'doubtful', 'possible', 'probable', 'likely', 'questionable'])) {
+                $status = 'doubtful';
+            } else {
+                $counters['skipped']++;
+                continue;
+            }
+
+            $teamMap = ProviderEntityMap::query()->where([
+                'entity_type' => 'team',
+                'provider' => '11footy',
+                'external_id' => (string) $absence['external_team_id'],
+            ])->first();
+            if (! $teamMap) {
+                $counters['skipped']++;
+                continue;
+            }
+
+            try {
+                $from = CarbonImmutable::parse((string) $absence['from_date'], 'UTC')->startOfDay();
+                $endValues = array_values(array_filter([
+                    $absence['expected_until'] ?? null,
+                    $absence['ended_on'] ?? null,
+                ], static fn ($value): bool => is_string($value) && trim($value) !== ''));
+                if ($endValues === []) {
+                    $endValues[] = (string) $absence['from_date'];
+                }
+                $endDates = array_map(
+                    static fn (string $value): CarbonImmutable => CarbonImmutable::parse($value, 'UTC')->endOfDay(),
+                    $endValues
+                );
+                // La période s'arrête à la date la plus proche connue : la fin
+                // réellement observée prévaut sur une prévision plus tardive.
+                usort($endDates, static fn (CarbonImmutable $left, CarbonImmutable $right): int => $left->getTimestamp() <=> $right->getTimestamp());
+                $until = $endDates[0];
+                $reportedAt = CarbonImmutable::parse((string) $absence['recorded_at'], 'UTC');
+            } catch (Throwable) {
+                $counters['skipped']++;
+                continue;
+            }
+            if ($until->lt($from)) {
+                $counters['skipped']++;
+                continue;
+            }
+
+            $matches = FootballMatch::query()
+                ->where(function ($query) use ($teamMap): void {
+                    $query->where('home_team_id', $teamMap->internal_id)
+                        ->orWhere('away_team_id', $teamMap->internal_id);
+                })
+                ->whereBetween('match_date_utc', [$from, $until])
+                ->where('match_date_utc', '>', $reportedAt)
+                ->get(['id', 'home_team_id', 'away_team_id', 'match_date_utc']);
+
+            foreach ($matches as $match) {
+                if ($dryRun) {
+                    $counters['imported']++;
+                    continue;
+                }
+
+                DB::table('player_availabilities')->updateOrInsert(
+                    [
+                        'match_id' => $match->id,
+                        'team_id' => $teamMap->internal_id,
+                        'player_name' => trim((string) $absence['player_name']),
+                        'source' => '11footy',
+                        'reported_at_utc' => $reportedAt,
+                    ],
+                    [
+                        'status' => $status,
+                        'updated_at' => now(),
+                        'created_at' => now(),
+                    ]
+                );
+                $counters['imported']++;
             }
         }
 
@@ -224,6 +333,7 @@ class MultiSourceImporter
                 [
                     'is_home' => $side === 'home',
                     'provider' => StatsBombConnector::SOURCE,
+                    'xg_provider' => StatsBombConnector::SOURCE,
                     'shots' => $values['shots'],
                     'shots_on_target' => $values['shots_on_target'],
                     'xg' => round((float) $values['xg'], 2),
@@ -287,12 +397,13 @@ class MultiSourceImporter
      * StatsBomb n'est pas forcément celui de Football-Data.co.uk). Seuls les
      * champs vides sont complétés, et la provenance de la ligne est conservée.
      *
-     * @return array{stats: int, odds: int}
+     * @return array{stats: int, players: int, odds: int}
      */
     private function persistFacts(FootballMatch $stored, NormalizedMatch $incoming): array
     {
         $statsRows = 0;
         $oddsRows = 0;
+        $playerRows = 0;
 
         $stats = $incoming->metadata['stats'] ?? null;
         if (is_array($stats)) {
@@ -305,14 +416,18 @@ class MultiSourceImporter
                 $row = TeamMatchStat::firstOrNew(['match_id' => $stored->id, 'team_id' => $teamId]);
                 $sameProvider = $row->provider === $incoming->source;
                 $updates = ['is_home' => $side === 'home'];
+                $xgWritten = false;
 
-                foreach (['shots', 'shots_on_target', 'corners', 'fouls', 'offsides', 'yellow_cards', 'red_cards', 'xg'] as $field) {
+                foreach (['shots', 'shots_on_target', 'corners', 'fouls', 'offsides', 'yellow_cards', 'red_cards', 'xg', 'possession_pct'] as $field) {
                     if (! array_key_exists($field, $values) || $values[$field] === null) {
                         continue;
                     }
 
                     if ($row->{$field} === null || $sameProvider) {
                         $updates[$field] = $values[$field];
+                        if ($field === 'xg') {
+                            $xgWritten = true;
+                        }
                     }
                 }
 
@@ -322,8 +437,63 @@ class MultiSourceImporter
 
                 // La provenance n'est renseignée que sur les faits écrits ici.
                 $updates['provider'] = $incoming->source;
+                // Le xG garde sa propre source, même si un autre import complète
+                // ensuite d'autres champs de la même ligne.
+                if ($xgWritten) {
+                    $updates['xg_provider'] = $incoming->source;
+                }
                 $row->fill($updates)->save();
                 $statsRows++;
+            }
+        }
+
+        // Statistiques et compositions historiques par joueur. Les lignes
+        // restent séparées par fournisseur pour conserver la provenance.
+        $players = $incoming->metadata['players'] ?? null;
+        if (is_array($players) && DB::getSchemaBuilder()->hasTable('player_match_stats')) {
+            $teamIds = ['home' => $stored->home_team_id, 'away' => $stored->away_team_id];
+            foreach ($players as $player) {
+                if (! is_array($player)
+                    || ! isset($teamIds[$player['team_side'] ?? ''])
+                    || ! is_string($player['external_player_id'] ?? null)
+                    || trim($player['external_player_id']) === ''
+                    || ! is_string($player['name'] ?? null)
+                    || trim($player['name']) === '') {
+                    continue;
+                }
+
+                $nullableInteger = static function (mixed $value): ?int {
+                    return is_numeric($value) && (int) $value >= 0 ? (int) $value : null;
+                };
+                $xg = is_numeric($player['xg'] ?? null) && (float) $player['xg'] >= 0
+                    ? round((float) $player['xg'], 3)
+                    : null;
+
+                DB::table('player_match_stats')->updateOrInsert(
+                    [
+                        'match_id' => $stored->id,
+                        'provider' => $incoming->source,
+                        'external_player_id' => trim($player['external_player_id']),
+                    ],
+                    [
+                        'team_id' => $teamIds[$player['team_side']],
+                        'player_name' => trim($player['name']),
+                        'position' => isset($player['position']) ? trim((string) $player['position']) : null,
+                        'is_starter' => isset($player['is_starter']) ? (bool) $player['is_starter'] : null,
+                        'minutes_played' => $nullableInteger($player['minutes_played'] ?? null),
+                        'goals' => $nullableInteger($player['goals'] ?? null),
+                        'assists' => $nullableInteger($player['assists'] ?? null),
+                        'shots' => $nullableInteger($player['shots'] ?? null),
+                        'shots_on_target' => $nullableInteger($player['shots_on_target'] ?? null),
+                        'key_passes' => $nullableInteger($player['key_passes'] ?? null),
+                        'xg' => $xg,
+                        'yellow_cards' => $nullableInteger($player['yellow_cards'] ?? null),
+                        'red_cards' => $nullableInteger($player['red_cards'] ?? null),
+                        'updated_at' => now(),
+                        'created_at' => now(),
+                    ]
+                );
+                $playerRows++;
             }
         }
 
@@ -332,7 +502,7 @@ class MultiSourceImporter
             $oddsRows += $this->persistOdds($stored, $incoming, $odds);
         }
 
-        return ['stats' => $statsRows, 'odds' => $oddsRows];
+        return ['stats' => $statsRows, 'players' => $playerRows, 'odds' => $oddsRows];
     }
 
     /**

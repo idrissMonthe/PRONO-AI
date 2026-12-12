@@ -19,6 +19,9 @@
 /storage/*.key
 /storage/pail
 /storage/app/thesportsdb/
+/storage/app/imports/11footy*.json
+/storage/app/imports/11footy/
+/ai-service/data/optuna-*
 /vendor
 
 # Dumps et sauvegardes de base : jamais dans Git (données personnelles)
