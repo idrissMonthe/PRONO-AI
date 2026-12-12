@@ -11,6 +11,7 @@ use App\Services\Integrity\HashChainService;
 use App\Services\FootballData\FootballDataService;
 use App\Services\Odds\OddsService;
 use App\Services\Prediction\MarketNormalizationService;
+use App\Services\Prediction\PlayerAvailabilityContext;
 use App\Services\Prediction\PredictionClient;
 use App\Services\Prediction\PredictionRevisionService;
 use App\Models\PredictionRevision;
@@ -25,7 +26,7 @@ class GeneratePredictionsCommand extends Command
     protected $signature = 'oracle:generate-predictions {--limit=250 : Nombre maximal de matchs à analyser} {--match=* : IDs de matchs à régénérer uniquement} {--league=* : Codes de ligue à traiter} {--force : Force la régénération de toutes les prédictions sans vérification du cache}';
     protected $description = 'Génère les prédictions officielles des prochains matchs.';
 
-    public function handle(PredictionClient $client, HashChainService $chain, OddsService $oddsService, FootballDataService $footballDataService, PredictionRevisionService $revisionService): int
+    public function handle(PredictionClient $client, HashChainService $chain, OddsService $oddsService, FootballDataService $footballDataService, PredictionRevisionService $revisionService, PlayerAvailabilityContext $availabilityContext): int
     {
         $model = ModelVersion::firstOrCreate(
             ['version_name' => 'M3_MARKET_SPECIALISTS_v6'],
@@ -77,17 +78,7 @@ class GeneratePredictionsCommand extends Command
                     );
                 }
 
-                $absencePenalty = ['home' => 0.0, 'away' => 0.0];
-                foreach ($match->playerAvailabilities as $availability) {
-                    $weight = $availability->status === 'confirmed_absent' ? 0.05 : ($availability->status === 'doubtful' ? 0.025 : 0.0);
-                    if ($availability->team_id === $match->home_team_id) {
-                        $absencePenalty['home'] += $weight;
-                    } elseif ($availability->team_id === $match->away_team_id) {
-                        $absencePenalty['away'] += $weight;
-                    }
-                }
-                $absencePenalty['home'] = min(0.30, $absencePenalty['home']);
-                $absencePenalty['away'] = min(0.30, $absencePenalty['away']);
+                $absencePenalty = $availabilityContext->penalties($match, now()->utc());
 
                 $restDays = function (int $teamId) use ($match): float {
                     $lastMatch = FootballMatch::where('status', 'FINISHED')
@@ -258,6 +249,18 @@ class GeneratePredictionsCommand extends Command
                     'as_of_utc' => now()->utc()->toIso8601String(),
                     'quality' => $quality,
                     'market_probabilities' => $marketProbabilities,
+                    // Cotes exactes ayant alimenté ces probabilités. Garder
+                    // leur horodatage source permet au test prospectif de
+                    // prouver qu'elles étaient connues avant le coup d'envoi.
+                    'odds_snapshot' => $latestOddsSet
+                        ? $latestOddsSet->map(fn ($odd) => [
+                            'selection' => (string) $odd->selection,
+                            'decimal_odds' => (float) $odd->decimal_odds,
+                            'source' => (string) $odd->source,
+                            'bookmaker_id' => (int) $odd->bookmaker_id,
+                            'snapshot_time_utc' => $odd->snapshot_time_utc?->toIso8601String(),
+                        ])->values()->all()
+                        : [],
                     'model_probabilities' => is_array($probabilities) ? [
                         'home' => $probabilities['home']['p'],
                         'draw' => $probabilities['draw']['p'],
@@ -690,9 +693,9 @@ class GeneratePredictionsCommand extends Command
             ->where('m.match_date_utc', '>=', $historyStart)
             ->orderByDesc('m.match_date_utc')
             ->get([
-                'p.team_id', 'p.external_player_id', 'p.player_name', 'p.is_starter',
-                'p.minutes_played', 'p.goals', 'p.shots', 'p.shots_on_target',
-                'p.xg', 'p.yellow_cards', 'p.red_cards', 'm.match_date_utc',
+                'p.match_id', 'p.team_id', 'p.provider', 'p.player_name', 'p.is_starter',
+                'p.minutes_played', 'p.goals', 'p.assists', 'p.key_passes', 'p.shots',
+                'p.shots_on_target', 'p.xg', 'p.yellow_cards', 'p.red_cards', 'm.match_date_utc',
             ]);
 
         if ($rows->isEmpty()) {
@@ -707,17 +710,23 @@ class GeneratePredictionsCommand extends Command
 
         $players = [];
         foreach (['home' => $match->home_team_id, 'away' => $match->away_team_id] as $side => $teamId) {
-            $byPlayer = $rows->where('team_id', $teamId)->groupBy('external_player_id');
+            $byPlayer = $rows->where('team_id', $teamId)->groupBy(
+                fn ($row) => mb_strtolower(preg_replace('/\s+/', ' ', trim((string) $row->player_name)))
+            );
 
             foreach ($byPlayer as $playerRows) {
+                // Un même joueur peut venir de 11footy et de StatsBomb pour le
+                // même match. Garder une seule apparition, en préférant StatsBomb.
+                $recent = $playerRows->groupBy('match_id')
+                    ->map(fn ($sameMatch) => $sameMatch->sortByDesc(fn ($row) => $row->provider === 'statsbomb' ? 1 : 0)->first())
+                    ->sortByDesc('match_date_utc')->values()->take(20);
                 // La collection est triée par date décroissante : la première
                 // ligne est la dernière apparition réelle du joueur.
-                $lastSeen = Carbon::parse($playerRows->first()->match_date_utc);
+                $lastSeen = Carbon::parse($recent->first()->match_date_utc);
                 if ($lastSeen->lt($activeStart)) {
                     continue;
                 }
 
-                $recent = $playerRows->take(20);
                 $played = $recent->filter(fn ($row) => $row->minutes_played !== null && (int) $row->minutes_played > 0);
                 $sample = $played->count();
                 if ($sample < 5) {
@@ -732,6 +741,8 @@ class GeneratePredictionsCommand extends Command
                 $per90 = fn (float $total): float => round($total * 90 / $minutes, 3);
                 $name = (string) $recent->first()->player_name;
                 $starts = $played->filter(fn ($row) => (bool) $row->is_starter)->count();
+                $withXg = $played->filter(fn ($row) => $row->xg !== null);
+                $xgMinutes = (int) $withXg->sum('minutes_played');
 
                 $players[] = [
                     'name' => $name,
@@ -741,6 +752,10 @@ class GeneratePredictionsCommand extends Command
                     'lineup_confirmed' => $confirmed->has(strtolower(trim($name)).'|'.$teamId),
                     'expected_minutes' => round($minutes / $sample, 1),
                     'goals_per90' => $per90((float) $played->sum('goals')),
+                    'assists_per90' => $per90((float) $played->sum('assists')),
+                    'key_passes_per90' => $per90((float) $played->sum('key_passes')),
+                    'xg_per90' => $xgMinutes > 0 ? round((float) $withXg->sum('xg') * 90 / $xgMinutes, 3) : null,
+                    'xg_sample_size' => $withXg->count(),
                     'shots_per90' => $per90((float) $played->sum('shots')),
                     'shots_on_target_per90' => $per90((float) $played->sum('shots_on_target')),
                     'cards_per90' => $per90((float) $played->sum('yellow_cards') + (float) $played->sum('red_cards')),

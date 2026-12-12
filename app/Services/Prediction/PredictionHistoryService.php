@@ -97,7 +97,15 @@ class PredictionHistoryService
             ]
         );
 
-        $entries = $this->publishedEntries($prediction, (string) $market, (string) $selection, (float) $probability);
+        $featureSnapshot = $prediction->featureSnapshot()->first();
+        $featureVariables = (array) ($featureSnapshot?->variables ?? []);
+        $entries = $this->publishedEntries(
+            $prediction,
+            (string) $market,
+            (string) $selection,
+            (float) $probability,
+            $featureVariables,
+        );
         $created = 0;
 
         foreach (array_slice($entries, 0, self::MAX_SNAPSHOTS_PER_RUN) as $entry) {
@@ -107,6 +115,7 @@ class PredictionHistoryService
                 $entry['selection'],
                 number_format($entry['probability'], 6, '.', ''),
                 $modelVersion,
+                $featureSnapshot?->snapshot_hash ?? '',
             ]));
 
             $snapshot = PredictionSnapshot::firstOrCreate(
@@ -123,10 +132,10 @@ class PredictionHistoryService
                     'probability' => round($entry['probability'], 6),
                     'fair_odds' => $entry['probability'] > 0 ? round(1.0 / $entry['probability'], 3) : null,
                     'odds_at_publication' => $entry['odds'] ?? ($metrics['published_odds'] ?? null),
-                    'odds_provider' => ($metrics['published_odds_source'] ?? null) === 'bookmaker'
-                        ? (string) ($metrics['published_odds_bookmaker'] ?? 'market')
-                        : null,
-                    'odds_timestamp_utc' => $entry['odds'] !== null ? $now : null,
+                    'odds_provider' => $entry['odds_provider'] ?? null,
+                    // L'heure de publication du pronostic ne doit pas être
+                    // présentée comme l'heure de capture de la cote.
+                    'odds_timestamp_utc' => $entry['odds_timestamp_utc'] ?? null,
                     'model_version' => $modelVersion,
                     'calibration_version' => $calibrationVersion,
                     'feature_version' => self::FEATURE_VERSION,
@@ -162,9 +171,24 @@ class PredictionHistoryService
      *
      * @return array<int, array<string, mixed>>
      */
-    private function publishedEntries(Prediction $prediction, string $market, string $selection, float $probability): array
+    private function publishedEntries(
+        Prediction $prediction,
+        string $market,
+        string $selection,
+        float $probability,
+        array $featureVariables = [],
+    ): array
     {
         $markets = (array) ($prediction->derived_markets_json ?? []);
+        $publishedOdds = isset($prediction->market_metrics_json['published_odds'])
+            ? (float) $prediction->market_metrics_json['published_odds']
+            : null;
+        $oddsSnapshot = $this->matchingOddsSnapshot(
+            $featureVariables,
+            $market,
+            $selection,
+            $publishedOdds,
+        );
         // Le pronostic officiellement publié n'appartient pas forcément à l'une
         // des trois catégories de risque : il reçoit sa propre catégorie
         // explicite. Sans elle, la ventilation publiée/plus sûrs/équilibrés/
@@ -176,9 +200,9 @@ class PredictionHistoryService
             'probability' => $probability,
             'category' => self::CATEGORY_PUBLISHED,
             'line' => $prediction->published_line,
-            'odds' => isset($prediction->market_metrics_json['published_odds'])
-                ? (float) $prediction->market_metrics_json['published_odds']
-                : null,
+            'odds' => $publishedOdds,
+            'odds_provider' => $oddsSnapshot['source'] ?? null,
+            'odds_timestamp_utc' => $oddsSnapshot['snapshot_time_utc'] ?? null,
         ]];
 
         // Catégorisation existante (les plus sûrs / équilibrés / audacieux),
@@ -212,6 +236,48 @@ class PredictionHistoryService
         }
 
         return $entries;
+    }
+
+    /**
+     * Retrouve la cote effectivement utilisée pour la sélection publiée.
+     * Si la source exacte ne figure pas dans le snapshot, aucune date n'est
+     * inventée à partir de l'heure de publication.
+     *
+     * @return array{source: string, snapshot_time_utc: string}|null
+     */
+    private function matchingOddsSnapshot(array $features, string $market, string $selection, ?float $price): ?array
+    {
+        if ($market !== '1N2' || $price === null) {
+            return null;
+        }
+
+        $normalizedSelection = match (strtolower(trim($selection))) {
+            'home', '1' => 'HOME',
+            'draw', 'n', 'x' => 'DRAW',
+            'away', '2' => 'AWAY',
+            default => null,
+        };
+        if ($normalizedSelection === null) {
+            return null;
+        }
+
+        foreach ((array) ($features['odds_snapshot'] ?? []) as $snapshot) {
+            if (! is_array($snapshot)
+                || strtoupper((string) ($snapshot['selection'] ?? '')) !== $normalizedSelection
+                || ! is_numeric($snapshot['decimal_odds'] ?? null)
+                || abs((float) $snapshot['decimal_odds'] - $price) >= 0.0001
+                || ! is_string($snapshot['source'] ?? null)
+                || ! is_string($snapshot['snapshot_time_utc'] ?? null)) {
+                continue;
+            }
+
+            return [
+                'source' => $snapshot['source'],
+                'snapshot_time_utc' => $snapshot['snapshot_time_utc'],
+            ];
+        }
+
+        return null;
     }
 
     /**

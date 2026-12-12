@@ -6,6 +6,7 @@ use App\Models\FootballMatch;
 use App\Models\Market;
 use App\Services\Odds\OddsService;
 use App\Services\Prediction\MatchContextService;
+use App\Services\Prediction\PlayerAvailabilityContext;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
 
@@ -15,14 +16,15 @@ use Illuminate\Support\Collection;
  * Règle unique : rien de postérieur au coup d'envoi n'entre dans la charge.
  * Les cotes sont filtrées sur leur horodatage réel (le fichier de clôture
  * publié après le match ne sert donc jamais), l'historique et les comptages
- * sont bornés par la date de la rencontre, et les disponibilités de joueurs
- * sont écartées faute d'horodatage exploitable.
+ * sont bornés par la date de la rencontre, et les disponibilités sont filtrées
+ * sur leur heure réelle de publication.
  */
 class ReplayInputs
 {
     public function __construct(
         private readonly MatchContextService $context,
         private readonly OddsService $odds,
+        private readonly PlayerAvailabilityContext $availabilityContext,
     ) {
     }
 
@@ -108,6 +110,7 @@ class ReplayInputs
         $quality = $this->qualityAsOf($match, $snapshots, $marketId);
         $counts = $this->context->counts($match);
         $players = $this->context->players($match);
+        $absencePenalty = $this->availabilityContext->penalties($match, $cutoff);
 
         $payload = [
             'match_id' => (string) $match->id,
@@ -116,10 +119,10 @@ class ReplayInputs
             'is_neutral_ground' => (bool) $match->is_neutral_ground,
             'quality_score' => (float) $quality['score'],
             'market_probabilities' => $marketProbabilities,
-            // Les disponibilités ne sont pas horodatées : aucune pénalité ne
-            // peut être attribuée à l'avant-match, donc aucune n'est inventée.
-            'absence_penalty_home' => 0.0,
-            'absence_penalty_away' => 0.0,
+            // N'utilise que les signalements réellement connus avant le coup
+            // d'envoi; les absences publiées après le match sont ignorées.
+            'absence_penalty_home' => $absencePenalty['home'],
+            'absence_penalty_away' => $absencePenalty['away'],
             'rest_days_home' => $this->context->restDays($match, (int) $match->home_team_id),
             'rest_days_away' => $this->context->restDays($match, (int) $match->away_team_id),
             'is_international' => $this->context->isInternational($match),

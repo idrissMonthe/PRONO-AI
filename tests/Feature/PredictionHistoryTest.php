@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\CombinationSnapshot;
+use App\Models\FeatureSnapshot;
 use App\Models\FootballMatch;
 use App\Models\League;
 use App\Models\ModelVersion;
@@ -101,6 +102,99 @@ class PredictionHistoryTest extends TestCase
         $history->recordPrediction($match, $this->prediction($match, 'home', 0.55));
 
         $this->assertSame(1, PredictionSnapshot::where('match_id', $match->id)->count());
+    }
+
+    public function test_changed_frozen_market_inputs_create_a_new_prediction_snapshot(): void
+    {
+        $match = $this->match();
+        $history = app(PredictionHistoryService::class);
+        foreach (['market inputs A', 'market inputs B'] as $index => $content) {
+            $prediction = $this->prediction($match, 'home', 0.55);
+            FeatureSnapshot::create([
+                'prediction_id' => $prediction->id,
+                'as_of' => now()->utc(),
+                'variables' => ['market_probabilities' => [0.55 + ($index * 0.01), 0.25, 0.20]],
+                'snapshot_hash' => hash('sha256', $content),
+                'missing_indicators' => [],
+            ]);
+            $history->recordPrediction($match, $prediction);
+        }
+
+        $this->assertSame(2, PredictionSnapshot::where('match_id', $match->id)->where('category', 'published')->count());
+    }
+
+    public function test_prediction_snapshot_keeps_the_source_odds_timestamp(): void
+    {
+        $match = $this->match();
+        $prediction = $this->prediction($match, 'home', 0.55, [
+            'market_metrics_json' => [
+                'published_odds' => 1.80,
+                'published_odds_source' => 'bookmaker',
+            ],
+        ]);
+        $capturedAt = now()->subHours(3)->utc()->toIso8601String();
+        FeatureSnapshot::create([
+            'prediction_id' => $prediction->id,
+            'as_of' => now()->utc(),
+            'variables' => [
+                'odds_snapshot' => [[
+                    'selection' => 'HOME',
+                    'decimal_odds' => 1.80,
+                    'source' => 'football-data-uk',
+                    'snapshot_time_utc' => $capturedAt,
+                ]],
+            ],
+            'snapshot_hash' => hash('sha256', 'odds timestamp test'),
+            'missing_indicators' => [],
+        ]);
+
+        app(PredictionHistoryService::class)->recordPrediction($match, $prediction);
+
+        $snapshot = PredictionSnapshot::where('match_id', $match->id)->where('category', 'published')->firstOrFail();
+        $this->assertSame('football-data-uk', $snapshot->odds_provider);
+        $this->assertSame(\Carbon\Carbon::parse($capturedAt)->toIso8601String(), $snapshot->odds_timestamp_utc->toIso8601String());
+        $this->assertNotSame(now()->utc()->toIso8601String(), $snapshot->odds_timestamp_utc->toIso8601String());
+    }
+
+    public function test_forward_backtest_only_scores_a_frozen_prematch_forecast(): void
+    {
+        \Carbon\Carbon::setTestNow('2026-12-12 11:00:00 UTC');
+        try {
+            $match = $this->match([
+                'match_date_utc' => '2026-12-12 13:00:00',
+                'status' => 'SCHEDULED',
+            ]);
+            $prediction = $this->prediction($match, 'over', 0.50, [
+                'published_market' => 'totals',
+                'market_metrics_json' => ['published_odds' => 1.80, 'published_odds_source' => 'bookmaker'],
+            ]);
+            FeatureSnapshot::create([
+                'prediction_id' => $prediction->id,
+                'as_of' => now()->utc(),
+                'variables' => [
+                    'model_probabilities' => ['home' => 0.50, 'draw' => 0.30, 'away' => 0.20],
+                    'market_probabilities' => [0.55, 0.25, 0.20],
+                    'odds_snapshot' => [
+                        ['selection' => 'HOME', 'decimal_odds' => 1.80, 'source' => 'test', 'bookmaker_id' => 1, 'snapshot_time_utc' => '2026-12-12T10:30:00Z'],
+                        ['selection' => 'DRAW', 'decimal_odds' => 4.00, 'source' => 'test', 'bookmaker_id' => 1, 'snapshot_time_utc' => '2026-12-12T10:30:00Z'],
+                        ['selection' => 'AWAY', 'decimal_odds' => 5.00, 'source' => 'test', 'bookmaker_id' => 1, 'snapshot_time_utc' => '2026-12-12T10:30:00Z'],
+                    ],
+                ],
+                'snapshot_hash' => hash('sha256', 'forward test snapshot'),
+                'missing_indicators' => [],
+            ]);
+            app(PredictionHistoryService::class)->recordPrediction($match, $prediction);
+
+            \Carbon\Carbon::setTestNow('2026-12-12 16:00:00 UTC');
+            $match->update(['status' => 'FINISHED', 'home_score' => 1, 'away_score' => 0]);
+
+            $this->artisan('oracle:report-forward-backtest', ['--from' => '2026-12-12'])
+                ->assertExitCode(0)
+                ->expectsOutputToContain('TOTAL')
+                ->expectsOutputToContain('1');
+        } finally {
+            \Carbon\Carbon::setTestNow();
+        }
     }
 
     public function test_settles_a_won_prediction_from_the_real_result(): void

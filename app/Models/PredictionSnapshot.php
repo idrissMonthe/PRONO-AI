@@ -54,6 +54,11 @@ class PredictionSnapshot extends Model
         return $this->belongsTo(FootballMatch::class, 'match_id');
     }
 
+    public function prediction(): BelongsTo
+    {
+        return $this->belongsTo(Prediction::class, 'prediction_id');
+    }
+
     public function settlement(): HasOne
     {
         return $this->hasOne(PredictionSettlement::class);

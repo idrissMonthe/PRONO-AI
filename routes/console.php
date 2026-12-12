@@ -18,6 +18,7 @@ use App\Console\Commands\MonitorOracleCommand;
 use App\Console\Commands\EvaluatePredictionPerformanceCommand;
 use App\Console\Commands\UpdateOddsMovementCommand;
 use App\Console\Commands\RecalculateQualityCommand;
+use App\Console\Commands\ReportForwardPredictionBacktestCommand;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
@@ -244,6 +245,14 @@ $task(Schedule::command(EvaluatePredictionPerformanceCommand::class)
     ->timezone('Africa/Douala')
     ->withoutOverlapping())
     ->appendOutputTo(storage_path('logs/oracle-performance.log'));
+
+// Évaluation prospective figée depuis le 12/12/2026 : uniquement les
+// snapshots de probabilités et de cotes enregistrés avant les coups d'envoi.
+$task(Schedule::command(ReportForwardPredictionBacktestCommand::class)
+    ->dailyAt('00:20')
+    ->timezone('Africa/Douala')
+    ->withoutOverlapping())
+    ->appendOutputTo(storage_path('logs/oracle-forward-backtest.log'));
 
 $task(Schedule::command(GeneratePredictionsCommand::class)
     ->everyFifteenMinutes()
