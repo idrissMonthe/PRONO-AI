@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 import sys
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
@@ -67,6 +68,22 @@ class BacktestMatch:
     home_shots_on_target: Optional[int] = None
     away_shots_on_target: Optional[int] = None
     competition: str = "unknown"
+    season: str = "unknown"
+    market_home: Optional[float] = None
+    market_draw: Optional[float] = None
+    market_away: Optional[float] = None
+    market_odds_kind: Optional[str] = None
+
+    @property
+    def market_probabilities(self) -> Optional[List[float]]:
+        """Fair 1N2 market probabilities, or None when no complete set exists."""
+        if self.market_home is None or self.market_draw is None or self.market_away is None:
+            return None
+        values = [self.market_home, self.market_draw, self.market_away]
+        total = float(sum(values))
+        if total <= 0:
+            return None
+        return [value / total for value in values]
 
     def to_xg_match(self) -> XgMatch:
         return XgMatch(
@@ -111,6 +128,13 @@ def load_dataset(path: Path) -> List[BacktestMatch]:
                     home_shots_on_target=_optional_int(row.get("home_shots_on_target")),
                     away_shots_on_target=_optional_int(row.get("away_shots_on_target")),
                     competition=str(row.get("competition") or "unknown"),
+                    season=normalize_season(str(row.get("season") or "unknown")),
+                    market_home=_optional_probability(row.get("market_home")),
+                    market_draw=_optional_probability(row.get("market_draw")),
+                    market_away=_optional_probability(row.get("market_away")),
+                    market_odds_kind=(
+                        str(row.get("market_odds_kind")) if row.get("market_odds_kind") else None
+                    ),
                 )
             )
         except (KeyError, TypeError, ValueError):
@@ -122,6 +146,19 @@ def load_dataset(path: Path) -> List[BacktestMatch]:
     return matches
 
 
+def normalize_season(value: str) -> str:
+    """Unify season labels such as 2026-27 and 2026-2027 for reporting."""
+    match = re.fullmatch(r"(\d{4})[-/](\d{2}|\d{4})", value.strip())
+    if not match:
+        return value
+    start = int(match.group(1))
+    end_text = match.group(2)
+    end = int(end_text) if len(end_text) == 4 else (start // 100) * 100 + int(end_text)
+    if end < start:
+        end += 100
+    return f"{start}-{end}"
+
+
 def _optional_float(value) -> Optional[float]:
     if value is None:
         return None
@@ -130,6 +167,17 @@ def _optional_float(value) -> Optional[float]:
     except (TypeError, ValueError):
         return None
     return number if math.isfinite(number) and number >= 0 else None
+
+
+def _optional_probability(value) -> Optional[float]:
+    """Market probability: finite and inside [0, 1], otherwise absent."""
+    if value is None:
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) and 0.0 <= number <= 1.0 else None
 
 
 def _optional_int(value) -> Optional[int]:
@@ -160,6 +208,7 @@ def to_training_rows(matches: Sequence[BacktestMatch], as_of: date) -> List[Matc
                 home_goals=match.home_goals,
                 away_goals=match.away_goals,
                 days_ago=days_ago,
+                competition=match.competition,
             )
         )
     return rows
@@ -171,7 +220,9 @@ def predict_markets(
     xg_builder: Optional[XgFeatureBuilder],
     xg_weight: float,
 ) -> Dict[str, object]:
-    lambda_home, lambda_away, _ = model.predict_lambdas(match.home_team, match.away_team)
+    lambda_home, lambda_away, _ = model.predict_lambdas(
+        match.home_team, match.away_team, competition=match.competition
+    )
     xg_info: Optional[Dict[str, object]] = None
 
     if xg_builder is not None and xg_weight > 0:
@@ -198,6 +249,7 @@ def build_predictions(
     weights: Sequence[float],
     min_train: int,
     refit_every: int,
+    competition_offsets: bool = True,
 ) -> Dict[str, List[Dict[str, object]]]:
     """Expanding-window walk-forward predictions for every candidate weight."""
     xg_present = any(match.home_xg is not None for match in matches)
@@ -212,6 +264,8 @@ def build_predictions(
             candidate = DixonColesModel(xi=0.0019, l2_reg=0.01, rho=-0.04)
             try:
                 candidate.fit(to_training_rows(history, matches[index].match_date))
+                if not competition_offsets:
+                    candidate.competition_offsets.clear()
             except RuntimeError:
                 continue
             model = candidate
@@ -380,6 +434,16 @@ def split_predictions(rows: Sequence[Dict[str, object]], validation_end: int) ->
 
 def run(args: argparse.Namespace) -> Dict[str, object]:
     matches = load_dataset(Path(args.dataset))
+    focus_competition = str(getattr(args, "focus_competition", "") or "").strip()
+    if focus_competition:
+        focused_count = sum(
+            match.competition.casefold() == focus_competition.casefold()
+            for match in matches
+        )
+        if focused_count < 50:
+            raise ValueError(
+                f"Le championnat ciblé {focus_competition!r} ne contient pas assez de matchs."
+            )
     weights = [float(value) for value in str(args.xg_weights).split(",") if value.strip()]
     if 0.0 not in weights:
         weights.insert(0, 0.0)
@@ -388,13 +452,28 @@ def run(args: argparse.Namespace) -> Dict[str, object]:
     remaining = len(matches) - min_train
     validation_end = min_train + max(10, int(round(remaining * float(args.validation_share))))
 
-    predictions = build_predictions(matches, weights, min_train, int(args.refit_every))
+    predictions = build_predictions(
+        matches,
+        weights,
+        min_train,
+        int(args.refit_every),
+        competition_offsets=not bool(getattr(args, "disable_competition_offsets", False)),
+    )
     xg_matches = sum(1 for match in matches if match.home_xg is not None and match.away_xg is not None)
+    focus_matches = [
+        match for match in matches
+        if focus_competition and match.competition.casefold() == focus_competition.casefold()
+    ]
 
     validation_scores: Dict[str, Dict[str, object]] = {}
     for weight in weights:
         key = f"{weight:.2f}"
         validation_rows, _ = split_predictions(predictions.get(key, []), validation_end)
+        if focus_competition:
+            validation_rows = [
+                row for row in validation_rows
+                if str(row["competition"]).casefold() == focus_competition.casefold()
+            ]
         validation_scores[key] = score_rows(validation_rows)
 
     eligible = {key: score for key, score in validation_scores.items() if score.get("sample_size", 0) > 0}
@@ -406,6 +485,14 @@ def run(args: argparse.Namespace) -> Dict[str, object]:
     baseline_key = "0.00"
     validation_baseline, test_baseline = split_predictions(predictions[baseline_key], validation_end)
     _, test_best = split_predictions(predictions[best_key], validation_end)
+    focused_test_baseline = [
+        row for row in test_baseline
+        if str(row["competition"]).casefold() == focus_competition.casefold()
+    ] if focus_competition else []
+    focused_test_best = [
+        row for row in test_best
+        if str(row["competition"]).casefold() == focus_competition.casefold()
+    ] if focus_competition else []
 
     calibration_report: Dict[str, object] = {}
     calibration_payload: Dict[str, object] = {}
@@ -449,8 +536,18 @@ def run(args: argparse.Namespace) -> Dict[str, object]:
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "dataset": {
             "path": str(args.dataset),
+            "focus_competition": focus_competition or None,
             "matches": len(matches),
             "matches_with_xg": xg_matches,
+            "focus_competition_matches": len(focus_matches) if focus_competition else None,
+            "focus_competition_matches_with_xg": sum(
+                match.home_xg is not None and match.away_xg is not None
+                for match in focus_matches
+            ) if focus_competition else None,
+            "focus_competition_xg_coverage": round(
+                sum(match.home_xg is not None and match.away_xg is not None for match in focus_matches)
+                / len(focus_matches), 4
+            ) if focus_matches else None,
             "competitions": sorted({match.competition for match in matches}),
             "first_date": matches[0].match_date.isoformat(),
             "last_date": matches[-1].match_date.isoformat(),
@@ -462,6 +559,7 @@ def run(args: argparse.Namespace) -> Dict[str, object]:
             "test_matches": len(matches) - validation_end,
             "refit_every": int(args.refit_every),
             "xg_weight_candidates": weights,
+            "competition_offsets_enabled": not bool(getattr(args, "disable_competition_offsets", False)),
             "odds_available": False,
             "roi_computed": False,
         },
@@ -473,7 +571,28 @@ def run(args: argparse.Namespace) -> Dict[str, object]:
         "test": {
             "baseline_dixon_coles": baseline_test_score,
             "selected_model": score_rows(test_best) if test_best else None,
+            "focus_competition": {
+                "competition": focus_competition,
+                "baseline_dixon_coles": score_rows(focused_test_baseline),
+                "selected_model": score_rows(focused_test_best),
+                "xg_usage": _xg_usage_summary(focused_test_best),
+            } if focus_competition else None,
             "calibration": calibration_report,
+            "xg_usage_by_weight": {
+                key: {
+                    "validation": _xg_usage_summary([
+                        row for row in split_predictions(rows, validation_end)[0]
+                        if not focus_competition
+                        or str(row["competition"]).casefold() == focus_competition.casefold()
+                    ]),
+                    "test": _xg_usage_summary([
+                        row for row in split_predictions(rows, validation_end)[1]
+                        if not focus_competition
+                        or str(row["competition"]).casefold() == focus_competition.casefold()
+                    ]),
+                }
+                for key, rows in predictions.items()
+            },
         },
         "significance": dm,
         "xg_usage": _xg_usage_summary(predictions.get(best_key, [])),
@@ -678,6 +797,8 @@ def render_markdown(report: Dict[str, object]) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Walk-forward backtest for PRONO-IA.")
     parser.add_argument("--dataset", required=True)
+    parser.add_argument("--focus-competition", help="Sélectionne le poids xG sur cette ligue et publie son holdout dédié (ex. ELC), tout en entraînant sur toutes les ligues.")
+    parser.add_argument("--disable-competition-offsets", action="store_true", help="Évalue le modèle mutualisé servi, sans corrections de buts par championnat.")
     parser.add_argument("--output-json", default="storage/tmp/backtest-report.json")
     parser.add_argument("--output-md", default="docs/backtests/walkforward-report.md")
     parser.add_argument("--min-train", type=int, default=120)
