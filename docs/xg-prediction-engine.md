@@ -147,6 +147,45 @@ Module : `ai-service/app/core/calibration.py`.
 - L'ajustement est fait **uniquement sur la fenêtre de validation**, jamais sur
   le test.
 
+### Calibration apprise sur les prédictions évaluées (10/12/2026)
+
+Command : `oracle:calibrate-evaluations` (`app/Services/Prediction/Calibration/PlattCalibrator.php`).
+
+- Source : les prédictions 1N2 déjà réglées (`prediction_evaluations.market_key = '1N2'`),
+  une seule ligne par match (la prédiction officielle d'abord).
+- Référence : les probabilités enregistrées par le modèle servi
+  (`predictions.prob_home/prob_draw/prob_away`), jamais recalculées.
+- Validation chronologique : pour chaque fenêtre de test, la calibration n'est
+  ajustée que sur les prédictions antérieures. Deux fenêtres par défaut.
+- Décision : le candidat n'est écrit dans `calibration_models` que s'il bat la
+  référence sur la log loss de test, avec au moins 30 prédictions de test.
+- Aucun service ne lit `calibration_models` : un candidat enregistré reste
+  **inactif**. Le modèle servi ne change pas.
+- Rapport JSON : `storage/app/backtest/calibration-evaluations.json`.
+
+```bash
+docker compose exec -T web php artisan oracle:calibrate-evaluations --dry-run
+docker compose exec -T web php artisan oracle:calibrate-evaluations
+```
+
+#### Calibration séparée par championnat (11/12/2026)
+
+`--per-competition` ajuste un calibrateur par ligue. Une ligue sous le seuil
+`--min-samples` (50 par défaut) garde les probabilités servies : elle ne peut
+pas être dégradée.
+
+Résultat mesuré sur 326 prédictions réglées :
+
+- au seuil de 50, aucune ligue n'atteint 50 prédictions dans les fenêtres
+d'entraînement ; aucun calibrateur n'est ajustable.
+- à 20 prédictions par ligue (sous le garde-fou standard), la calibration par
+  ligue perd : log loss 1,03951 contre 1,03146 pour le modèle servi
+  (delta +0,00805, deux fenêtres). Avec une seule fenêtre, delta +0,00970.
+- Seules PD (−0,036) et FL1 (−0,010) s'améliorent ; SA se dégrade de +0,080.
+
+Conclusion : l'échantillon par championnat est trop petit. Aucun candidat
+n'est enregistré, le modèle servi reste inchangé.
+
 ## 7. Protocole de backtesting walk-forward
 
 Script : `ai-service/scripts/backtest_walkforward.py`.
@@ -229,6 +268,7 @@ Fenêtre de test : 156 matchs.
 | `ai-service/app/core/xg_features.py` | Fenêtres glissantes, splits domicile/extérieur, couverture, ajustement borné |
 | `ai-service/app/core/calibration.py` | Platt scaling, isotonic regression, garde-fous d'échantillon |
 | `ai-service/scripts/backtest_walkforward.py` | Protocole walk-forward, métriques, Diebold-Mariano, rapport Markdown |
+| `ai-service/scripts/tune_blend_weights.py` | Réglage chronologique des poids du 1N2 et des paramètres Dixon-Coles par compétition |
 | `ai-service/app/main.py` | `/v1/train` accepte le xG, `/v1/predict` expose le bloc `xg` |
 | `app/Console/Commands/ExportXgDatasetCommand.php` | Export chronologique vers JSON |
 | `app/Console/Commands/TrainPredictionModelCommand.php` | Envoie xG, tirs et compétition au service Python |
