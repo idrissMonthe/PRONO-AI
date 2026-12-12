@@ -227,9 +227,9 @@ class MatchContextService
             ->where('m.match_date_utc', '>=', $historyStart)
             ->orderByDesc('m.match_date_utc')
             ->get([
-                'p.team_id', 'p.external_player_id', 'p.player_name', 'p.is_starter',
-                'p.minutes_played', 'p.goals', 'p.shots', 'p.shots_on_target',
-                'p.xg', 'p.yellow_cards', 'p.red_cards', 'm.match_date_utc',
+                'p.match_id', 'p.team_id', 'p.provider', 'p.player_name', 'p.is_starter',
+                'p.minutes_played', 'p.goals', 'p.assists', 'p.key_passes', 'p.shots',
+                'p.shots_on_target', 'p.xg', 'p.yellow_cards', 'p.red_cards', 'm.match_date_utc',
             ]);
 
         if ($rows->isEmpty()) {
@@ -238,15 +238,20 @@ class MatchContextService
 
         $players = [];
         foreach (['home' => $match->home_team_id, 'away' => $match->away_team_id] as $side => $teamId) {
-            $byPlayer = $rows->where('team_id', $teamId)->groupBy('external_player_id');
+            $byPlayer = $rows->where('team_id', $teamId)->groupBy(
+                fn ($row) => mb_strtolower(preg_replace('/\s+/', ' ', trim((string) $row->player_name)))
+            );
 
             foreach ($byPlayer as $playerRows) {
-                $lastSeen = Carbon::parse($playerRows->first()->match_date_utc);
+                // Évite de compter deux fois un joueur présent dans deux sources.
+                $recent = $playerRows->groupBy('match_id')
+                    ->map(fn ($sameMatch) => $sameMatch->sortByDesc(fn ($row) => $row->provider === 'statsbomb' ? 1 : 0)->first())
+                    ->sortByDesc('match_date_utc')->values()->take(20);
+                $lastSeen = Carbon::parse($recent->first()->match_date_utc);
                 if ($lastSeen->lt($activeStart)) {
                     continue;
                 }
 
-                $recent = $playerRows->take(20);
                 $played = $recent->filter(fn ($row) => $row->minutes_played !== null && (int) $row->minutes_played > 0);
                 $sample = $played->count();
                 if ($sample < 5) {
@@ -261,6 +266,8 @@ class MatchContextService
                 $per90 = fn (float $total): float => round($total * 90 / $minutes, 3);
                 $name = (string) $recent->first()->player_name;
                 $starts = $played->filter(fn ($row) => (bool) $row->is_starter)->count();
+                $withXg = $played->filter(fn ($row) => $row->xg !== null);
+                $xgMinutes = (int) $withXg->sum('minutes_played');
 
                 $players[] = [
                     'name' => $name,
@@ -270,6 +277,10 @@ class MatchContextService
                     'lineup_confirmed' => false,
                     'expected_minutes' => round($minutes / $sample, 1),
                     'goals_per90' => $per90((float) $played->sum('goals')),
+                    'assists_per90' => $per90((float) $played->sum('assists')),
+                    'key_passes_per90' => $per90((float) $played->sum('key_passes')),
+                    'xg_per90' => $xgMinutes > 0 ? round((float) $withXg->sum('xg') * 90 / $xgMinutes, 3) : null,
+                    'xg_sample_size' => $withXg->count(),
                     'shots_per90' => $per90((float) $played->sum('shots')),
                     'shots_on_target_per90' => $per90((float) $played->sum('shots_on_target')),
                     'cards_per90' => $per90((float) $played->sum('yellow_cards') + (float) $played->sum('red_cards')),

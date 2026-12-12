@@ -92,13 +92,23 @@ def player_markets(
         uncertainty = 0.30 if confirmed else 0.48
 
         goals_per90 = float(_get(player, "goals_per90", 0.0) or 0.0)
-        goal_mean = goals_per90 * minutes_share * scale
+        xg_per90_raw = _get(player, "xg_per90")
+        xg_sample = int(_get(player, "xg_sample_size", 0) or 0)
+        xg_per90 = float(xg_per90_raw) if xg_per90_raw is not None else None
+        # Le xG réduit le bruit des buts observés, mais son poids reste faible
+        # quand peu d'apparitions individuelles ont une mesure disponible.
+        xg_weight = min(0.60, xg_sample / (xg_sample + 5.0)) if xg_per90 is not None and xg_sample >= 3 else 0.0
+        scoring_per90 = (1.0 - xg_weight) * goals_per90 + xg_weight * (xg_per90 or 0.0)
+        goal_mean = scoring_per90 * minutes_share * scale
         if goal_mean > 0:
             anytime = 1.0 - math.exp(-goal_mean)
             two_plus = 1.0 - math.exp(-goal_mean) * (1.0 + goal_mean)
+            rate_note = f"Taux observé {goals_per90:.2f} but/90"
+            if xg_weight > 0 and xg_per90 is not None:
+                rate_note += f", stabilisé par {xg_per90:.2f} xG/90 (poids {xg_weight:.0%})"
             item = _base(match_id, "player_anytime_scorer", name,
-                         f"{name} marque à tout moment", anytime, coverage, sample, uncertainty,
-                         f"Taux observé {goals_per90:.2f} but/90, temps de jeu attendu "
+                         f"{name} marque à tout moment", anytime, coverage, sample, uncertainty + (0.06 if xg_sample < 3 else 0.0),
+                         f"{rate_note}, temps de jeu attendu "
                          f"{expected_minutes:.0f} min, contexte offensif ×{scale:.2f}.")
             if item:
                 predictions.append(item)
