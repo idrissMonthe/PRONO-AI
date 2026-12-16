@@ -1,6 +1,8 @@
 """
 Statistical & Property-based tests for Dixon-Coles, Devigging & Metrics (CDC Section 19.6 & 23.1)
 """
+from copy import deepcopy
+
 import numpy as np
 import pytest
 from app.core.devig import devig_odds, devig_power, devig_proportional, devig_shin
@@ -420,6 +422,74 @@ def test_published_probabilities_match_the_derived_markets(monkeypatch):
     assert result["markets"]["btts"]["yes"] == pytest.approx(rebuilt_markets["btts"]["yes"], abs=1.5e-3)
     assert result["markets"]["totals"]["over_2_5"] == pytest.approx(rebuilt_markets["totals"]["over_2_5"], abs=1.5e-3)
     assert one["home"] == pytest.approx(rebuilt_markets["1N2"]["home"], abs=1.5e-3)
+
+
+def test_isolated_1n2_market_blend_keeps_derived_markets_unchanged(monkeypatch):
+    model = DixonColesModel()
+    model.teams = ["Home FC", "Away FC"]
+    model.team_indices = {team: index for index, team in enumerate(model.teams)}
+    model.mu = np.log(1.4)
+    model.home_adv = 0.2
+    model.attack_strengths = np.zeros(2)
+    model.defense_strengths = np.zeros(2)
+    model.team_match_counts = {"Home FC": 12, "Away FC": 12}
+    model.is_fitted = True
+    monkeypatch.setattr(prediction_api, "champion_model", model)
+
+    original_extract = prediction_api.extract_match_markets_from_matrix
+    extracted = []
+
+    def spy_extract(matrix):
+        extracted_markets = original_extract(matrix)
+        extracted.append(deepcopy(extracted_markets))
+        return extracted_markets
+
+    monkeypatch.setattr(prediction_api, "extract_match_markets_from_matrix", spy_extract)
+
+    original_blend = prediction_api.blend_published_1n2
+    blend_calls = []
+
+    def spy_blend(model_probs, elo_probs, form_probs, market_probabilities, market_weight):
+        blend_calls.append((
+            list(model_probs),
+            dict(elo_probs),
+            list(form_probs),
+            list(market_probabilities) if market_probabilities is not None else None,
+            market_weight,
+        ))
+        return original_blend(model_probs, elo_probs, form_probs, market_probabilities, market_weight)
+
+    monkeypatch.setattr(prediction_api, "blend_published_1n2", spy_blend)
+
+    result = prediction_api.predict(PredictRequest(
+        home_team="Home FC",
+        away_team="Away FC",
+        quality_score=90,
+        market_probabilities=[0.80, 0.12, 0.08],
+    ))
+
+    assert [call[4] for call in blend_calls] == [0.25, 0.60]
+    assert extracted
+    matrix_markets = extracted[-1]
+
+    model_probs, elo_probs, form_probs, market_probs, _ = blend_calls[-1]
+    isolated = original_blend(model_probs, elo_probs, form_probs, market_probs, 0.60)
+    assert result["markets"]["1N2"]["home"] == pytest.approx(round(isolated[0], 4))
+    assert result["markets"]["1N2"]["draw"] == pytest.approx(round(isolated[1], 4))
+    assert result["markets"]["1N2"]["away"] == pytest.approx(round(isolated[2], 4))
+    assert result["markets"]["1N2"]["home"] != matrix_markets["1N2"]["home"]
+    for outcome in ("home", "draw", "away"):
+        assert result["probabilities"][outcome]["p"] == result["markets"]["1N2"][outcome]
+
+    for key, value in matrix_markets.items():
+        if key == "1N2":
+            continue
+        assert result["markets"][key] == value, f"Derived market changed: {key}"
+
+    for prediction in result["market_predictions"]:
+        if prediction.get("market_id") == "1x2":
+            selection = prediction["selection"]
+            assert prediction["probability"] == result["markets"]["1N2"][selection]
 
 
 def test_lambda_projection_remains_a_dixon_coles_matrix():

@@ -43,3 +43,13 @@ Sur les 297 prédictions pré-match avec ces poids fixes : 0,9737 contre 0,9935,
 Δ −0,0198, p = 0,0072. Le gain tient sur l'ensemble, pas sur la petite fenêtre.
 
 Rapport détaillé : [blend-prematch-selection.md](blend-prematch-selection.md).
+
+### Grille étendue au-delà de 0,9
+
+La grille de marché a été portée à 1,00. La log loss baisse encore après 0,9
+(0,9200 en validation, 1,0176 en test à 1,00) : l'optimum est le marché seul.
+Avec le marché seul sur les 297 prédictions pré-match : 0,9719 contre 0,9935,
+Δ −0,0216, p = 0,0097. Le gain reste significatif sur l'ensemble, pas sur la
+fenêtre de test de 158 matchs (p = 0,44).
+
+Rapport : [prematch-market-curve.md](prematch-market-curve.md).

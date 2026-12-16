@@ -32,6 +32,30 @@ class SyncOddsCommand extends Command
         try {
             $only = array_values(array_filter((array) $this->option('sport')));
             $result = $service->sync($this->option('date-from'), $this->option('date-to'), $dryRun, $only ?: null);
+
+            if (($result['quota_blocked'] ?? false) === true) {
+                $message = sprintf(
+                    'The Odds API : quota trop bas (%d crédits restants, minimum %d). Synchronisation ignorée.',
+                    (int) $result['quota_remaining'],
+                    (int) $result['quota_minimum']
+                );
+                SystemAlert::raise(
+                    'provider.the-odds-api.quota_low',
+                    $message,
+                    'warning',
+                    'the-odds-api',
+                    [
+                        'remaining' => (int) $result['quota_remaining'],
+                        'minimum' => (int) $result['quota_minimum'],
+                    ]
+                );
+                $this->warn($message);
+
+                return self::SUCCESS;
+            }
+
+            SystemAlert::resolve('provider.the-odds-api.quota_low');
+
             if ($dryRun) {
                 $rows = [];
                 foreach (($result['coverage'] ?? []) as $sport => $coverage) {

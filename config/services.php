@@ -60,6 +60,12 @@ return [
         'publish_probability_floor' => (float) env('PREDICTION_PUBLISH_PROBABILITY_FLOOR', 0.55),
         'publish_probability_ceiling' => (float) env('PREDICTION_PUBLISH_PROBABILITY_CEILING', 0.82),
         'min_calibration_sample' => max(1, (int) env('PREDICTION_MIN_CALIBRATION_SAMPLE', 30)),
+        // Applique la calibration 1N2 seulement si elle a battu le modèle servi
+        // en validation chronologique. Un candidat sans gain n'est jamais lu.
+        'use_1n2_calibration' => filter_var(
+            env('PREDICTION_USE_1N2_CALIBRATION', true),
+            FILTER_VALIDATE_BOOL
+        ),
     ],
 
     'prediction' => [
@@ -163,9 +169,13 @@ return [
             explode(',', env('THE_ODDS_API_BOOKMAKERS', 'pinnacle,bet365,unibet'))
         ))),
         // Marchés uniquement disponibles par événement (l'endpoint /odds les refuse).
-        'event_markets' => env('THE_ODDS_API_EVENT_MARKETS', 'btts,team_totals,double_chance'),
+        // `totals_h1` et `h2h_h1` couvrent les pronostics de mi-temps publiés.
+        'event_markets' => env('THE_ODDS_API_EVENT_MARKETS', 'btts,team_totals,double_chance,totals_h1,h2h_h1'),
         // Chaque marché demandé coûte un crédit : on borne le lot.
         'event_market_max_events' => (int) env('THE_ODDS_API_EVENT_MARKET_MAX_EVENTS', 8),
+        // Un run consomme jusqu'à ~73 crédits : en dessous de ce seuil, le sync
+        // est ignoré et une alerte est créée au lieu d'appeler l'API.
+        'min_remaining_credits' => (int) env('THE_ODDS_API_MIN_CREDITS', 100),
         'sports' => [
             'PL' => 'soccer_epl',
             'PD' => 'soccer_spain_la_liga',

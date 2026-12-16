@@ -5,7 +5,7 @@
         <div class="mt-3 flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
             <div>
                 <h1 class="text-3xl sm:text-4xl font-extrabold tracking-tight">Montante</h1>
-                <p class="mt-2 max-w-2xl text-ink-muted">Le modèle recherche 2 à 4 sélections fortes, avec des cotes bookmaker récentes et une cote totale comprise entre 2,02 et 2,80.</p>
+                <p class="mt-2 max-w-2xl text-ink-muted">Le modèle recherche 2 à 4 sélections fortes, avec des cotes bookmaker récentes et une cote totale comprise entre 2,02 et 2,80. Si la journée ne contient aucune combinaison conforme, les seuils descendent par paliers pour proposer un coupon malgré tout.</p>
             </div>
         </div>
     </section>
@@ -16,6 +16,12 @@
     </nav>
 
     @if($ticket)
+        @unless($tierIsStrict)
+            <section class="rounded-xl border border-bronze/50 bg-bronze/10 p-4 sm:p-5">
+                <p class="font-semibold text-bronze">Proposition avec {{ $tier['name'] }}</p>
+                <p class="mt-1 text-sm text-ink-muted">Aucune combinaison ne respectait les critères stricts. Ce coupon utilise : probabilité minimale {{ number_format($tier['min_prob'] * 100, 0, ',', ' ') }} %, cote totale {{ number_format($tier['min_odds'], 2, ',', ' ') }} à {{ number_format($tier['max_odds'], 2, ',', ' ') }}, cotes de moins de {{ $tier['max_age_hours'] }} heures. Le risque est plus élevé que pour un coupon strict.</p>
+            </section>
+        @endunless
         <section class="rounded-xl border border-line bg-card p-5 sm:p-7">
             <div class="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
                 <div>
@@ -56,14 +62,58 @@
         </section>
     @else
         <section class="rounded-xl border border-line bg-card p-6 sm:p-8">
-            <h2 class="text-lg font-bold">Pas de combinaison suffisamment fiable pour cette journée</h2>
-            <p class="mt-2 text-ink-muted">{{ $eligibleLegs }} sélection(s) vérifient les critères de qualité. Il faut au moins deux matchs distincts dont les cotes bookmaker sont récentes et dont la combinaison atteint au minimum 2,02, sans dépasser 2,80.</p>
+            <h2 class="text-lg font-bold">Pas de combinaison possible pour cette journée</h2>
+            <p class="mt-2 text-ink-muted">{{ $eligibleLegs }} sélection(s) vérifient les critères de qualité. Il faut au moins deux matchs distincts dont les cotes bookmaker sont récentes et dont la combinaison atteint une cote totale suffisante, y compris avec les critères élargis.</p>
+            <p class="mt-2 text-ink-muted">Sans cote bookmaker récente pour au moins deux matchs, aucun coupon vérifiable ne peut être proposé : le modèle refuse d'inventer un prix.</p>
             @if($alternativesExhausted)
                 <p class="mt-3 text-sm text-bronze">Toutes les variantes disponibles ont été proposées; la première proposition est de nouveau affichée.</p>
             @endif
             <p class="mt-3 text-sm text-ink-muted">Aucune cote indicative calculée par le modèle n’est utilisée pour compléter artificiellement le ticket.</p>
         </section>
     @endif
+
+    @php
+        $tierNames = ['strict' => 'Strict', 'elargi' => 'Élargi', 'repli' => 'Repli'];
+        $hasMeasurement = $performance->contains(fn ($row) => $row['settled'] > 0);
+    @endphp
+    <section class="rounded-xl border border-line bg-card p-5 sm:p-7">
+        <h2 class="text-lg font-bold">Performance réelle par palier</h2>
+        <p class="mt-1 text-sm text-ink-muted">Coupons Montante proposés puis réglés sur les scores réels. Le profit vaut pour une unité misée. Les coupons remboursés ne comptent pas dans le taux.</p>
+
+        <div class="mt-4 overflow-x-auto">
+            <table class="w-full text-sm" style="border-collapse: collapse;">
+                <thead>
+                    <tr class="text-ink-muted" style="text-align: left;">
+                        <th class="py-2 pr-3">Palier</th>
+                        <th class="py-2 pr-3">Réglés</th>
+                        <th class="py-2 pr-3">Gagnés</th>
+                        <th class="py-2 pr-3">Taux de réussite</th>
+                        <th class="py-2 pr-3">Cote moyenne</th>
+                        <th class="py-2">Profit par unité</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach(['strict', 'elargi', 'repli'] as $tierKey)
+                        @php $row = $performance->get($tierKey); @endphp
+                        <tr class="border-t border-line">
+                            <td class="py-2 pr-3 font-semibold">{{ $tierNames[$tierKey] }}</td>
+                            <td class="mono py-2 pr-3">{{ $row['settled'] ?? 0 }}</td>
+                            <td class="mono py-2 pr-3">{{ $row['won'] ?? 0 }}</td>
+                            <td class="mono py-2 pr-3">{{ $row && $row['hit_rate'] !== null ? number_format($row['hit_rate'] * 100, 1, ',', ' ').' %' : '—' }}</td>
+                            <td class="mono py-2 pr-3">{{ $row && $row['average_odds'] !== null ? number_format((float) $row['average_odds'], 2, ',', ' ') : '—' }}</td>
+                            <td class="mono py-2 {{ ($row['profit_per_unit'] ?? 0) > 0 ? 'text-success' : (($row['profit_per_unit'] ?? 0) < 0 ? 'text-bronze' : '') }}">
+                                {{ $row && $row['profit_per_unit'] !== null ? (($row['profit_per_unit'] > 0 ? '+' : '').number_format($row['profit_per_unit'], 3, ',', ' ')) : '—' }}
+                            </td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        </div>
+
+        @unless($hasMeasurement)
+            <p class="mt-3 text-sm text-ink-muted">Aucun coupon Montante n'est encore réglé. La mesure apparaîtra ici après le règlement des matchs.</p>
+        @endunless
+    </section>
 
     <p class="text-xs leading-relaxed text-ink-muted">Estimation expérimentale, sans garantie de résultat. La probabilité combinée multiplie les probabilités du modèle et suppose les matchs indépendants. Vérifie les cotes auprès du bookmaker avant toute décision.</p>
 </div>

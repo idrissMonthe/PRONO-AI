@@ -36,3 +36,6 @@ Thumbs.db
 *.pyc
 __pycache__/
 
+
+# Passation pour les agents : jamais versionnée
+/AGENT_HANDOVER.md

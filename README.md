@@ -33,6 +33,81 @@ Le flux The Odds API `soccer_efl_champ` n'est actuellement pas configuré et
 `THE_ODDS_API_ENABLED` reste à `false` ; aucun blend de marché n'est donc
 présenté comme disponible pour ELC.
 
+## Championnats ajoutés depuis Football-Data.co.uk (déc. 2026)
+
+Quatre divisions ont été ajoutées dans `config/imports.php` :
+League One (`E2` → code interne `EL1`), League Two (`E3` → `EL2`),
+Serie B (`I2` → `SB`) et Ligue 2 (`F2` → `FL2`).
+Résultats, statistiques et cotes de clôture sont importés par
+`oracle:import-football-data-uk`. Les rencontres à venir et leurs cotes
+non-closing passent par `oracle:sync-football-data-uk-fixtures`
+(`fixtures.csv`), puis `oracle:generate-predictions`.
+
+La Saudi Pro League n'est pas publiée par Football-Data.co.uk.
+OpenFootball/world ne propose que la saison 2024-25 (`middle-east/saudi-arabia/2024-25_sa1.txt`).
+TheSportsDB la référence (id 4668, saison 2026-2027) mais elle n'est branchée
+que pour les horaires de coupes. L'ajouter comme source complète demande
+API-Football (clé non configurée actuellement) ou une nouvelle source de
+résultats. Aucun ajout Saudi n'a donc été fait.
+
+Import réalisé le 16/12/2026 : 2 536 matchs reçus et importés (saisons
+2025-26 et 2026-27), 0 rejeté, 34 518 lignes de cotes. Comptage final :
+League One 768, League Two 777, Serie B 550, Ligue 2 441 (dont 1 ancien
+match resté SCHEDULED). Un seul match à venir était publié dans
+`fixtures.csv` pour ces divisions (Crewe – Salford, League Two, 17/12/2026).
+Le pronostic officiel a été généré (1N2 : 0,348 / 0,269 / 0,384, non abstenu).
+League One, Serie B et Ligue 2 n'avaient aucun match à venir publié au
+moment de l'import.
+
+### Matchs à venir via TheSportsDB (déc. 2026)
+
+Pour ne pas dépendre des seuls quelques jours publiés dans `fixtures.csv`,
+les rencontres à venir de ces quatre divisions viennent maintenant de
+TheSportsDB (`config/imports.php`, clé `thesportsdb.fixture_leagues`) :
+League One id 4396, League Two id 4397, Serie B id 4394 et Ligue 2 id 4401,
+saison 2026-2027. Le connecteur lit les tours restants
+(`eventsround.php`) à partir du prochain tour publié, met les tours en cache
+dans `storage/app/thesportsdb`, et ramène les noms d'équipes TheSportsDB vers
+les noms internes par des alias.
+
+Commande : `php artisan oracle:import-thesportsdb-leagues` (options
+`--league=`, `--refresh`, `--dry-run`). Elle est planifiée chaque jour à
+05:45 (Africa/Douala) puis lance la génération des pronostics.
+
+Import du 16/12/2026 : 1 019 matchs reçus, 1 018 importés, 1 mis à jour,
+0 rejeté, 0 divergent. Matchs programmés à venir : League One 324,
+League Two 324 (dont 1 déjà présent via `fixtures.csv`), Serie B 200,
+Ligue 2 171. Des pronostics officiels ont été générés et vérifiés pour
+chaque ligue (3 par ligue avec `--limit=3`). Le test
+`tests/Feature/TheSportsDbLeaguesImportTest.php` vérifie l'import des matchs
+à venir, la résolution des alias d'équipes et l'absence de doublons lors
+d'une seconde exécution.
+
+### Matchs de coupe bloqués en direct (déc. 2026)
+
+Un match de coupe importé pendant qu'il se jouait gardait son statut
+`LIVE`/`PAUSED` et son score partiel : le cache TheSportsDB n'était relu
+qu'après `--refresh`, et un score final différent d'un score live partiel
+était classé « divergent ».
+
+Corrections :
+- `--live` sur `oracle:import-thesportsdb-cups` relit seulement les tours
+dont un match est `LIVE`/`PAUSED` ou dont le coup d'envoi vient de passer
+(moins de 48 h), puis arrête les appels dès que le match est terminé ;
+- le statut TheSportsDB `AP` (après tirs au but) est reconnu comme terminé ;
+- un score final remplace désormais un score live provisoire d'un autre
+fournisseur, au lieu d'être rejeté comme divergent ;
+- la commande
+`php artisan oracle:import-thesportsdb-cups --league=CDR --league=CI --live`
+est planifiée toutes les 5 minutes. Sans match en direct ou proche du coup
+d'envoi, elle s'arrête sans appel réseau. L'option booléenne est passée sans
+valeur (`['--live']`) : `'--live' => true` produisait `--live=1`, refusé par
+Symfony.
+
+Les tours CDR et CI ont été rechargés avec `--refresh` le 16/12/2026 :
+les 24 matchs ont été mis à jour et les 5 matchs concernés sont maintenant
+`FINISHED`.
+
 La découverte internationale appelle /competitions, respecte le catalogue réel renvoyé par le compte et est mise en cache. Elle ne fabrique aucun code. Les amicaux ne sont synchronisés que si le catalogue du fournisseur expose réellement une compétition correspondante.
 
 Pour les horaires ELC, OpenFootball reste la référence du calendrier et

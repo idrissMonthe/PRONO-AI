@@ -183,6 +183,47 @@ TXT),
         $this->assertSame('SN1', League::findOrFail($match->league_id)->code);
     }
 
+    public function test_openfootball_world_parses_legacy_score_before_team_format(): void
+    {
+        config([
+            'imports.openfootball_world.enabled' => true,
+            'imports.openfootball_world.base_url' => 'https://raw.githubusercontent.com/openfootball/espana/master',
+            'imports.openfootball_world.leagues' => [
+                'copadelrey-2020-21' => [
+                    'path' => '2020-21/cup.txt',
+                    'code' => 'CDR',
+                    'name' => 'Copa del Rey',
+                    'country' => 'Spain',
+                    'season' => '2020-2021',
+                    'cross_league_teams' => true,
+                ],
+            ],
+        ]);
+
+        Http::fake([
+            'raw.githubusercontent.com/openfootball/espana/*' => Http::response(<<<'TXT'
+= Copa del Rey de España 2020/21
+
+▪ Round 1
+Wed Dec 16
+  15:15  Coruxo FC                0-4 (0-1)  Málaga CF
+  18:30  Equipo A                 4-5 pen. 1-1 a.e.t. (1-1, 0-1)  Equipo B
+TXT),
+        ]);
+
+        $this->artisan('oracle:import-openfootball-world')->assertExitCode(0);
+
+        $this->assertSame(2, FootballMatch::where('data_source', 'openfootball-world')->count());
+        $normal = FootballMatch::where('home_score', 0)->where('away_score', 4)->firstOrFail();
+        $this->assertSame('2020-12-16', $normal->match_date_utc->format('Y-m-d'));
+        $this->assertSame([0, 1], [$normal->ht_home_score, $normal->ht_away_score]);
+
+        // Le score principal (tirs au but) ne devient pas le score du match :
+        // le résultat à 90 minutes est dans la parenthèse.
+        $penalties = FootballMatch::where('home_score', 1)->where('away_score', 1)->firstOrFail();
+        $this->assertSame([0, 1], [$penalties->ht_home_score, $penalties->ht_away_score]);
+    }
+
     public function test_openfootball_world_keeps_year_less_dates_inside_the_season(): void
     {
         config([

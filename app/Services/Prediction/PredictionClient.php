@@ -6,6 +6,7 @@ use Exception;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
+use Throwable;
 
 class PredictionClient
 {
@@ -51,6 +52,8 @@ class PredictionClient
             throw new RuntimeException('AI_SERVICE_SECRET is not configured; Python model prediction cannot run.');
         }
 
+        $payload = $this->withMeasuredCalibration($payload);
+
         try {
             $response = Http::timeout($this->timeout)
                 ->withHeaders(['X-Service-Secret' => $this->secret])
@@ -77,6 +80,36 @@ class PredictionClient
         }
 
         throw new RuntimeException('AI Service prediction failed with HTTP '.$response->status().'.');
+    }
+
+    /**
+     * Ajoute la mesure réelle des marchés au paquet envoyé au moteur.
+     *
+     * `market_calibration` porte le taux de réussite observé par marché, lissé
+     * vers 0,5. Sans cette valeur, le moteur applique 0,5 partout. La
+     * calibration 1N2 n'est ajoutée que si elle a battu le modèle servi.
+     */
+    private function withMeasuredCalibration(array $payload): array
+    {
+        try {
+            $calibration = app(MarketCalibrationService::class);
+            // Un tableau PHP vide sort en `[]`, refusé par le schéma : il faut
+            // un objet JSON, même sans mesure.
+            $payload['market_calibration'] ??= (object) $calibration->calibrationForPayload();
+
+            if (! array_key_exists('one_n_two_calibration', $payload)) {
+                $active = $calibration->activeOneN2Calibration();
+                if ($active !== null) {
+                    $payload['one_n_two_calibration'] = $active['params'];
+                    $payload['calibration_version'] = $active['version'];
+                }
+            }
+        } catch (Throwable $exception) {
+            // Une mesure absente ne doit jamais bloquer une prédiction.
+            Log::warning('Calibration mesurée indisponible : '.$exception->getMessage());
+        }
+
+        return $payload;
     }
 
     /**

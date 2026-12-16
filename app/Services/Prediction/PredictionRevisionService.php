@@ -401,6 +401,9 @@ class PredictionRevisionService
         $markets = $result['markets'] ?? [];
         $seenKeys = [];
         $candidates = [];
+        // Mesure réelle par marché. La probabilité est corrigée pour suivre le
+        // taux observé ; aucun marché n'est retiré.
+        $marketCalibration = app(MarketCalibrationService::class);
         $add = function (
             string $market,
             string $selection,
@@ -412,7 +415,7 @@ class PredictionRevisionService
             ?float $reliability = null,
             ?string $coverage = 'full',
             ?string $marketStatus = 'supported'
-        ) use (&$candidates, &$seenKeys): void {
+        ) use (&$candidates, &$seenKeys, $marketCalibration): void {
             if (! is_numeric($probability)) return;
             $probability = (float) $probability;
             if ($probability <= 0 || $probability >= 1) return;
@@ -429,6 +432,10 @@ class PredictionRevisionService
             }
 
             $key = $market.':'.$selection.($line !== null ? ':'.$line : '');
+            // La probabilité du modèle sert au contrôle de désaccord avec la
+            // cote ; la probabilité publiée suit la mesure réelle du marché.
+            $modelProbability = $probability;
+            $probability = $marketCalibration->adaptProbability($market, $probability);
 
             // Cote réelle si fournie, sinon estimation explicite (marquée
             // comme telle : elle ne sera jamais affichée comme un prix bookmaker).
@@ -440,7 +447,7 @@ class PredictionRevisionService
                 $odds = round($odds, 2);
                 // Désaccord trop fort entre le modèle et le marché : candidat
                 // écarté plutôt que publié comme une certitude.
-                if (abs($probability - (1.0 / $odds)) > 0.22) {
+                if (abs($modelProbability - (1.0 / $odds)) > 0.22) {
                     return;
                 }
             }
@@ -500,7 +507,12 @@ class PredictionRevisionService
                 $fam = isset($pred['family']) ? (string) $pred['family'] : null;
                 $mStatus = isset($pred['market_status']) ? (string) $pred['market_status'] : 'supported';
 
-                $add($mId, $sel, $pLabel, $prob, $line, null, $fam, $rel, $cov, $mStatus);
+                // Cote bookmaker réelle quand le marché importé en fournit une
+                // (buts par équipe, total et résultat de la 1re mi-temps).
+                // Sans cote, le prix reste explicitement estimé.
+                $bookOdds = $this->marketOdds($mId, $sel, $line, $oddsContext);
+
+                $add($mId, $sel, $pLabel, $prob, $line, $bookOdds, $fam, $rel, $cov, $mStatus);
             }
         }
 
@@ -1094,6 +1106,48 @@ class PredictionRevisionService
             'exact_score' => (bool) preg_match('/^\d+-\d+$/', $selection),
             default => false,
         };
+    }
+
+    /**
+     * Cote bookmaker réelle d'une sélection, lue dans le contexte de cotes du
+     * marché correspondant. Retourne null quand aucune cote réelle n'existe :
+     * aucun prix n'est inventé ici.
+     */
+    private function marketOdds(string $market, string $selection, ?float $line, array $oddsContext): ?float
+    {
+        $canonical = MarketNormalizationService::normalizeMarketId($market);
+        $value = null;
+
+        if ($canonical === 'half_time_result') {
+            $value = $oddsContext['half_time_result'][strtolower($selection)] ?? null;
+        } elseif ($canonical === 'half_time_double_chance') {
+            // Prix dérivé du résultat de mi-temps, comme la double chance du
+            // match complet l'est du 1N2.
+            $one = (float) ($oddsContext['half_time_result']['home'] ?? 0);
+            $draw = (float) ($oddsContext['half_time_result']['draw'] ?? 0);
+            $two = (float) ($oddsContext['half_time_result']['away'] ?? 0);
+            $value = match (strtoupper($selection)) {
+                '1X' => $one > 1 && $draw > 1 ? 1.0 / ((1.0 / $one) + (1.0 / $draw)) : null,
+                'X2' => $draw > 1 && $two > 1 ? 1.0 / ((1.0 / $draw) + (1.0 / $two)) : null,
+                '12' => $one > 1 && $two > 1 ? 1.0 / ((1.0 / $one) + (1.0 / $two)) : null,
+                default => null,
+            };
+        } elseif ($canonical === 'half_time_totals' || $canonical === 'totals') {
+            $lineKey = $line !== null ? (string) (float) $line : null;
+            $direction = preg_match('/^(over|under)/i', $selection, $parts) ? strtolower($parts[1]) : null;
+            $book = $canonical === 'half_time_totals'
+                ? (array) ($oddsContext['half_time_totals'] ?? [])
+                : (array) ($oddsContext['totals'] ?? []);
+            $value = $lineKey !== null && $direction !== null ? ($book[$lineKey][$direction] ?? null) : null;
+        } elseif ($canonical === 'team_totals') {
+            // `home:under_1_5` et `HOME_UNDER_1.5` désignent la même ligne.
+            if (preg_match('/^(home|away)[:_](over|under)[:_]?(\d+)[._](\d+)$/i', $selection, $parts)) {
+                $key = strtolower($parts[1]).'_'.strtolower($parts[2]).'@'.$parts[3].'.'.$parts[4];
+                $value = $oddsContext['team_totals'][$key] ?? null;
+            }
+        }
+
+        return is_numeric($value) && (float) $value > 1.01 ? (float) $value : null;
     }
 
     /**

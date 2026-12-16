@@ -31,10 +31,249 @@ class ParlayService
 
         $existing = Parlay::whereDate('date_for', $targetDate->toDateString())->orderBy('id', 'asc')->get();
         if ($existing->isNotEmpty()) {
-            return $existing;
+            // Une visite de page ne doit pas écrire à chaque ouverture : le
+            // rafraîchissement des cotes et la complétion passent au plus une
+            // fois toutes les 10 minutes pour une date donnée.
+            $throttleKey = 'oracle:parlays.refresh:'.$targetDate->toDateString();
+
+            if (\Illuminate\Support\Facades\Cache::add($throttleKey, true, now()->addMinutes(10))) {
+                // Les coupons du matin doivent suivre les cotes publiées plus
+                // tard dans la journée. Les sélections restent les mêmes.
+                $this->refreshPendingParlays($targetDate);
+
+                // Une journée complète ensuite ses coupons manquants : un
+                // coupon qui n'a pas pu se former le matin peut apparaître plus
+                // tard. Les jours passés ne sont pas complétés.
+                if ($targetDate->greaterThanOrEqualTo(Carbon::now($tz)->startOfDay())) {
+                    $this->completeMissingCoupons($targetDate);
+                }
+            }
+
+            return Parlay::whereDate('date_for', $targetDate->toDateString())->orderBy('id', 'asc')->get();
         }
 
         return $this->generateDailyParlays($targetDate);
+    }
+
+    /**
+     * Remplace les cotes des coupons encore ouverts par le relevé le plus
+     * récent du même marché et de la même sélection. Les sélections ne
+     * changent jamais : seuls les prix, l'EV et l'indice de risque suivent.
+     */
+    public function refreshPendingParlays(?Carbon $date = null): int
+    {
+        $tz = 'Africa/Douala';
+        $targetDate = $date ? $date->copy()->timezone($tz)->startOfDay() : Carbon::now($tz)->startOfDay();
+
+        $updated = 0;
+        $parlays = Parlay::whereDate('date_for', $targetDate->toDateString())
+            ->where('status', 'PENDING')
+            ->get();
+
+        foreach ($parlays as $parlay) {
+            if ($this->refreshParlayPrices($parlay)) {
+                $updated++;
+            }
+        }
+
+        return $updated;
+    }
+
+    /**
+     * Crée les coupons standard absent de la journée. Les matchs déjà pris et
+     * les titres déjà publiés sont écartés, donc rien n'est dupliqué.
+     */
+    private function completeMissingCoupons(Carbon $targetDate): void
+    {
+        $titles = [
+            'Combiné Sécurité & Confiance (2 Sélections)',
+            'Combiné Équilibré Valeur (3 Sélections)',
+            'Combiné Audacieux Rendement (3 Sélections)',
+        ];
+
+        $existing = Parlay::whereDate('date_for', $targetDate->toDateString())->get();
+        $present = $existing->pluck('title')->all();
+        $missing = array_values(array_filter(
+            $titles,
+            fn (string $title): bool => ! in_array($title, $present, true)
+        ));
+
+        if ($missing === []) {
+            return;
+        }
+
+        $candidates = $this->generateDailyParlays($targetDate, true)->all();
+        if ($candidates === []) {
+            return;
+        }
+
+        $usedMatchIds = [];
+        foreach ($existing as $parlay) {
+            foreach ($parlay->selections_json ?? [] as $selection) {
+                $usedMatchIds[] = (int) ($selection['match_id'] ?? 0);
+            }
+        }
+
+        $created = $this->createStandardCoupons($candidates, $targetDate, $present, $usedMatchIds);
+
+        if ($created->isNotEmpty()) {
+            Log::info('ParlayService: coupons complétés en cours de journée', [
+                'target_date' => $targetDate->toDateString(),
+                'titles' => $created->pluck('title')->all(),
+            ]);
+        }
+    }
+
+    private function refreshParlayPrices(Parlay $parlay): bool
+    {
+        $selections = $parlay->selections_json ?? [];
+        if ($selections === []) {
+            return false;
+        }
+
+        $matchIds = array_values(array_unique(array_filter(array_map(
+            fn (array $selection): int => (int) ($selection['match_id'] ?? 0),
+            $selections
+        ))));
+        $matches = FootballMatch::with('oddsSnapshots.bookmaker')
+            ->whereIn('id', $matchIds)
+            ->get()
+            ->keyBy('id');
+
+        $changed = false;
+        foreach ($selections as $index => $selection) {
+            if (($selection['price_basis'] ?? 'bookmaker') !== 'bookmaker') {
+                continue;
+            }
+
+            $match = $matches[(int) ($selection['match_id'] ?? 0)] ?? null;
+            if ($match === null) {
+                continue;
+            }
+
+            $quote = $this->freshestQuote($match, $selection);
+            if ($quote === null || $quote->snapshot_time_utc === null) {
+                continue;
+            }
+
+            $stored = ! empty($selection['odds_updated_at']) ? Carbon::parse($selection['odds_updated_at']) : null;
+            if ($stored !== null && $quote->snapshot_time_utc->lessThanOrEqualTo($stored)) {
+                continue;
+            }
+
+            $selections[$index]['odds'] = round((float) $quote->decimal_odds, 2);
+            $selections[$index]['odds_source'] = $quote->bookmaker->name ?? $selection['odds_source'] ?? 'Bookmaker non identifié';
+            $selections[$index]['odds_updated_at'] = $quote->snapshot_time_utc->toIso8601String();
+            $selections[$index]['ev_pct'] = round((((float) $selection['model_prob'] * (float) $quote->decimal_odds) - 1.0) * 100, 2);
+            $changed = true;
+        }
+
+        if (! $changed) {
+            return false;
+        }
+
+        $modelPriced = collect($selections)->every(
+            fn (array $selection): bool => ($selection['price_basis'] ?? 'bookmaker') === 'model_fair'
+        );
+
+        $combinedProb = 1.0;
+        $combinedOdds = 1.0;
+        foreach ($selections as $selection) {
+            $combinedProb *= (float) $selection['model_prob'];
+            $combinedOdds *= (float) $selection['odds'];
+        }
+        $combinedProb = round($combinedProb, 4);
+        $combinedOdds = round($combinedOdds, 2);
+        $expectedValue = $modelPriced ? null : round(($combinedProb * $combinedOdds) - 1.0, 4);
+        $riskScore = max(1.0, min(9.9, round(10.0 * (1.0 - $combinedProb), 1)));
+
+        $parlay->update([
+            'selections_json' => $selections,
+            'combined_odds' => $combinedOdds,
+            'combined_prob' => $combinedProb,
+            'expected_value' => $expectedValue,
+            'risk_score' => $riskScore,
+        ]);
+
+        try {
+            app(\App\Services\Prediction\PredictionHistoryService::class)->recordCombination($parlay->refresh());
+        } catch (\Throwable $exception) {
+            report($exception);
+        }
+
+        return true;
+    }
+
+    /**
+     * Relevé le plus récent pour la sélection d'une sélection déjà publiée.
+     */
+    private function freshestQuote(FootballMatch $match, array $selection): ?OddsSnapshot
+    {
+        $code = match ((string) ($selection['market_group'] ?? '')) {
+            '1N2' => '1N2',
+            'Total buts' => 'totals',
+            'BTTS' => 'btts',
+            'Double chance' => 'double_chance',
+            'Handicap' => 'asian_handicap',
+            default => null,
+        };
+        if ($code === null) {
+            return null;
+        }
+
+        $marketId = $this->marketId($code);
+        if ($marketId === null) {
+            return null;
+        }
+
+        $target = $this->quoteTarget((string) ($selection['selection'] ?? ''));
+        if ($target === null) {
+            return null;
+        }
+
+        return ($match->oddsSnapshots ?? collect())
+            ->where('market_id', $marketId)
+            ->filter(fn ($odd): bool => strtoupper((string) $odd->selection) === $target['selection']
+                && ($target['line'] === null
+                    || ($odd->line !== null && abs((float) $odd->line - $target['line']) < 0.01)))
+            ->sortByDesc(fn ($odd): int => $odd->snapshot_time_utc?->timestamp ?? 0)
+            ->first();
+    }
+
+    /**
+     * Décompose la clé stockée dans un coupon en sélection bookmaker et ligne.
+     *
+     * @return array{selection: string, line: float|null}|null
+     */
+    private function quoteTarget(string $raw): ?array
+    {
+        $raw = strtoupper(trim($raw));
+        if ($raw === '') {
+            return null;
+        }
+
+        if (in_array($raw, ['HOME', 'DRAW', 'AWAY'], true)) {
+            return ['selection' => $raw, 'line' => null];
+        }
+
+        $parts = explode('_', $raw);
+        $last = end($parts);
+        $line = is_numeric($last) ? (float) $last : null;
+
+        if (str_starts_with($raw, 'DC_')) {
+            return ['selection' => $parts[1] ?? '', 'line' => null];
+        }
+        if (str_starts_with($raw, 'BTTS_')) {
+            return ['selection' => $parts[1] ?? '', 'line' => null];
+        }
+        if (str_starts_with($raw, 'AH_')) {
+            return ['selection' => $parts[1] ?? '', 'line' => $line];
+        }
+        if ($line !== null && in_array($parts[0], ['OVER', 'UNDER'], true)) {
+            return ['selection' => $parts[0], 'line' => $line];
+        }
+
+        return null;
     }
 
     /**
@@ -65,6 +304,10 @@ class ParlayService
         $endOfDayUtc   = $targetDate->copy()->endOfDay()->utc();
         $nowUtc        = Carbon::now()->utc();
 
+        // Une date future ne doit pas prendre des matchs avant elle. Le repli
+        // part donc du début de la journée cible, jamais avant.
+        $earliestUtc = $startOfDayUtc->greaterThan($nowUtc) ? $startOfDayUtc : $nowUtc;
+
         // 1. Recherche prioritaire : matchs programmés du jour même en Africa/Douala
         $matches = FootballMatch::with(['homeTeam', 'awayTeam', 'league', 'officialPrediction.modelVersion', 'oddsSnapshots.bookmaker'])
             ->whereIn('status', ['SCHEDULED', 'TIMED'])
@@ -82,7 +325,7 @@ class ParlayService
 
             $matches = FootballMatch::with(['homeTeam', 'awayTeam', 'league', 'officialPrediction.modelVersion', 'oddsSnapshots.bookmaker'])
                 ->whereIn('status', ['SCHEDULED', 'TIMED'])
-                ->where('match_date_utc', '>=', $nowUtc)
+                ->where('match_date_utc', '>=', $earliestUtc)
                 ->where('match_date_utc', '<=', $windowEndUtc)
                 ->whereHas('officialPrediction', function ($q) {
                     $q->where('is_official', true)
@@ -102,7 +345,7 @@ class ParlayService
 
             $matches = FootballMatch::with(['homeTeam', 'awayTeam', 'league', 'officialPrediction.modelVersion', 'oddsSnapshots.bookmaker'])
                 ->whereIn('status', ['SCHEDULED', 'TIMED'])
-                ->where('match_date_utc', '>=', $nowUtc)
+                ->where('match_date_utc', '>=', $earliestUtc)
                 ->where('match_date_utc', '<=', $windowEndUtc)
                 ->whereHas('officialPrediction', function ($q) {
                     $q->where('is_official', true)
@@ -191,6 +434,13 @@ class ParlayService
                 if (! is_numeric($p) || (float) $p <= 0.0 || (float) $p >= 1.0) {
                     continue;
                 }
+                // Quart de ligne (3,75 par exemple) : remboursement partiel
+                // possible, donc jamais réglable par un score final. Écarté,
+                // sinon le coupon reste en attente pour toujours.
+                if (fmod(abs((float) $line) * 2, 1.0) !== 0.0) {
+                    continue;
+                }
+
                 $p = (float) $p;
                 if ($p >= 0.40 && (float)$tOdd->decimal_odds > 1.15
                     && $this->modelAgreesWithMarket($p, (float) $tOdd->decimal_odds)) {
@@ -229,6 +479,13 @@ class ParlayService
                     continue;
                 }
                 $side = $hOdd->selection === 'HOME' ? 'home' : 'away';
+                // Quart de ligne : la cote unique ne peut pas représenter une
+                // demi-victoire. Le produit des probabilités serait faux, donc
+                // la sélection est écartée du combiné.
+                $halfMass = (float) ($entry[$side]['half_win'] ?? 0) + (float) ($entry[$side]['half_loss'] ?? 0);
+                if ($halfMass > 0.0) {
+                    continue;
+                }
                 $p = (float) ($entry[$side]['win'] ?? 0) + 0.5 * (float) ($entry[$side]['half_win'] ?? 0);
                 $o = (float) $hOdd->decimal_odds;
                 // On ne retient que les handicaps lisibles : ni quasi-certitude,
@@ -409,6 +666,30 @@ class ParlayService
             ]);
         }
 
+        $createdParlays = $this->createStandardCoupons($candidates, $targetDate);
+
+        if ($createdParlays->isEmpty()) {
+            return $this->generateModelMarketParlays($targetDate);
+        }
+
+        return $createdParlays;
+    }
+
+    /**
+     * Construit les trois coupons standard à partir d'un bassin de candidats.
+     * Les titres déjà publiés et les matchs déjà utilisés sont ignorés : une
+     * journée peut ainsi compléter ses coupons manquants sans doublon.
+     *
+     * @param  array<int, array<string, mixed>>  $candidates
+     * @param  array<int, string>  $skipTitles
+     * @param  array<int, int>  $excludedMatchIds
+     */
+    private function createStandardCoupons(
+        array $candidates,
+        Carbon $targetDate,
+        array $skipTitles = [],
+        array $excludedMatchIds = []
+    ): Collection {
         $createdParlays = collect();
 
         // Helper pour garantir qu'aucune sélection ne provient du même match
@@ -435,21 +716,37 @@ class ParlayService
             return $chosen;
         };
 
+        // Un même match ne doit pas apparaître dans deux coupons du même jour :
+        // deux coupons qui portent le même prono doublent l'exposition.
+        $usedMatchIds = array_values(array_map('intval', $excludedMatchIds));
+        $withoutUsedMatches = function (array $pool) use (&$usedMatchIds): array {
+            return array_values(array_filter(
+                $pool,
+                fn (array $candidate): bool => ! in_array((int) ($candidate['match_id'] ?? 0), $usedMatchIds, true)
+            ));
+        };
+        $rememberMatches = function (array $selections) use (&$usedMatchIds): void {
+            foreach ($selections as $selection) {
+                $usedMatchIds[] = (int) ($selection['match_id'] ?? 0);
+            }
+        };
+
         // Le coupon présenté comme le plus fiable exige une calibration historique.
         // Une probabilité élevée, y compris sur le BTTS Non, ne suffit pas.
         $moderatePool = collect($candidates)
             ->where('model_prob', '>=', 0.60)
             ->filter(fn (array $candidate): bool => $this->revisionService->familyCalibrated((string) ($candidate['market_family'] ?? '')))
             ->all();
-        $moderateCandidates = $pickDistinctMatches($moderatePool, 2, fn ($a, $b) => $b['model_prob'] <=> $a['model_prob']);
+        $moderateCandidates = $pickDistinctMatches($withoutUsedMatches($moderatePool), 2, fn ($a, $b) => $b['model_prob'] <=> $a['model_prob']);
 
-        if (count($moderateCandidates) >= 2) {
+        if (count($moderateCandidates) >= 2 && ! in_array('Combiné Sécurité & Confiance (2 Sélections)', $skipTitles, true)) {
             $createdParlays->push($this->createParlayRecord(
                 'Combiné Sécurité & Confiance (2 Sélections)',
                 $targetDate,
                 'MODERE',
                 $moderateCandidates
             ));
+            $rememberMatches($moderateCandidates);
         }
 
         // 2. COMBINÉ ÉQUILIBRÉ VALEUR (EQUILIBRE, 3 sélections avec forte espérance mathématique +EV)
@@ -459,17 +756,23 @@ class ParlayService
             ->where('odds', '<=', 3.50)
             ->all();
         if (count($balancedPool) < 3) {
-            $balancedPool = $candidates;
+            // Repli borné : on ne descend pas jusqu'aux cotes quasi certaines
+            // ni aux sélections improbables pour remplir le coupon.
+            $balancedPool = collect($candidates)
+                ->where('model_prob', '>=', 0.28)
+                ->where('odds', '>=', 1.25)
+                ->all();
         }
-        $balancedCandidates = $pickDistinctMatches($balancedPool, 3, fn ($a, $b) => ($b['ev_pct'] * 0.6 + $b['model_prob_pct'] * 0.4) <=> ($a['ev_pct'] * 0.6 + $a['model_prob_pct'] * 0.4));
+        $balancedCandidates = $pickDistinctMatches($withoutUsedMatches($balancedPool), 3, fn ($a, $b) => ($b['ev_pct'] * 0.6 + $b['model_prob_pct'] * 0.4) <=> ($a['ev_pct'] * 0.6 + $a['model_prob_pct'] * 0.4));
 
-        if (count($balancedCandidates) >= 3) {
+        if (count($balancedCandidates) >= 3 && ! in_array('Combiné Équilibré Valeur (3 Sélections)', $skipTitles, true)) {
             $createdParlays->push($this->createParlayRecord(
                 'Combiné Équilibré Valeur (3 Sélections)',
                 $targetDate,
                 'EQUILIBRE',
                 $balancedCandidates
             ));
+            $rememberMatches($balancedCandidates);
         }
 
         // 3. COMBINÉ AUDACIEUX RENDEMENT (AUDACIEUX, 3 sélections à cote dynamique)
@@ -492,19 +795,16 @@ class ParlayService
                 ->where('odds', '<=', 4.50)
                 ->all();
         }
-        $audaciousCandidates = $pickDistinctMatches($audaciousPool, 3, fn ($a, $b) => ($b['odds'] * 0.4 + $b['ev_pct'] * 0.6) <=> ($a['odds'] * 0.4 + $a['ev_pct'] * 0.6));
+        $audaciousCandidates = $pickDistinctMatches($withoutUsedMatches($audaciousPool), 3, fn ($a, $b) => ($b['odds'] * 0.4 + $b['ev_pct'] * 0.6) <=> ($a['odds'] * 0.4 + $a['ev_pct'] * 0.6));
 
-        if (count($audaciousCandidates) >= 3) {
+        if (count($audaciousCandidates) >= 3 && ! in_array('Combiné Audacieux Rendement (3 Sélections)', $skipTitles, true)) {
             $createdParlays->push($this->createParlayRecord(
                 'Combiné Audacieux Rendement (3 Sélections)',
                 $targetDate,
                 'AUDACIEUX',
                 $audaciousCandidates
             ));
-        }
-
-        if ($createdParlays->isEmpty()) {
-            return $this->generateModelMarketParlays($targetDate);
+            $rememberMatches($audaciousCandidates);
         }
 
         return $createdParlays;
@@ -983,9 +1283,7 @@ class ParlayService
 
         $aiText = $this->deterministicParlayAnalysis($context);
 
-        $parlay = Parlay::create([
-            'title'           => $title,
-            'date_for'        => $dateFor->toDateString(),
+        $attributes = [
             'risk_level'      => $riskLevel,
             'risk_score'      => $riskScore,
             'combined_odds'   => $combinedOdds,
@@ -995,8 +1293,41 @@ class ParlayService
             'model_version'   => $modelVersion,
             'ai_analysis'     => $aiText,
             'ai_model_used'   => 'deterministic_template',
-            'status'          => 'PENDING',
-        ]);
+        ];
+
+        // Un seul coupon par date et par titre : deux exécutions rapprochées
+        // (planificateur et page) mettent à jour le même coupon au lieu de
+        // créer un doublon. Un coupon déjà réglé n'est jamais réécrit.
+        $existing = Parlay::whereDate('date_for', $dateFor->toDateString())
+            ->where('title', $title)
+            ->first();
+
+        if ($existing !== null) {
+            if ($existing->status !== 'PENDING') {
+                return $existing;
+            }
+
+            $existing->update($attributes);
+            $parlay = $existing->refresh();
+        } else {
+            try {
+                $parlay = Parlay::create($attributes + [
+                    'title'    => $title,
+                    'date_for' => $dateFor->toDateString(),
+                    'status'   => 'PENDING',
+                ]);
+            } catch (\Illuminate\Database\QueryException $exception) {
+                // La contrainte unique (date_for, title) protège d'une course
+                // entre deux exécutions : on relit le coupon déjà créé.
+                $parlay = Parlay::whereDate('date_for', $dateFor->toDateString())
+                    ->where('title', $title)
+                    ->first();
+
+                if ($parlay === null) {
+                    throw $exception;
+                }
+            }
+        }
 
         // Historisation immuable : le combiné publié reste identique à ce qui
         // a été montré, même si le moteur en régénère un autre plus tard.

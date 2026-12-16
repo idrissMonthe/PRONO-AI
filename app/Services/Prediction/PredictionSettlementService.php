@@ -294,10 +294,15 @@ class PredictionSettlementService
         $label = $market.' '.$selection;
         $actualLabel = $actualResult;
 
-        // `total_goals` est le code publié du marché `totals` : même seuil.
-        if ($market === 'total_goals') {
-            $market = 'totals';
-        }
+        // Plusieurs codes publiés désignent un marché déjà réglé sous un autre
+        // nom : sans cette correspondance, la sélection restait éternellement
+        // « sans verdict » alors qu'un score final suffit à la trancher.
+        $market = match (strtolower($market)) {
+            'total_goals' => 'totals',
+            'team_total_goals' => 'team_totals',
+            '1x2' => '1N2',
+            default => $market,
+        };
 
         if ($market === '1N2') {
             $hit = $selection === $actualResult;

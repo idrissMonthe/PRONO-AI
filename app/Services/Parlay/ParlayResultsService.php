@@ -135,7 +135,11 @@ class ParlayResultsService
         ];
     }
 
-    private function settle(array $selection, FootballMatch $match): string
+    /**
+     * Verdict d'une sélection sur un match. « PENDING » signifie que le score
+     * ne suffit pas (match non fini ou marché non couvert).
+     */
+    public function settle(array $selection, FootballMatch $match): string
     {
         if ($match->status !== 'FINISHED' || $match->home_score === null || $match->away_score === null) {
             return 'PENDING';
@@ -174,6 +178,11 @@ class ParlayResultsService
             return $key !== null && isset($map[$key]) ? ($map[$key] ? 'WON' : 'LOST') : 'PENDING';
         }
 
+        // Les coupons stockent « BTTS_NO », le marché stocke « NO ».
+        if (str_starts_with($pick, 'BTTS_')) {
+            $pick = substr($pick, 5);
+        }
+
         if ($group === 'btts' || in_array($pick, ['YES', 'NO'], true)) {
             if (! in_array($pick, ['YES', 'NO'], true)) {
                 return 'PENDING';
@@ -193,6 +202,22 @@ class ParlayResultsService
             $over = $goals > $line;
 
             return $m[2] === 'OVER' ? ($over ? 'WON' : 'LOST') : ($over ? 'LOST' : 'WON');
+        }
+
+        // Handicap asiatique : « AH_HOME_-0.5 ». Ligne entière ou demi-ligne.
+        // Un quart de ligne (push partiel) reste sans verdict.
+        if (preg_match('/^AH_(HOME|AWAY)_(-?\d+(?:\.\d+)?)$/', $pick, $m)) {
+            $line = (float) $m[2];
+            if (fmod(abs($line) * 2, 1.0) !== 0.0) {
+                return 'PENDING';
+            }
+            $margin = $m[1] === 'HOME' ? $home - $away : $away - $home;
+            $total = $margin + $line;
+            if (abs($total) < 1e-9) {
+                return 'VOID';
+            }
+
+            return $total > 0 ? 'WON' : 'LOST';
         }
 
         if (preg_match('/^(?:TOTAL_)?(OVER|UNDER)_(\d+(?:\.\d+)?)$/', $pick, $m)) {

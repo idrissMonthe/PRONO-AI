@@ -3,6 +3,8 @@
 use App\Console\Commands\GenerateParlaysCommand;
 use App\Console\Commands\ImportFootballDataUkCommand;
 use App\Console\Commands\ImportOpenFootballWorldCommand;
+use App\Console\Commands\ImportTheSportsDbCupsCommand;
+use App\Console\Commands\ImportTheSportsDbLeaguesCommand;
 use App\Console\Commands\ImportOpenLigaDbCommand;
 use App\Console\Commands\SyncOpenLigaDbLiveCommand;
 use App\Console\Commands\SyncMatchesCommand;
@@ -13,11 +15,15 @@ use App\Console\Commands\SyncFootballDataUkFixturesCommand;
 use App\Console\Commands\SyncLiveScoresCommand;
 use App\Console\Commands\SyncTheSportsDbKickoffsCommand;
 use App\Console\Commands\SyncApiFootballCommand;
+use App\Console\Commands\SettleParlaysCommand;
+use App\Console\Commands\CalibrateEvaluationsCommand;
+use App\Console\Commands\MontantePerformanceCommand;
 use App\Console\Commands\SettlePredictionsCommand;
 use App\Console\Commands\MonitorOracleCommand;
 use App\Console\Commands\EvaluatePredictionPerformanceCommand;
 use App\Console\Commands\UpdateOddsMovementCommand;
 use App\Console\Commands\RecalculateQualityCommand;
+use App\Console\Commands\OddsSampleCommand;
 use App\Console\Commands\ReportForwardPredictionBacktestCommand;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Foundation\Inspiring;
@@ -94,14 +100,15 @@ $task(Schedule::command(SyncMatchesCommand::class)
     ->then($generatePredictionsAfterImport)
     ->appendOutputTo(storage_path('logs/oracle-sync.log'));
 
-// The Odds API : 3 passages par jour (08:00, 14:00, 20:00). Un run coûte
-// 18 crédits (6 compétitions × 3 marchés × 1 région), soit 54 crédits/jour
-// ≈ 1 620/mois : compatible avec le plan 20K, mais l'offre gratuite (500)
-// n'en couvre que ~27 runs, soit moins d'un par jour (la cadence de 30 min
-// en brûlait ~26 000).
+// The Odds API : un passage par semaine (lundi 08:00). Un run coûte jusqu'à
+// ~73 crédits (11 compétitions × 3 marchés + 8 événements × 5 marchés par
+// événement). Le plan gratuit (500 crédits/mois, 381 restants mesurés le
+// 15/12/2026) couvre ~6 runs : une fois par semaine reste sous le quota
+// (~4-5 runs/mois). Pour passer à 3 passages/jour, il faut un plan supérieur
+// puis remplacer la cadence.
 // La tâche ne s'exécute que si THE_ODDS_API_ENABLED=true.
 $task(Schedule::command(SyncOddsCommand::class)
-    ->cron('0 8,14,20 * * *')
+    ->weeklyOn(1, '08:00')
     ->timezone('Africa/Douala')
     ->when(fn (): bool => (bool) config('services.the_odds_api.enabled', false))
     ->withoutOverlapping())
@@ -137,6 +144,54 @@ $task(Schedule::command(ImportOpenFootballWorldCommand::class, ['--league' => $e
     ->withoutOverlapping())
     ->then($generatePredictionsAfterImport)
     ->appendOutputTo(storage_path('logs/oracle-european-leagues.log'));
+
+// Historique 2020-25 des coupes nationales espagnole et italienne : les
+// résultats déjà configurés dans openfootball/espana et openfootball/italy
+// enrichissent l'historique d'entraînement sans calendrier à venir.
+$openFootballCupHistory = [
+    'copadelrey-2020-21', 'copadelrey-2021-22', 'copadelrey-2022-23', 'copadelrey-2023-24', 'copadelrey-2024-25',
+    'coppa-2020-21', 'coppa-2021-22', 'coppa-2022-23', 'coppa-2023-24', 'coppa-2024-25',
+];
+$task(Schedule::command(ImportOpenFootballWorldCommand::class, ['--league' => $openFootballCupHistory])
+    ->dailyAt('04:55')
+    ->timezone('Africa/Douala')
+    ->when(fn (): bool => (bool) config('imports.openfootball_world.enabled', false))
+    ->withoutOverlapping())
+    ->appendOutputTo(storage_path('logs/oracle-openfootball-cups.log'));
+
+// Calendrier des coupes absentes des dépôts openfootball (Copa del Rey,
+// Coppa Italia) : TheSportsDB fournit les tours publiés, puis les pronostics
+// des rencontres à venir sont générés immédiatement.
+$task(Schedule::command(ImportTheSportsDbCupsCommand::class, ['--league' => ['CDR', 'CI']])
+    ->dailyAt('05:40')
+    ->timezone('Africa/Douala')
+    ->when(fn (): bool => (bool) config('imports.thesportsdb.enabled', false))
+    ->withoutOverlapping())
+    ->then($generatePredictionsAfterImport)
+    ->appendOutputTo(storage_path('logs/oracle-thesportsdb-cups.log'));
+
+// Calendrier des matchs à venir de League One, League Two, Serie B et Ligue 2 :
+// Football-Data.co.uk ne publie que quelques jours dans fixtures.csv. Les
+// tours restants viennent de TheSportsDB, puis les pronostics sont générés.
+$task(Schedule::command(ImportTheSportsDbLeaguesCommand::class)
+    ->dailyAt('05:45')
+    ->timezone('Africa/Douala')
+    ->when(fn (): bool => (bool) config('imports.thesportsdb.enabled', false))
+    ->withoutOverlapping())
+    ->then($generatePredictionsAfterImport)
+    ->appendOutputTo(storage_path('logs/oracle-thesportsdb-leagues.log'));
+
+// Rafraîchit les matchs de coupe en direct (Copa del Rey, Coppa Italia) :
+// la source est relue seulement quand un match est LIVE/PAUSED ou vient de
+// commencer, pour respecter le quota de la clé publique TheSportsDB.
+// Option booléenne : la passer comme clé associative (`'--live' => true`)
+// produit `--live=1`, que Symfony refuse. Elle doit être une valeur simple.
+$task(Schedule::command(ImportTheSportsDbCupsCommand::class, ['--league' => ['CDR', 'CI'], '--live'])
+    ->everyFiveMinutes()
+    ->timezone('Africa/Douala')
+    ->when(fn (): bool => (bool) config('imports.thesportsdb.enabled', false))
+    ->withoutOverlapping(5))
+    ->appendOutputTo(storage_path('logs/oracle-thesportsdb-cups-live.log'));
 
 // OpenLigaDB apporte le calendrier de 2. Bundesliga et ses scores officiels.
 $task(Schedule::command(ImportOpenLigaDbCommand::class)
@@ -227,6 +282,22 @@ $task(Schedule::command(SettlePredictionsCommand::class)
     ->withoutOverlapping(15))
     ->appendOutputTo(storage_path('logs/oracle-settlement.log'));
 
+// Règle les combinés dont tous les matchs sont terminés. Ils restaient tous
+// PENDING, donc aucune performance réelle n'était mesurable.
+$task(Schedule::command(SettleParlaysCommand::class)
+    ->everyTenMinutes()
+    ->timezone('Africa/Douala')
+    ->withoutOverlapping(15))
+    ->appendOutputTo(storage_path('logs/oracle-settlement.log'));
+
+// Règle les coupons Montante terminés et garde la mesure par palier à jour
+// (strict, élargi, repli) sans commande manuelle.
+$task(Schedule::command(MontantePerformanceCommand::class)
+    ->dailyAt('00:30')
+    ->timezone('Africa/Douala')
+    ->withoutOverlapping())
+    ->appendOutputTo(storage_path('logs/oracle-montante-performance.log'));
+
 $task(Schedule::command(MonitorOracleCommand::class)
     ->everyTenMinutes()
     ->timezone('Africa/Douala')
@@ -245,6 +316,23 @@ $task(Schedule::command(EvaluatePredictionPerformanceCommand::class)
     ->timezone('Africa/Douala')
     ->withoutOverlapping())
     ->appendOutputTo(storage_path('logs/oracle-performance.log'));
+
+// Suit la taille de l'échantillon de cotes pré-match, vers la cible de 500
+// prédictions nécessaires à un test chronologique significatif.
+// Compare chaque jour une calibration Platt 1N2 au modèle servi, en fenêtres
+// chronologiques. Le candidat n'est enregistré que s'il gagne, et il n'est
+// appliqué qu'à cette condition.
+$task(Schedule::command(CalibrateEvaluationsCommand::class, ['--min-test' => 30])
+    ->dailyAt('00:40')
+    ->timezone('Africa/Douala')
+    ->withoutOverlapping())
+    ->appendOutputTo(storage_path('logs/oracle-calibration.log'));
+
+$task(Schedule::command(OddsSampleCommand::class)
+    ->dailyAt('23:30')
+    ->timezone('Africa/Douala')
+    ->withoutOverlapping())
+    ->appendOutputTo(storage_path('logs/oracle-odds-sample.log'));
 
 // Évaluation prospective figée depuis le 12/12/2026 : uniquement les
 // snapshots de probabilités et de cotes enregistrés avant les coups d'envoi.

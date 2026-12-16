@@ -233,6 +233,145 @@ return [
                 ],
             ],
         ],
+
+        /*
+        | Championnats sans calendrier complet dans Football-Data.co.uk
+        | (`fixtures.csv` ne publie que quelques jours à l'avance). TheSportsDB
+        | fournit les tours restants de la saison, avec l'heure UTC publiée.
+        | Les alias ramènent les noms TheSportsDB vers les noms internes créés
+        | par l'import Football-Data.co.uk.
+        */
+        'fixture_leagues' => [
+            'EL1' => [
+                'id' => 4396,
+                'season' => '2026-2027',
+                'rounds' => 46,
+                'code' => 'EL1',
+                'name' => 'League One',
+                'country' => 'England',
+                'team_aliases' => [
+                    'Cambridge United' => 'Cambridge',
+                    'Leicester City' => 'Leicester',
+                    'Wigan Athletic' => 'Wigan',
+                    'Peterborough United' => 'Peterboro',
+                    'Luton Town' => 'Luton',
+                    'Huddersfield Town' => 'Huddersfield',
+                    'Burton Albion' => 'Burton',
+                    'Plymouth Argyle' => 'Plymouth',
+                    'Mansfield Town' => 'Mansfield',
+                    'Wycombe Wanderers' => 'Wycombe',
+                    'Doncaster Rovers' => 'Doncaster',
+                    'Bradford City' => 'Bradford',
+                    'Stockport County' => 'Stockport',
+                    'Rotherham United' => 'Rotherham',
+                    'Exeter City' => 'Exeter',
+                    'Northampton Town' => 'Northampton',
+                ],
+            ],
+            'EL2' => [
+                'id' => 4397,
+                'season' => '2026-2027',
+                'rounds' => 46,
+                'code' => 'EL2',
+                'name' => 'League Two',
+                'country' => 'England',
+                'team_aliases' => [
+                    'Crewe Alexandra' => 'Crewe',
+                    'Salford City' => 'Salford',
+                    'Northampton Town' => 'Northampton',
+                    'Exeter City' => 'Exeter',
+                    'Cambridge United' => 'Cambridge',
+                    'Bristol Rovers' => 'Bristol Rvs',
+                    'Shrewsbury Town' => 'Shrewsbury',
+                    'Cheltenham Town' => 'Cheltenham',
+                    'Rotherham United' => 'Rotherham',
+                    'Swindon Town' => 'Swindon',
+                    'Tranmere Rovers' => 'Tranmere',
+                    'Accrington Stanley' => 'Accrington',
+                    'Colchester United' => 'Colchester',
+                    'Grimsby Town' => 'Grimsby',
+                    'Oldham Athletic' => 'Oldham',
+                    'York City' => 'York',
+                    'Harrogate Town' => 'Harrogate',
+                ],
+            ],
+            'SB' => [
+                'id' => 4394,
+                'season' => '2026-2027',
+                'rounds' => 38,
+                'code' => 'SB',
+                'name' => 'Serie B',
+                'country' => 'Italy',
+                'team_aliases' => [
+                    'Hellas Verona' => 'Verona',
+                    'Frosinone' => 'Frosinone Calcio',
+                    'Südtirol' => 'FC Südtirol',
+                    'Modena' => 'Modena FC',
+                    'Empoli' => 'Empoli FC',
+                    'Cesena' => 'Cesena FC',
+                    'Avellino' => 'US Avellino',
+                    'Catanzaro' => 'US Catanzaro',
+                    'Arezzo' => 'US Arezzo',
+                    'Monza' => 'AC Monza',
+                    'Venezia' => 'Venezia FC',
+                ],
+            ],
+            'FL2' => [
+                'id' => 4401,
+                'season' => '2026-2027',
+                'rounds' => 34,
+                'code' => 'FL2',
+                'name' => 'Ligue 2',
+                'country' => 'France',
+                'team_aliases' => [
+                    'Stade de Reims' => 'Reims',
+                    'Clermont Foot' => 'Clermont',
+                    'Nancy Lorraine' => 'Nancy',
+                    'Saint-Étienne' => 'St Etienne',
+                    'Troyes' => 'ES Troyes AC',
+                    'Amiens SC' => 'Amiens',
+                ],
+            ],
+        ],
+
+        /*
+        | Coupes nationales sans calendrier dans les dépôts openfootball :
+        | TheSportsDB publie les tours publiés par les ligues (Copa del Rey,
+        | Coppa Italia) avec date, heure UTC, score et identifiant d'événement.
+        | Les tours listés couvrent le tour courant et les suivants ; un tour
+        | déjà téléchargé reste en cache pour épargner la clé publique.
+        */
+        'cups' => [
+            'CDR' => [
+                'id' => 4483,
+                'season' => '2026-2027',
+                'rounds' => [32, 16, 8, 4, 2],
+                'code' => 'CDR',
+                'name' => 'Copa del Rey',
+                'country' => 'Spain',
+                'team_aliases' => [
+                    'Real Zaragoza' => 'Zaragoza',
+                    'Cartagena' => 'FC Cartagena',
+                    'Antequera' => 'Antequera CF',
+                    'Deportivo de A Coruña' => 'RC Deportivo La Coruña',
+                    'Sant Andreu' => 'UE Sant Andreu',
+                    'Zamora' => 'Zamora CF',
+                    'FC Andorra' => 'Andorra',
+                    'Sporting de Gijón' => 'Sporting Gijón',
+                ],
+            ],
+            'CI' => [
+                'id' => 4506,
+                'season' => '2026-2027',
+                'rounds' => [16, 8, 4, 2],
+                'code' => 'CI',
+                'name' => 'Coppa Italia',
+                'country' => 'Italy',
+                'team_aliases' => [
+                    'Hellas Verona' => 'Verona',
+                ],
+            ],
+        ],
     ],
 
     'statsbomb' => [
@@ -305,14 +444,18 @@ return [
             // (ELC) évite deux compétitions pour un même championnat lors de la
             // déduplication inter-fournisseurs.
             'E1' => ['code' => 'ELC', 'name' => 'Championship', 'country' => 'England'],
+            'E2' => ['code' => 'EL1', 'name' => 'League One', 'country' => 'England'],
+            'E3' => ['code' => 'EL2', 'name' => 'League Two', 'country' => 'England'],
             'SP1' => ['code' => 'PD', 'name' => 'Primera Division', 'country' => 'Spain'],
             // Deuxième division espagnole : code interne distinct de PD pour ne
             // jamais fusionner un club de Segunda avec son homologue de Liga.
             'SP2' => ['code' => 'PD2', 'name' => 'Segunda División', 'country' => 'Spain'],
             'I1' => ['code' => 'SA', 'name' => 'Serie A', 'country' => 'Italy'],
+            'I2' => ['code' => 'SB', 'name' => 'Serie B', 'country' => 'Italy'],
             'D1' => ['code' => 'BL1', 'name' => 'Bundesliga', 'country' => 'Germany'],
             'D2' => ['code' => 'BL2', 'name' => '2. Bundesliga', 'country' => 'Germany'],
             'F1' => ['code' => 'FL1', 'name' => 'Ligue 1', 'country' => 'France'],
+            'F2' => ['code' => 'FL2', 'name' => 'Ligue 2', 'country' => 'France'],
             'N1' => ['code' => 'OF-NL1', 'name' => 'Eredivisie', 'country' => 'Netherlands'],
             'P1' => ['code' => 'OF-PT1', 'name' => 'Primeira Liga', 'country' => 'Portugal'],
             'B1' => ['code' => 'OF-BE1', 'name' => 'Pro League', 'country' => 'Belgium'],

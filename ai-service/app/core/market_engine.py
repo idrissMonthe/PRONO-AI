@@ -131,10 +131,15 @@ class MarketEngine:
         if effective_status == "unsupported":
             return
         family = definition.family
+        # Le taux mesuré est cherché d'abord au niveau du marché, puis de la
+        # famille : deux marchés de buts n'ont pas la même réussite réelle.
+        measured = self.calibration.get(market_id)
+        if measured is None:
+            measured = self.calibration.get(family, DEFAULT_CALIBRATION)
         reliability = reliability_score(
             probability,
             coverage,
-            float(self.calibration.get(family, DEFAULT_CALIBRATION)),
+            max(0.0, min(1.0, float(measured))),
             uncertainty,
             sample_size if sample_size > 0 else 12,
         )

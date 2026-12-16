@@ -374,6 +374,9 @@ def serialized_model_state(rollback_on_error: bool = False):
 load_model_state()
 
 
+ISOLATED_PUBLISHED_1N2_MARKET_WEIGHT = 0.60
+
+
 def blend_published_1n2(model_probs, elo_probs, form_probs, market_probabilities, market_weight):
     """Applies the fixed Elo, form and market weights, then renormalizes."""
     blended = [
@@ -389,6 +392,29 @@ def blend_published_1n2(model_probs, elo_probs, form_probs, market_probabilities
         ]
     total = sum(blended)
     return [value / total for value in blended]
+
+
+def apply_platt_1n2(probabilities, calibration):
+    """Applique une calibration Platt 1N2 (a, b) par issue, puis renormalise.
+
+    Le candidat n'arrive ici que s'il a battu le modèle servi en validation
+    chronologique. Une entrée incomplète laisse les probabilités intactes.
+    """
+    if not calibration:
+        return probabilities
+    calibrated = []
+    for index, outcome in enumerate(("home", "draw", "away")):
+        pair = calibration.get(outcome)
+        if not isinstance(pair, dict) or "a" not in pair or "b" not in pair:
+            return probabilities
+        p = min(1.0 - 1e-6, max(1e-6, float(probabilities[index])))
+        logit = np.log(p / (1.0 - p))
+        z = float(pair["a"]) * float(logit) + float(pair["b"])
+        calibrated.append(float(1.0 / (1.0 + np.exp(-np.clip(z, -60.0, 60.0)))))
+    total = sum(calibrated)
+    if total <= 0:
+        return probabilities
+    return [value / total for value in calibrated]
 
 
 def require_internal_secret(x_service_secret: Optional[str] = Header(default=None)) -> None:
@@ -842,6 +868,15 @@ def predict(req: PredictRequest):
     )
     warnings.append("elo_form_ensemble_applied")
 
+    # Calibration 1N2 mesurée sur les pronostics réglés. Elle s'applique avant
+    # la projection Dixon-Coles : la matrice publiée reste donc cohérente avec
+    # la cible 1N2 calibrée.
+    served_calibration_version = CALIBRATION_VERSION
+    if req.one_n_two_calibration:
+        published = apply_platt_1n2(published, req.one_n_two_calibration)
+        served_calibration_version = req.calibration_version or "platt_1n2"
+        warnings.append("one_n_two_calibration_applied")
+
     # Une équipe sans historique ne possède aucun signal propre : le marché est
     # alors la seule preuve disponible. Le déplacement reste borné, mais il doit
     # être assez large pour que la cible du blend soit représentable, sinon la
@@ -890,6 +925,41 @@ def predict(req: PredictRequest):
         extended["predictions"],
         {str(req.match_id or "match-sim"): matrix},
     )
+
+    # Le 1N2 final publié applique 60 % de marché de façon isolée. La matrice,
+    # les marchés dérivés et les combinés restent ceux calculés ci-dessus avec
+    # la cible de production.
+    if req.market_probabilities is not None:
+        isolated_1n2 = blend_published_1n2(
+            [structural["1N2"]["home"], structural["1N2"]["draw"], structural["1N2"]["away"]],
+            elo_probs,
+            form_probs,
+            req.market_probabilities,
+            ISOLATED_PUBLISHED_1N2_MARKET_WEIGHT,
+        )
+        if req.one_n_two_calibration:
+            isolated_1n2 = apply_platt_1n2(isolated_1n2, req.one_n_two_calibration)
+        isolated_total = sum(isolated_1n2)
+        isolated_1n2 = [float(value) / isolated_total for value in isolated_1n2]
+        markets["1N2"] = {
+            "home": round(isolated_1n2[0], 4),
+            "draw": round(isolated_1n2[1], 4),
+            "away": round(isolated_1n2[2], 4),
+            "fair_odds": {
+                "home": round(1.0 / isolated_1n2[0], 3) if isolated_1n2[0] > 0 else 999.0,
+                "draw": round(1.0 / isolated_1n2[1], 3) if isolated_1n2[1] > 0 else 999.0,
+                "away": round(1.0 / isolated_1n2[2], 3) if isolated_1n2[2] > 0 else 999.0,
+            },
+        }
+        for prediction in extended["predictions"]:
+            if prediction.get("market_id") != "1x2":
+                continue
+            selection = prediction.get("selection")
+            if selection in ("home", "draw", "away"):
+                probability = float(markets["1N2"][selection])
+                prediction["probability"] = probability
+                prediction["fair_odds"] = round(1.0 / probability, 3) if probability > 0 else None
+
     p_home = markets["1N2"]["home"]
     p_draw = markets["1N2"]["draw"]
     p_away = markets["1N2"]["away"]
@@ -999,7 +1069,7 @@ def predict(req: PredictRequest):
         "model": {
             "version": MODEL_VERSION if champion_model.is_fitted else "M3_UNTRAINED_FALLBACK",
             "family": "pure",
-            "calibration_version": CALIBRATION_VERSION,
+            "calibration_version": served_calibration_version,
         },
         "computed_at": datetime.now(timezone.utc).isoformat(),
         "data_snapshot_hash": snapshot_hash,

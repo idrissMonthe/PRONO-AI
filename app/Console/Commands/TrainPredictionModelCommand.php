@@ -12,21 +12,37 @@ use Throwable;
 
 class TrainPredictionModelCommand extends Command
 {
-    protected $signature = 'oracle:train-model {--limit=5000 : Nombre maximal de matchs historiques} {--force : Recalcule le candidat en conservant la validation stricte avant promotion}';
+    protected $signature = 'oracle:train-model {--limit=5000 : Nombre maximal de matchs récents} {--force : Recalcule le candidat en conservant la validation stricte avant promotion}';
     protected $description = 'Entraîne le modèle Dixon-Coles sur les matchs terminés disponibles.';
 
     public function handle(PredictionClient $predictionClient): int
     {
-        $matches = FootballMatch::with(['homeTeam', 'awayTeam', 'league:id,code', 'season:id,name'])
+        $finished = fn () => FootballMatch::with(['homeTeam', 'awayTeam', 'league:id,code', 'season:id,name'])
             ->where('status', 'FINISHED')
             // Ne jamais apprendre à partir d'un match daté dans le futur,
             // même si un fournisseur l'a marqué FINISHED avec un score.
             ->where('match_date_utc', '<=', now()->utc())
             ->whereNotNull('home_score')
-            ->whereNotNull('away_score')
+            ->whereNotNull('away_score');
+
+        $recent = $finished()
             ->orderByDesc('match_date_utc')
             ->limit(max(5, min(50000, (int) $this->option('limit'))))
             ->get();
+
+        // L'historique 2020-25 des coupes (Copa del Rey, Coppa Italia) est
+        // plus ancien que la fenêtre des matchs récents : il est toujours
+        // ajouté pour que les coupes enrichissent réellement l'entraînement.
+        $historicalCups = $finished()
+            ->where('data_source', 'openfootball-world')
+            ->whereHas('league', fn ($query) => $query->whereIn('code', ['CDR', 'CI']))
+            ->get();
+
+        $matches = $recent
+            ->concat($historicalCups)
+            ->unique('id')
+            ->sortByDesc(fn (FootballMatch $match) => $match->match_date_utc->getTimestamp())
+            ->values();
 
         // Une seule requête pour toutes les statistiques : les champs xG
         // restent nuls quand aucune source ne les a mesurés.

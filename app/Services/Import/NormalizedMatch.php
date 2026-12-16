@@ -34,11 +34,16 @@ final class NormalizedMatch
         public readonly ?string $round = null,
         public readonly array $metadata = [],
         public readonly bool $crossLeagueTeamMatch = false,
+        public readonly ?string $explicitStatus = null,
     ) {
     }
 
     public function status(): string
     {
+        if (in_array($this->explicitStatus, ['SCHEDULED', 'LIVE', 'PAUSED', 'FINISHED', 'POSTPONED', 'CANCELLED'], true)) {
+            return $this->explicitStatus;
+        }
+
         return $this->homeScore !== null && $this->awayScore !== null ? 'FINISHED' : 'SCHEDULED';
     }
 

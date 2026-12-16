@@ -207,6 +207,57 @@ class OpenFootballWorldConnector
                     metadata: ['file' => $path, 'annotation' => trim((string) ($match['rest'] ?? '')) ?: null],
                     crossLeagueTeamMatch: (bool) ($league['cross_league_teams'] ?? false),
                 );
+            } elseif ($currentDate !== null
+                && ! preg_match('/\s+v\s/', $line)
+                && preg_match('/^\s+(?:(?<hh>\d{1,2}):(?<mm>\d{2})\s{2,})?(?<home>.+?)\s{2,}(?<hg>\d+)-(?<ag>\d+)(?<rest>.*?)\s{2,}(?<away>.+?)\s*$/u', $line, $match)) {
+                // Ancien format Football.TXT (saisons 2020-21 à 2023-24) :
+                // « Équipe A   2-1 (0-0)  Équipe B », sans « v ».
+                $home = trim($match['home']);
+                $away = trim($match['away']);
+                if ($home === '' || $away === '') {
+                    continue;
+                }
+
+                if (isset($match['hh'], $match['mm']) && $match['hh'] !== '' && $match['mm'] !== '') {
+                    $currentTime = str_pad((string) $match['hh'], 2, '0', STR_PAD_LEFT).':'.$match['mm'];
+                }
+
+                $home = (string) ($league['team_aliases'][$home] ?? $home);
+                $away = (string) ($league['team_aliases'][$away] ?? $away);
+
+                [$kickoff, $kickoffTimeKnown] = $this->resolveKickoff(
+                    $currentDate,
+                    $currentTime !== null ? explode(':', $currentTime)[0] : null,
+                    $currentTime !== null ? explode(':', $currentTime)[1] : null,
+                    (string) ($league['timezone'] ?? 'Europe/London'),
+                );
+                if ($kickoff === null) {
+                    continue;
+                }
+
+                [$hg, $ag, $htHome, $htAway] = $this->parseScore($match, $currentDate);
+
+                $matches[] = new NormalizedMatch(
+                    source: self::SOURCE,
+                    externalId: self::SOURCE.':'.substr(sha1($path.'|'.$currentDate.'|'.$home.'|'.$away), 0, 24),
+                    leagueCode: (string) $league['code'],
+                    leagueName: (string) $league['name'],
+                    country: (string) $league['country'],
+                    seasonName: $yearStart.'-'.$yearEnd,
+                    seasonYearStart: $yearStart,
+                    seasonYearEnd: $yearEnd,
+                    kickoffUtc: $kickoff,
+                    kickoffTimeKnown: $kickoffTimeKnown,
+                    homeTeam: $home,
+                    awayTeam: $away,
+                    homeScore: $hg,
+                    awayScore: $ag,
+                    htHomeScore: $htHome,
+                    htAwayScore: $htAway,
+                    round: $currentRound,
+                    metadata: ['file' => $path, 'annotation' => trim((string) ($match['rest'] ?? '')) ?: null],
+                    crossLeagueTeamMatch: (bool) ($league['cross_league_teams'] ?? false),
+                );
             }
         }
 

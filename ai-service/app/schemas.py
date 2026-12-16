@@ -70,6 +70,10 @@ class PredictRequest(BaseModel):
     counts: Optional[Dict[str, Any]] = None
     players: Optional[List[Dict[str, Any]]] = None
     market_calibration: Optional[Dict[str, float]] = None
+    # Calibration Platt 1N2 (a, b) par issue. Laravel ne l'envoie que si elle a
+    # battu le modèle servi en validation chronologique.
+    one_n_two_calibration: Optional[Dict[str, Dict[str, float]]] = None
+    calibration_version: Optional[str] = Field(default=None, max_length=80)
 
     @field_validator("home_team", "away_team")
     @classmethod

@@ -24,6 +24,11 @@ class TheOddsApiService
         'btts' => 'btts',
         'team_totals' => 'team_totals',
         'double_chance' => 'double_chance',
+        // Marchés de période (`_h1` = 1re mi-temps) : ils alimentent les
+        // pronostics de mi-temps réellement publiés. The Odds API ne publie
+        // pas de BTTS 1re mi-temps : ce marché reste sans cote réelle.
+        'totals_h1' => 'half_time_totals',
+        'h2h_h1' => 'half_time_result',
     ];
 
     public function sync(?string $dateFrom = null, ?string $dateTo = null, bool $dryRun = false, ?array $only = null): array
@@ -31,6 +36,26 @@ class TheOddsApiService
         $apiKey = config('services.the_odds_api.api_key');
         if (! $apiKey) {
             throw new RuntimeException('THE_ODDS_API_KEY n’est pas configurée.');
+        }
+
+        // Contrôle du quota avant tout appel payant. `/sports` ne coûte aucun
+        // crédit : il renvoie dans ses en-têtes les crédits restants.
+        $minimumCredits = max(0, (int) config('services.the_odds_api.min_remaining_credits', 100));
+        $remainingCredits = $this->remainingCredits();
+        if ($remainingCredits !== null && $remainingCredits < $minimumCredits) {
+            Log::warning('The Odds API : quota trop bas, synchronisation ignorée.', [
+                'remaining' => $remainingCredits,
+                'minimum' => $minimumCredits,
+            ]);
+
+            return [
+                'quota_blocked' => true,
+                'quota_remaining' => $remainingCredits,
+                'quota_minimum' => $minimumCredits,
+                'received' => 0, 'matched' => 0, 'snapshots' => 0, 'unmatched' => 0, 'failed' => 0,
+                'created' => 0, 'creatable' => 0, 'sports' => [], 'errors' => [],
+                'event_markets' => [], 'coverage' => [],
+            ];
         }
 
         $from = Carbon::parse($dateFrom ?? now('Africa/Douala')->toDateString(), 'Africa/Douala')->startOfDay()->utc();
@@ -44,6 +69,8 @@ class TheOddsApiService
             'btts' => Market::firstOrCreate(['code' => 'btts'], ['name' => 'Les deux équipes marquent', 'category' => 'goals']),
             'team_totals' => Market::firstOrCreate(['code' => 'team_totals'], ['name' => 'Total de buts par équipe', 'category' => 'goals']),
             'double_chance' => Market::firstOrCreate(['code' => 'double_chance'], ['name' => 'Double chance', 'category' => 'result']),
+            'half_time_totals' => Market::firstOrCreate(['code' => 'half_time_totals'], ['name' => 'Total de buts en 1ère mi-temps', 'category' => 'goals']),
+            'half_time_result' => Market::firstOrCreate(['code' => 'half_time_result'], ['name' => 'Résultat à la mi-temps', 'category' => 'result']),
         ];
         // L'endpoint /odds ne supporte que ces marchés. Demander un marché
         // inconnu (btts, player props…) renvoie 422 et annule tout le lot.
@@ -65,6 +92,7 @@ class TheOddsApiService
         $eventBudget = (int) config('services.the_odds_api.event_market_max_events', 15);
 
         $stats = [
+            'quota_blocked' => false, 'quota_remaining' => $remainingCredits,
             'received' => 0, 'matched' => 0, 'snapshots' => 0, 'unmatched' => 0, 'failed' => 0,
             'created' => 0, 'creatable' => 0, 'sports' => [], 'errors' => [],
             'event_markets' => [], 'coverage' => [],
@@ -202,6 +230,42 @@ class TheOddsApiService
     }
 
     /**
+     * Crédits restants sur le plan The Odds API. `/sports` est gratuit et
+     * renvoie `x-requests-remaining` dans ses en-têtes. Retourne null si
+     * l'information est indisponible (l'appelant décide alors de continuer).
+     */
+    public function remainingCredits(): ?int
+    {
+        $apiKey = config('services.the_odds_api.api_key');
+        if (! $apiKey) {
+            return null;
+        }
+
+        try {
+            $response = Http::baseUrl(rtrim((string) config('services.the_odds_api.base_url'), '/'))
+                ->timeout(10)
+                ->retry(2, 500)
+                ->withHeaders(['Accept' => 'application/json'])
+                ->withOptions(['curl' => [CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4]])
+                ->get('/sports', ['apiKey' => $apiKey]);
+        } catch (\Throwable $exception) {
+            Log::notice('The Odds API : quota illisible.', [
+                'error' => self::redactSecrets($exception->getMessage()),
+            ]);
+
+            return null;
+        }
+
+        if (! $response->successful()) {
+            return null;
+        }
+
+        $header = $response->header('x-requests-remaining');
+
+        return is_numeric($header) ? (int) $header : null;
+    }
+
+    /**
      * Récupère les marchés complémentaires d'un événement (BTTS, etc.) via
      * l'endpoint `/sports/{sport}/events/{id}/odds`, seul à les accepter.
      */
@@ -285,17 +349,28 @@ class TheOddsApiService
             fn (array $bookmaker): int => $preferred[$bookmaker['key'] ?? ''] ?? 999
         );
 
+        // Chaque marché manquant prend le premier bookmaker (par ordre de
+        // préférence) qui le publie. Un bookmaker qui ne publie pas tous les
+        // marchés ne bloque pas les suivants : les marchés couverts passent
+        // au bookmaker suivant.
+        $remaining = $missing;
         foreach ($bookmakers as $bookmaker) {
+            if ($remaining === []) {
+                break;
+            }
+
             $covered = collect($bookmaker['markets'] ?? [])
-                ->filter(fn (array $market): bool => in_array($market['key'] ?? '', $missing, true) && count($market['outcomes'] ?? []) >= 2)
-                ->count();
-            if ($covered === 0) {
+                ->filter(fn (array $market): bool => in_array($market['key'] ?? '', $remaining, true) && count($market['outcomes'] ?? []) >= 2)
+                ->pluck('key')
+                ->unique()
+                ->values()
+                ->all();
+            if ($covered === []) {
                 continue;
             }
 
-            $this->persistEventMarkets($match, (string) $eventId, $payload, $bookmaker, $markets, $missing, $stats);
-
-            return; // un seul bookmaker de référence, comme pour les autres marchés
+            $this->persistEventMarkets($match, (string) $eventId, $payload, $bookmaker, $markets, $covered, $stats);
+            $remaining = array_values(array_diff($remaining, $covered));
         }
     }
 
@@ -386,6 +461,13 @@ class TheOddsApiService
 
                 return [$side . '_' . $direction, $line];
             })(),
+            // Total de buts de la 1re mi-temps : mêmes issues que `totals`.
+            'totals_h1' => str_starts_with($name, 'over') ? ['OVER', $line] : (str_starts_with($name, 'under') ? ['UNDER', $line] : [null, null]),
+            // Résultat à la mi-temps : 1, X ou 2, comme le 1N2 du match.
+            'h2h_h1' => [
+                $name === 'draw' ? 'DRAW' : ($this->nameMatches($name, $home) && $home !== '' ? 'HOME' : ($this->nameMatches($name, $away) && $away !== '' ? 'AWAY' : null)),
+                null,
+            ],
             'double_chance' => (function () use ($name, $home, $away): array {
                 $hasHome = $this->nameMatches($name, $home);
                 $hasAway = $this->nameMatches($name, $away);

@@ -48,6 +48,229 @@ class TheSportsDbConnector
     }
 
     /**
+     * @param  array<int, string>|null  $codes
+     * @return array<int, array{key:string,id:int,season:string,rounds:array,code:string,name:string,country:string,team_aliases:array}>
+     */
+    public function cupPlan(?array $codes = null): array
+    {
+        $cups = (array) ($this->config['cups'] ?? []);
+        $selected = $codes !== null && $codes !== []
+            ? array_values(array_intersect(array_map('strtoupper', $codes), array_keys($cups)))
+            : array_keys($cups);
+
+        $plan = [];
+        foreach ($selected as $code) {
+            $plan[] = ['key' => $code] + $cups[$code];
+        }
+
+        return $plan;
+    }
+
+    /**
+     * Championnats sans calendrier complet dans Football-Data.co.uk.
+     *
+     * @param  array<int, string>|null  $codes
+     * @return array<int, array{key:string,id:int,season:string,rounds:int,code:string,name:string,country:string,team_aliases:array}>
+     */
+    public function fixturePlan(?array $codes = null): array
+    {
+        $leagues = (array) ($this->config['fixture_leagues'] ?? []);
+        $selected = $codes !== null && $codes !== []
+            ? array_values(array_intersect(array_map('strtoupper', $codes), array_keys($leagues)))
+            : array_keys($leagues);
+
+        $plan = [];
+        foreach ($selected as $code) {
+            $plan[] = ['key' => $code] + $leagues[$code];
+        }
+
+        return $plan;
+    }
+
+    /**
+     * Calendrier des rencontres à venir d'un championnat, tour par tour.
+     *
+     * Le premier tour à lire est celui de la prochaine rencontre publiée par
+     * `eventsnextleague.php`. Les tours déjà vus restent en cache local pour
+     * épargner la clé publique. Seules les rencontres non passées sont
+     * renvoyées : les résultats déjà importés restent la propriété de
+     * Football-Data.co.uk.
+     *
+     * @param  array<string, mixed>  $league
+     * @return array<int, NormalizedMatch>
+     */
+    public function fetchLeagueFixtures(array $league, bool $refresh = false, ?callable $progress = null): array
+    {
+        $base = rtrim((string) ($this->config['base_url'] ?? ''), '/');
+        $key = (string) ($this->config['api_key'] ?? '123');
+        $pause = (int) ($this->config['pause_ms'] ?? 2500);
+        $season = (string) ($league['season'] ?? '');
+        $lastRound = (int) ($league['rounds'] ?? 46);
+        $cachePath = $this->cachePath($league);
+
+        $cached = $refresh ? [] : $this->loadCache($cachePath);
+        $stored = (array) ($cached['rounds'] ?? []);
+
+        $startRound = (int) ($league['first_round'] ?? 0);
+        if ($startRound <= 0) {
+            $next = $this->request(sprintf(
+                '%s/%s/eventsnextleague.php?id=%d',
+                $base,
+                $key,
+                (int) ($league['id'] ?? 0)
+            ));
+            $startRound = 1;
+            foreach ($next as $row) {
+                if (is_array($row) && is_numeric($row['intRound'] ?? null) && (int) $row['intRound'] > 0) {
+                    $startRound = (int) $row['intRound'];
+                    break;
+                }
+            }
+        }
+
+        for ($round = $startRound; $round <= $lastRound; $round++) {
+            if (! $refresh && array_key_exists((string) $round, $stored)) {
+                continue;
+            }
+
+            $url = sprintf(
+                '%s/%s/eventsround.php?id=%d&r=%d&s=%s',
+                $base,
+                $key,
+                (int) ($league['id'] ?? 0),
+                $round,
+                urlencode($season),
+            );
+
+            $rows = $this->request($url);
+            if ($rows === []) {
+                // Un tour refusé n'est pas marqué comme lu : la prochaine
+                // exécution le retentera.
+                continue;
+            }
+
+            $stored[(string) $round] = $rows;
+            $this->saveCache($cachePath, ['season' => $season, 'start_round' => $startRound, 'rounds' => $stored]);
+            if ($progress !== null) {
+                $progress($round, count($rows));
+            }
+
+            if ($round < $lastRound) {
+                usleep($pause * 1000);
+            }
+        }
+
+        if ($stored !== []) {
+            $this->saveCache($cachePath, ['season' => $season, 'start_round' => $startRound, 'rounds' => $stored]);
+        }
+
+        $cutoff = CarbonImmutable::now('UTC')->subHours(6);
+        $events = [];
+        foreach ($stored as $rows) {
+            foreach ((array) $rows as $row) {
+                if (! is_array($row)) {
+                    continue;
+                }
+
+                $parsed = $this->normalizeCupEvent($row, $league, false);
+                if ($parsed === null || $parsed->kickoffUtc->lt($cutoff)) {
+                    continue;
+                }
+
+                $events[$parsed->externalId] = $parsed;
+            }
+        }
+
+        if ($events === []) {
+            throw new RuntimeException("TheSportsDB : aucun match à venir publié pour {$season} (ligue {$league['id']}).");
+        }
+
+        return array_values($events);
+    }
+
+    /**
+     * Calendrier et résultats d'une coupe, tour par tour.
+     *
+     * Les tours déjà téléchargés restent en cache : la clé publique de
+     * TheSportsDB est limitée en débit. Un tour sans événement n'est pas mis
+     * en cache afin d'être repris quand le tirage est publié.
+     *
+     * @return array<int, NormalizedMatch>
+     */
+    public function fetchCupFixtures(array $league, bool $refresh = false, ?callable $progress = null, bool $refreshLive = false): array
+    {
+        $base = rtrim((string) ($this->config['base_url'] ?? ''), '/');
+        $key = (string) ($this->config['api_key'] ?? '123');
+        $pause = (int) ($this->config['pause_ms'] ?? 2500);
+        $season = (string) ($league['season'] ?? '');
+        $rounds = array_values(array_unique(array_filter(array_map(
+            'intval',
+            (array) ($league['rounds'] ?? [])
+        ))));
+        $cachePath = $this->cupCachePath($league);
+
+        $cached = $refresh ? [] : $this->loadCache($cachePath);
+        $stored = (array) ($cached['rounds'] ?? []);
+
+        foreach ($rounds as $round) {
+            $cachedRound = (string) $round;
+            $hasCache = array_key_exists($cachedRound, $stored);
+            $needsLiveRefresh = $refreshLive && ! $refresh && $hasCache
+                && $this->roundNeedsLiveRefresh((array) $stored[$cachedRound]);
+
+            if (! $refresh && $hasCache && ! $needsLiveRefresh) {
+                continue;
+            }
+
+            $url = sprintf(
+                '%s/%s/eventsround.php?id=%d&r=%d&s=%s',
+                $base,
+                $key,
+                (int) ($league['id'] ?? 0),
+                $round,
+                urlencode($season),
+            );
+
+            $rows = $this->request($url);
+            if ($rows === []) {
+                continue;
+            }
+
+            $stored[$cachedRound] = $rows;
+            $this->saveCache($cachePath, ['season' => $season, 'rounds' => $stored]);
+            if ($progress !== null) {
+                $progress($round, count($rows));
+            }
+
+            usleep($pause * 1000);
+        }
+
+        if ($stored !== []) {
+            $this->saveCache($cachePath, ['season' => $season, 'rounds' => $stored]);
+        }
+
+        $events = [];
+        foreach ($stored as $rows) {
+            foreach ((array) $rows as $row) {
+                if (! is_array($row)) {
+                    continue;
+                }
+
+                $parsed = $this->normalizeCupEvent($row, $league);
+                if ($parsed !== null) {
+                    $events[$parsed->externalId] = $parsed;
+                }
+            }
+        }
+
+        if ($events === []) {
+            throw new RuntimeException("TheSportsDB : aucun match de coupe publié pour {$season} (ligue {$league['id']}).");
+        }
+
+        return array_values($events);
+    }
+
+    /**
      * Horaires publiés pour une compétition, une requête par journée.
      *
      * Les journées déjà téléchargées sont conservées dans un cache local :
@@ -123,6 +346,63 @@ class TheSportsDbConnector
         return array_values($events);
     }
 
+    /**
+     * Un tour en cache doit être relu si un match est en cours (mi-temps ou
+     * seconde période) ou si son coup d'envoi vient de passer. Les matchs
+     * terminés ne déclenchent plus aucun appel réseau.
+     *
+     * @param  array<int, mixed>  $rows
+     */
+    private function roundNeedsLiveRefresh(array $rows): bool
+    {
+        $now = CarbonImmutable::now('UTC');
+        $oldest = $now->subHours(48);
+
+        foreach ($rows as $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+
+            $stamp = trim((string) ($row['strTimestamp'] ?? ''));
+            $dateEvent = trim((string) ($row['dateEvent'] ?? ''));
+            try {
+                $kickoff = $stamp !== ''
+                    ? CarbonImmutable::parse($stamp, 'UTC')->utc()
+                    : ($dateEvent !== '' ? CarbonImmutable::parse($dateEvent, 'UTC')->startOfDay() : null);
+            } catch (\Throwable) {
+                $kickoff = null;
+            }
+
+            if ($kickoff === null || $kickoff->lt($oldest)) {
+                continue;
+            }
+
+            $status = strtoupper(trim((string) ($row['strStatus'] ?? '')));
+            $hasScore = is_numeric($row['intHomeScore'] ?? null) && is_numeric($row['intAwayScore'] ?? null);
+            $mapped = $this->mapEventStatus($status, $hasScore);
+
+            if (in_array($mapped, ['LIVE', 'PAUSED'], true)) {
+                return true;
+            }
+
+            if ($mapped === 'SCHEDULED' && $kickoff->lte($now->addMinutes(5))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** @param array<string, mixed> $league */
+    private function cupCachePath(array $league): string
+    {
+        $directory = (string) ($this->config['cache_path'] ?? storage_path('app/thesportsdb'));
+        $name = 'cup-'.strtolower((string) ($league['key'] ?? $league['code'] ?? 'cup'))
+            .'-'.preg_replace('/[^0-9A-Za-z-]+/', '-', (string) ($league['season'] ?? ''));
+
+        return rtrim($directory, '/\\').DIRECTORY_SEPARATOR.$name.'.json';
+    }
+
     /** @param array<string, mixed> $league */
     private function cachePath(array $league): string
     {
@@ -159,6 +439,131 @@ class TheSportsDbConnector
         }
 
         file_put_contents($path, json_encode($cache, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+    }
+
+    /**
+     * @param  array<string, mixed>  $row
+     * @param  array<string, mixed>  $league
+     */
+    private function normalizeCupEvent(array $row, array $league, bool $crossLeague = true): ?NormalizedMatch
+    {
+        $home = trim((string) ($row['strHomeTeam'] ?? ''));
+        $away = trim((string) ($row['strAwayTeam'] ?? ''));
+        if ($home === '' || $away === '') {
+            return null;
+        }
+
+        $stamp = trim((string) ($row['strTimestamp'] ?? ''));
+        $dateEvent = trim((string) ($row['dateEvent'] ?? ''));
+        $kickoff = null;
+        $timeKnown = false;
+
+        if ($stamp !== '') {
+            try {
+                $kickoff = CarbonImmutable::parse($stamp, 'UTC')->utc();
+                $timeKnown = $kickoff->format('H:i') !== '00:00';
+                if (! $timeKnown) {
+                    $kickoff = $kickoff->startOfDay();
+                }
+            } catch (\Throwable) {
+                $kickoff = null;
+            }
+        }
+
+        if ($kickoff === null && $dateEvent !== '') {
+            try {
+                $kickoff = CarbonImmutable::parse($dateEvent, 'UTC')->startOfDay();
+            } catch (\Throwable) {
+                $kickoff = null;
+            }
+        }
+
+        if ($kickoff === null) {
+            Log::warning('TheSportsDB: date de coupe illisible ignorée.', [
+                'event' => $row['strEvent'] ?? null,
+                'timestamp' => $stamp,
+            ]);
+
+            return null;
+        }
+
+        $aliases = (array) ($league['team_aliases'] ?? []);
+        $home = (string) ($aliases[$home] ?? $home);
+        $away = (string) ($aliases[$away] ?? $away);
+
+        $status = strtoupper(trim((string) ($row['strStatus'] ?? '')));
+        $homeScore = is_numeric($row['intHomeScore'] ?? null) ? (int) $row['intHomeScore'] : null;
+        $awayScore = is_numeric($row['intAwayScore'] ?? null) ? (int) $row['intAwayScore'] : null;
+        $matchStatus = $this->mapEventStatus($status, $homeScore !== null && $awayScore !== null);
+        if ($matchStatus === 'SCHEDULED' || $matchStatus === 'POSTPONED' || $matchStatus === 'CANCELLED') {
+            $homeScore = null;
+            $awayScore = null;
+        }
+
+        $season = (string) ($league['season'] ?? '');
+        $years = array_values(array_filter(array_map(
+            'intval',
+            explode('-', $season)
+        )));
+        $yearStart = $years[0] ?? (int) now('Africa/Douala')->year;
+        $yearEnd = $years[1] ?? ($yearStart + 1);
+
+        return new NormalizedMatch(
+            source: self::SOURCE,
+            externalId: self::SOURCE.':'.(string) ($row['idEvent'] ?? sha1($stamp.'|'.$home.'|'.$away)),
+            leagueCode: (string) ($league['code'] ?? $league['key']),
+            leagueName: (string) ($league['name'] ?? $league['key']),
+            country: (string) ($league['country'] ?? ''),
+            seasonName: $season,
+            seasonYearStart: $yearStart,
+            seasonYearEnd: $yearEnd,
+            kickoffUtc: $kickoff,
+            kickoffTimeKnown: $timeKnown,
+            homeTeam: $home,
+            awayTeam: $away,
+            homeScore: $homeScore,
+            awayScore: $awayScore,
+            round: isset($row['intRound']) ? (string) $row['intRound'] : null,
+            metadata: [
+                'external_team_ids' => [
+                    'home' => isset($row['idHomeTeam']) ? (string) $row['idHomeTeam'] : null,
+                    'away' => isset($row['idAwayTeam']) ? (string) $row['idAwayTeam'] : null,
+                ],
+                'thesportsdb_status' => $status,
+            ],
+            crossLeagueTeamMatch: $crossLeague,
+            explicitStatus: $matchStatus,
+        );
+    }
+
+    private function mapEventStatus(string $status, bool $hasScore): string
+    {
+        $normalized = preg_replace('/[^A-Z0-9]+/', ' ', $status) ?? '';
+        $normalized = trim($normalized);
+
+        if (in_array($normalized, ['FT', 'AET', 'PEN', 'AP', 'FINISHED', 'MATCH FINISHED', 'FULL TIME', 'AFTER EXTRA TIME', 'AFTER PENALTIES', 'AFTER PENALTY SHOOTOUT'], true)) {
+            return 'FINISHED';
+        }
+
+        if (in_array($normalized, ['HT', 'HALF TIME', 'HALF TIME BREAK', 'BREAK'], true)) {
+            return 'PAUSED';
+        }
+
+        if (in_array($normalized, ['LIVE', 'IN PLAY', 'IN PROGRESS', '1H', '2H', 'ET', '1ST HALF', '2ND HALF', 'EXTRA TIME', 'PENALTIES'], true)) {
+            return 'LIVE';
+        }
+
+        if (in_array($normalized, ['PST', 'POSTPONED'], true)) {
+            return 'POSTPONED';
+        }
+
+        if (in_array($normalized, ['CANC', 'CANCELLED', 'CANCELED', 'ABD', 'ABANDONED', 'AWD', 'WO'], true)) {
+            return 'CANCELLED';
+        }
+
+        // Un score seul ne prouve pas que le match est terminé : certains
+        // flux publient le score courant pendant la rencontre.
+        return $hasScore ? 'LIVE' : 'SCHEDULED';
     }
 
     /**

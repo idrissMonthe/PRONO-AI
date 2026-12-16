@@ -374,6 +374,63 @@ def search_weights(
     }
 
 
+def build_market_curve(
+    validation_rows: Sequence[BlendRow],
+    test_rows: Sequence[BlendRow],
+    blends: Sequence[Tuple[float, float, float]],
+    specialist_weights: Sequence[float],
+    market_weights: Sequence[float],
+) -> Dict[str, object]:
+    """Log loss de test pour chaque poids de marché de la grille.
+
+    Pour chaque poids, le meilleur mélange est choisi sur la validation, puis
+    noté une fois sur le test. Sert à localiser l'optimum, y compris au-delà de
+    la valeur active du service. Aucun poids n'est appliqué.
+    """
+    production = production_score(test_rows)
+    entries: List[Dict[str, object]] = []
+    for market_weight in market_weights:
+        selection = search_weights(
+            validation_rows, blends, specialist_weights, [market_weight]
+        )
+        weights = selection.get("weights")
+        if not isinstance(weights, dict):
+            continue
+        test = score_weights(test_rows, weights)
+        dm = None
+        if test.get("sample_size") and production.get("sample_size"):
+            dm = diebold_mariano_test(
+                production["per_match_log_losses"],  # type: ignore[index]
+                test["per_match_log_losses"],  # type: ignore[index]
+            )
+        entries.append(
+            {
+                "market_weight": market_weight,
+                "weights": weights,
+                "validation": {
+                    "log_loss": selection["log_loss"],
+                    "sample_size": selection["sample_size"],
+                },
+                "test": {
+                    "log_loss": test["log_loss"],
+                    "sample_size": test["sample_size"],
+                },
+                "delta_log_loss": round(
+                    float(test.get("log_loss", 0.0)) - float(production.get("log_loss", 0.0)),
+                    6,
+                ),
+                "diebold_mariano_vs_production": dm,
+            }
+        )
+    return {
+        "production": {
+            "log_loss": production.get("log_loss"),
+            "sample_size": production.get("sample_size"),
+        },
+        "entries": entries,
+    }
+
+
 def score_weights(
     rows: Sequence[BlendRow],
     weights: Dict[str, float],
@@ -474,6 +531,16 @@ def run_blend(args: argparse.Namespace, matches: Sequence[BacktestMatch]) -> Dic
             "diebold_mariano_vs_production": dm,
         }
 
+    market_curve = None
+    if getattr(args, "market_curve", False):
+        market_curve = build_market_curve(
+            validation_rows,
+            test_rows,
+            blends,
+            parse_floats(args.specialist_weights),
+            parse_floats(args.market_weights),
+        )
+
     dm_global = None
     if test_selected.get("sample_size") and test_production.get("sample_size"):
         dm_global = diebold_mariano_test(
@@ -512,6 +579,7 @@ def run_blend(args: argparse.Namespace, matches: Sequence[BacktestMatch]) -> Dic
             ),
             "diebold_mariano_vs_production": dm_global,
         },
+        "market_curve": market_curve,
         "per_competition": per_competition,
         "production_constants": {
             "blend": PRODUCTION_BLEND,
@@ -776,6 +844,26 @@ def render_markdown(report: Dict[str, object]) -> str:
                 f"Diebold-Mariano : statistique {dm.get('dm_statistic')}, {p_text}."
             )
             lines.append("")
+        market_curve = report.get("market_curve") or {}
+        curve_entries = market_curve.get("entries") or []
+        if curve_entries:
+            lines += [
+                "## Courbe du poids de marché",
+                "",
+                "Même découpe : pour chaque poids de la grille, le meilleur mélange est",
+                "choisi sur la validation, puis noté une fois sur le test.",
+                "",
+                "| Poids marché | Log loss validation | Log loss test | Δ test vs production | Test p |",
+                "| --- | --- | --- | --- | --- |",
+            ]
+            for entry in curve_entries:
+                dm_curve = entry.get("diebold_mariano_vs_production") or {}
+                lines.append(
+                    f"| {entry['market_weight']} | {entry['validation']['log_loss']} | "
+                    f"{entry['test']['log_loss']} | {entry['delta_log_loss']:+} | "
+                    f"{dm_curve.get('p_value', '—')} |"
+                )
+            lines.append("")
         per_competition = report.get("per_competition") or {}
         if per_competition:
             lines += [
@@ -851,6 +939,11 @@ def main() -> int:
     parser.add_argument("--step", type=float, default=0.05)
     parser.add_argument("--specialist-weights", default="0,0.15,0.30,0.45,0.60")
     parser.add_argument("--market-weights", default="0,0.15,0.25,0.40,0.60")
+    parser.add_argument(
+        "--market-curve",
+        action="store_true",
+        help="Mode blend : note chaque poids de marché de la grille, sans nouvelle sélection finale.",
+    )
     parser.add_argument("--min-competition-sample", type=int, default=60)
     parser.add_argument("--dc-min-matches", type=int, default=500)
     parser.add_argument("--dc-refit-every", type=int, default=100)

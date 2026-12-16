@@ -109,18 +109,26 @@
                         $missingDataLabel = 'Tirs indisponibles';
                     }
                 }
+                // Une sélection publiée mais pas encore réglée n'est pas une
+                // absence de sélection : le badge doit le dire, sinon la page
+                // affiche « sans sélection » alors qu'un pronostic existe.
+                $hasPublishedPick = $pred !== null
+                    && filled($pred->published_market)
+                    && filled($pred->published_selection);
                 // Une rencontre jamais pronostiquée n'a pas été « analysée » :
                 // le libellé doit le dire sans laisser croire à un verdict.
                 $badgeLabel = $correct === true ? 'Pronostic correct'
                     : ($correct === false ? 'À revoir'
                     : ($missingDataLabel ?? ($pred === null
                         ? 'Aucun pronostic'
-                        : ($pred->is_abstained ? 'Abstention' : 'Sans sélection'))));
+                        : ($pred->is_abstained ? 'Abstention'
+                        : ($hasPublishedPick ? 'Verdict en attente' : 'Sans sélection')))));
                 $badgeTitle = $missingDataLabel
                     ? "Pronostic sur un marché secondaire : la donnée nécessaire au règlement n'est pas disponible."
                     : match (true) {
                         $pred === null && $correct === null => "Aucun pronostic officiel n'a été enregistré pour cette rencontre.",
                         $correct === null && $pred->is_abstained => "Le moteur s'est abstenu : aucune sélection n'a été publiée.",
+                        $correct === null && $hasPublishedPick => "Une sélection a été publiée, mais son règlement n'est pas encore enregistré. La tâche de règlement passe toutes les 10 minutes.",
                         $correct === null && $pred !== null => "Aucune sélection n'a été publiée pour cette rencontre.",
                         default => null,
                     };

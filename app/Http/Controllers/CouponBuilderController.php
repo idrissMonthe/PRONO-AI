@@ -20,20 +20,30 @@ class CouponBuilderController extends Controller
     {
         $today = Carbon::now(self::TIMEZONE)->startOfDay();
         $tomorrow = $today->copy()->addDay();
-        $date = $this->resolveDate($request->query('date', $today->toDateString()), $today, $tomorrow);
+        $query = $request->validate([
+            'target_odds' => ['sometimes', 'required', 'numeric', 'decimal:0,2', 'min:1.30', 'max:1000'],
+            'max_matches' => ['sometimes', 'required', 'integer', 'min:2', 'max:20'],
+            'date' => ['sometimes', 'required', 'date_format:Y-m-d'],
+        ]);
+        $targetOdds = (string) ($query['target_odds'] ?? '30');
+        $maxMatches = (string) ($query['max_matches'] ?? '10');
+        $date = $this->resolveDate($query['date'] ?? $today->toDateString(), $today, $tomorrow);
+        $result = $request->session()->get($this->resultKey($date, (float) $targetOdds, (int) $maxMatches));
 
         return view('coupon-builder.index', [
             'today' => $today,
             'tomorrow' => $tomorrow,
             'date' => $date,
-            'targetOdds' => $request->query('target_odds', '30'),
-            'maxMatches' => $request->query('max_matches', '10'),
-            'maximumOdds' => 31.50,
-            'ticket' => null,
-            'ticketSignature' => null,
-            'candidateCount' => null,
-            'candidateMatchCount' => null,
-            'alternativesExhausted' => false,
+            'targetOdds' => $targetOdds,
+            'maxMatches' => $maxMatches,
+            'maximumOdds' => $this->maximumCouponOdds((float) $targetOdds),
+            'ticket' => $result['ticket'] ?? null,
+            'ticketSignature' => $result['ticket']['signature'] ?? null,
+            'candidateCount' => $result['candidate_count'] ?? null,
+            'candidateMatchCount' => $result['candidate_match_count'] ?? null,
+            'minimumCombinedOdds' => $result['minimum_combined_odds'] ?? null,
+            'alternativesExhausted' => $result['alternatives_exhausted'] ?? false,
+            'generated' => is_array($result),
         ]);
     }
 
@@ -54,6 +64,16 @@ class CouponBuilderController extends Controller
         $key = $this->sessionKey($date, (float) $data['target_odds'], (int) $data['max_matches']);
         $excluded = $request->session()->get($key, []);
         $signature = $data['ticket_signature'];
+        $currentResult = $request->session()->get($this->resultKey($date, (float) $data['target_odds'], (int) $data['max_matches']));
+        $currentSignature = $currentResult['ticket']['signature'] ?? null;
+        if (! is_string($currentSignature) || ! hash_equals($currentSignature, $signature)) {
+            return redirect()->route('coupon-builder.index', [
+                'date' => $date->toDateString(),
+                'target_odds' => $data['target_odds'],
+                'max_matches' => $data['max_matches'],
+            ])->withErrors(['ticket_signature' => 'Cette proposition a expiré. Génère un nouveau coupon avant de le régénérer.']);
+        }
+
         if (! in_array($signature, $excluded, true)) {
             $excluded[] = $signature;
         }
@@ -100,6 +120,7 @@ class CouponBuilderController extends Controller
         $limit = (int) $data['max_matches'];
         $candidates = $this->eligibleCandidates($parlayService->bookmakerCandidatesForDate($date), $date);
         $ticket = $this->findBestCoupon($candidates, $target, $limit, $excluded);
+        $minimumCombinedOdds = $this->minimumCombinedOdds($candidates, $limit);
         $alternativesExhausted = false;
         $key = $this->sessionKey($date, $target, $limit);
 
@@ -113,19 +134,20 @@ class CouponBuilderController extends Controller
             $excluded[] = $ticket['signature'];
         }
         $request->session()->put($key, array_values(array_unique(array_slice($excluded, -100))));
-
-        return view('coupon-builder.index', [
-            'today' => Carbon::now(self::TIMEZONE)->startOfDay(),
-            'tomorrow' => Carbon::now(self::TIMEZONE)->startOfDay()->addDay(),
-            'date' => $date,
-            'targetOdds' => $data['target_odds'],
-            'maxMatches' => $data['max_matches'],
-            'maximumOdds' => $this->maximumCouponOdds($target),
+        $request->session()->put($this->resultKey($date, $target, $limit), [
             'ticket' => $ticket,
-            'ticketSignature' => $ticket['signature'] ?? null,
-            'candidateCount' => $candidates->count(),
-            'candidateMatchCount' => $candidates->pluck('match_id')->unique()->count(),
-            'alternativesExhausted' => $alternativesExhausted,
+            'candidate_count' => $candidates->count(),
+            'candidate_match_count' => $candidates->pluck('match_id')->unique()->count(),
+            'minimum_combined_odds' => $minimumCombinedOdds,
+            'alternatives_exhausted' => $alternativesExhausted,
+        ]);
+
+        // Post/Redirect/Get : un rafraîchissement navigateur ne renvoie pas
+        // une seconde fois la génération ni ne perd la proposition affichée.
+        return redirect()->route('coupon-builder.index', [
+            'date' => $date->toDateString(),
+            'target_odds' => $data['target_odds'],
+            'max_matches' => $data['max_matches'],
         ]);
     }
 
@@ -257,7 +279,7 @@ class CouponBuilderController extends Controller
                                 continue;
                             }
                             $newBucket = (int) round(log($combinedOdds) * self::ODDS_BIN_PRECISION);
-                            $this->retainState($next, $newCount, $newBucket, $newState, $target);
+                            $this->retainState($next, $newCount, $newBucket, $newState, $target, $matchCount, $excluded);
                         }
                     }
                 }
@@ -313,10 +335,38 @@ class CouponBuilderController extends Controller
         return intdiv($targetCents * (int) round(self::MAX_OVER_TARGET_RATIO * 100), 100) / 100;
     }
 
-    private function retainState(array &$states, int $count, int $bucket, array $candidate, float $target): void
+    /** Cote la plus basse possible avec le nombre exact de matchs demandé. */
+    private function minimumCombinedOdds(Collection $candidates, int $matchCount): ?float
+    {
+        $lowestOddsByMatch = $candidates->groupBy('match_id')
+            ->map(fn (Collection $options): float => (float) $options->min(fn (array $option) => (float) $option['odds']))
+            ->sort()
+            ->take($matchCount)
+            ->values();
+
+        if ($lowestOddsByMatch->count() < $matchCount) {
+            return null;
+        }
+
+        return round($lowestOddsByMatch->reduce(fn (float $product, float $odds): float => $product * $odds, 1.0), 2);
+    }
+
+    private function retainState(
+        array &$states,
+        int $count,
+        int $bucket,
+        array $candidate,
+        float $target,
+        int $matchCount,
+        array $excluded
+    ): void
     {
         $statesForBucket = $states[$count][$bucket] ?? [];
         $signature = $this->ticketSignature($candidate['selections']);
+        if ($count === $matchCount && in_array($signature, $excluded, true)) {
+            return;
+        }
+
         foreach ($statesForBucket as $existing) {
             if ($this->ticketSignature($existing['selections']) === $signature) {
                 return;
@@ -363,5 +413,10 @@ class CouponBuilderController extends Controller
             number_format($target, 2, '.', ''),
             $maxMatches,
         ]));
+    }
+
+    private function resultKey(Carbon $date, float $target, int $maxMatches): string
+    {
+        return $this->sessionKey($date, $target, $maxMatches).'.result';
     }
 }

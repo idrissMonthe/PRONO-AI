@@ -48,7 +48,7 @@ class GeneratePredictionsCommand extends Command
             // autres, sans dépendre d'un autre fournisseur de calendrier.
             // Une affiche créée depuis The Odds API (coupes) est prédite comme
             // les autres, avec sa source réelle.
-            ->whereIn('data_source', ['football-data.org', 'api-football', 'football-data-uk', 'openfootball-world', 'openligadb', 'the-odds-api'])
+            ->whereIn('data_source', ['football-data.org', 'api-football', 'football-data-uk', 'openfootball-world', 'openligadb', 'thesportsdb', 'the-odds-api'])
             ->when(($leagueCodes = array_values(array_filter((array) $this->option('league')))) !== [], fn ($query) => $query->whereHas('league', fn ($league) => $league->whereIn('code', $leagueCodes)))
             ->whereIn('status', ['SCHEDULED', 'TIMED'])
             ->where('match_date_utc', '>=', now()->utc())
@@ -206,6 +206,27 @@ class GeneratePredictionsCommand extends Command
                         'odds' => (float) $odd->decimal_odds,
                     ])->values()->all();
 
+                // Marchés de mi-temps : une cote n'est lue que dans son propre
+                // marché, jamais dans les sélections HOME/DRAW/AWAY du 1N2.
+                $halfTimeResultMarketId = \App\Models\Market::where('code', 'half_time_result')->value('id');
+                $halfTimeTotalsMarketId = \App\Models\Market::where('code', 'half_time_totals')->value('id');
+
+                $halfTimeResultOdds = $halfTimeResultMarketId === null ? [] : $match->oddsSnapshots
+                    ->where('market_id', $halfTimeResultMarketId)
+                    ->whereIn('selection', ['HOME', 'DRAW', 'AWAY'])
+                    ->mapWithKeys(fn ($o) => [strtolower((string) $o->selection) => (float) $o->decimal_odds])
+                    ->all();
+
+                $halfTimeTotalsOdds = $halfTimeTotalsMarketId === null ? [] : $match->oddsSnapshots
+                    ->where('market_id', $halfTimeTotalsMarketId)
+                    ->whereIn('selection', ['OVER', 'UNDER'])
+                    ->whereNotNull('line')
+                    ->groupBy(fn ($o) => (string) (float) $o->line)
+                    ->map(fn ($group) => [
+                        'over' => (float) ($group->firstWhere('selection', 'OVER')?->decimal_odds ?? null),
+                        'under' => (float) ($group->firstWhere('selection', 'UNDER')?->decimal_odds ?? null),
+                    ])->all();
+
                 $oddsContext = [
                     'match_id' => (string) $match->id,
                     'home_team' => $match->homeTeam->name,
@@ -220,6 +241,8 @@ class GeneratePredictionsCommand extends Command
                     'btts' => $bttsOdds,
                     'team_totals' => $teamTotalsOdds,
                     'double_chance' => $doubleChanceOdds,
+                    'half_time_result' => $halfTimeResultOdds,
+                    'half_time_totals' => $halfTimeTotalsOdds,
                 ];
 
                 $probabilities = $result['probabilities'] ?? null;

@@ -70,7 +70,11 @@ class MultiSourceImporter
 
                 $existing = $this->findExisting($match, $league, $homeTeam, $awayTeam);
 
-                if ($existing && $this->diverges($existing, $match)) {
+                $incomingIsCurrentLiveUpdate = $existing
+                    && in_array($match->explicitStatus, ['LIVE', 'PAUSED'], true)
+                    && $match->kickoffUtc->lessThanOrEqualTo(CarbonImmutable::now('UTC'));
+
+                if ($existing && $this->diverges($existing, $match) && ! $incomingIsCurrentLiveUpdate) {
                     // La correspondance est tout de même enregistrée : la
                     // provenance reste auditable même quand le score officiel
                     // est conservé.
@@ -709,6 +713,13 @@ class MultiSourceImporter
         }
 
         if ($existing->data_source === $incoming->source) {
+            return false;
+        }
+
+        // Un score publié pendant le match est provisoire : le score final
+        // d'un autre fournisseur le remplace au lieu d'être rejeté.
+        if (in_array($existing->status, ['LIVE', 'PAUSED'], true)
+            && $incoming->status() === 'FINISHED') {
             return false;
         }
 

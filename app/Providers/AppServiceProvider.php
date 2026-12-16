@@ -7,6 +7,7 @@ use App\Services\Integrity\HashChainService;
 use App\Services\Odds\OddsService;
 use App\Services\Parlay\MarketDiversitySelector;
 use App\Services\Parlay\ParlayService;
+use App\Services\Prediction\MarketCalibrationService;
 use App\Services\Prediction\PredictionClient;
 use App\Services\Prediction\PredictionRevisionService;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -28,6 +29,9 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(PredictionClient::class, function ($app) {
             return new PredictionClient();
         });
+
+        // Mesure réelle par marché : une seule lecture de la base par requête.
+        $this->app->singleton(MarketCalibrationService::class, fn () => new MarketCalibrationService());
 
         // Odds devigging + EV calculation (depends on PredictionClient)
         $this->app->singleton(OddsService::class, function ($app) {

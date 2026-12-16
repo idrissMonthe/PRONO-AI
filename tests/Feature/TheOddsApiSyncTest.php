@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\FootballMatch;
 use App\Models\OddsSnapshot;
+use App\Models\SystemAlert;
 use App\Services\FootballData\FootballDataService;
 use App\Services\Odds\TheOddsApiService;
 use Database\Seeders\DatabaseSeeder;
@@ -279,6 +280,243 @@ class TheOddsApiSyncTest extends TestCase
             'decimal_odds' => 2.05,
             'source' => 'the-odds-api',
         ]);
+    }
+
+    public function test_first_half_markets_are_imported_for_published_prediction_markets(): void
+    {
+        config()->set('services.the_odds_api.sports.PD', 'soccer_spain_la_liga');
+        config()->set('services.the_odds_api.event_markets', 'totals_h1,h2h_h1');
+        config()->set('services.the_odds_api.event_market_max_events', 5);
+
+        $kickoff = now('Africa/Douala')->addDays(4)->setTime(21, 0);
+        $match = app(FootballDataService::class)->ingestMatchRecord([
+            'external_id' => 'odds-api-halftime-match',
+            'home_team' => 'Villarreal CF',
+            'away_team' => 'Real Sociedad',
+            'date' => $kickoff->copy()->utc()->toIso8601String(),
+            'league_code' => 'PD',
+            'league_name' => 'Primera Division',
+            'country' => 'Spain',
+            'season' => '2026-2027',
+            'status' => 'SCHEDULED',
+        ], 'football-data.org');
+
+        $event = [
+            'id' => 'event-halftime-1',
+            'commence_time' => $kickoff->copy()->utc()->toIso8601String(),
+            'home_team' => 'Villarreal CF',
+            'away_team' => 'Real Sociedad',
+            'bookmakers' => [[
+                'key' => 'pinnacle',
+                'title' => 'Pinnacle',
+                'markets' => [[
+                    'key' => 'h2h',
+                    'last_update' => now()->utc()->toIso8601String(),
+                    'outcomes' => [
+                        ['name' => 'Villarreal CF', 'price' => 2.20],
+                        ['name' => 'Real Sociedad', 'price' => 3.30],
+                        ['name' => 'Draw', 'price' => 3.10],
+                    ],
+                ]],
+            ]],
+        ];
+
+        $eventOdds = [
+            'id' => 'event-halftime-1',
+            'home_team' => 'Villarreal CF',
+            'away_team' => 'Real Sociedad',
+            'bookmakers' => [[
+                'key' => 'pinnacle',
+                'title' => 'Pinnacle',
+                'markets' => [[
+                    'key' => 'totals_h1',
+                    'last_update' => now()->utc()->toIso8601String(),
+                    'outcomes' => [
+                        ['name' => 'Over', 'point' => 0.5, 'price' => 1.55],
+                        ['name' => 'Under', 'point' => 0.5, 'price' => 2.45],
+                    ],
+                ], [
+                    'key' => 'h2h_h1',
+                    'last_update' => now()->utc()->toIso8601String(),
+                    'outcomes' => [
+                        ['name' => 'Villarreal CF', 'price' => 3.40],
+                        ['name' => 'Draw', 'price' => 2.10],
+                        ['name' => 'Real Sociedad', 'price' => 4.10],
+                    ],
+                ]],
+            ]],
+        ];
+
+        Http::fake([
+            '*/events/event-halftime-1/odds*' => Http::response($eventOdds),
+            '*/soccer_spain_la_liga/odds*' => Http::response([$event]),
+            '*' => Http::response([]),
+        ]);
+
+        $result = app(TheOddsApiService::class)->sync(
+            $kickoff->toDateString(),
+            $kickoff->toDateString()
+        );
+
+        $this->assertSame(1, $result['matched']);
+        $this->assertDatabaseHas('markets', ['code' => 'half_time_totals']);
+        $this->assertDatabaseHas('markets', ['code' => 'half_time_result']);
+        $this->assertDatabaseHas('odds_snapshots', [
+            'match_id' => $match->id,
+            'selection' => 'OVER',
+            'line' => 0.5,
+            'decimal_odds' => 1.55,
+            'source' => 'the-odds-api',
+        ]);
+        $this->assertDatabaseHas('odds_snapshots', [
+            'match_id' => $match->id,
+            'selection' => 'DRAW',
+            'decimal_odds' => 2.10,
+            'source' => 'the-odds-api',
+        ]);
+        $this->assertDatabaseHas('odds_snapshots', [
+            'match_id' => $match->id,
+            'selection' => 'AWAY',
+            'decimal_odds' => 4.10,
+            'source' => 'the-odds-api',
+        ]);
+    }
+
+    public function test_missing_event_market_is_taken_from_the_next_bookmaker(): void
+    {
+        config()->set('services.the_odds_api.sports.PD', 'soccer_spain_la_liga');
+        config()->set('services.the_odds_api.bookmakers', ['pinnacle', 'bet365']);
+        config()->set('services.the_odds_api.event_markets', 'btts,team_totals');
+        config()->set('services.the_odds_api.event_market_max_events', 5);
+
+        $kickoff = now('Africa/Douala')->addDays(5)->setTime(21, 0);
+        $match = app(FootballDataService::class)->ingestMatchRecord([
+            'external_id' => 'odds-api-fallback-match',
+            'home_team' => 'Getafe CF',
+            'away_team' => 'Celta Vigo',
+            'date' => $kickoff->copy()->utc()->toIso8601String(),
+            'league_code' => 'PD',
+            'league_name' => 'Primera Division',
+            'country' => 'Spain',
+            'season' => '2026-2027',
+            'status' => 'SCHEDULED',
+        ], 'football-data.org');
+
+        $event = [
+            'id' => 'event-fallback-1',
+            'commence_time' => $kickoff->copy()->utc()->toIso8601String(),
+            'home_team' => 'Getafe CF',
+            'away_team' => 'Celta Vigo',
+            'bookmakers' => [[
+                'key' => 'pinnacle',
+                'title' => 'Pinnacle',
+                'markets' => [[
+                    'key' => 'h2h',
+                    'last_update' => now()->utc()->toIso8601String(),
+                    'outcomes' => [
+                        ['name' => 'Getafe CF', 'price' => 2.40],
+                        ['name' => 'Celta Vigo', 'price' => 3.00],
+                        ['name' => 'Draw', 'price' => 3.10],
+                    ],
+                ]],
+            ]],
+        ];
+
+        $eventOdds = [
+            'id' => 'event-fallback-1',
+            'home_team' => 'Getafe CF',
+            'away_team' => 'Celta Vigo',
+            'bookmakers' => [[
+                'key' => 'pinnacle',
+                'title' => 'Pinnacle',
+                'markets' => [[
+                    'key' => 'btts',
+                    'last_update' => now()->utc()->toIso8601String(),
+                    'outcomes' => [
+                        ['name' => 'Yes', 'price' => 1.85],
+                        ['name' => 'No', 'price' => 1.95],
+                    ],
+                ]],
+            ], [
+                'key' => 'bet365',
+                'title' => 'Bet365',
+                'markets' => [[
+                    'key' => 'team_totals',
+                    'last_update' => now()->utc()->toIso8601String(),
+                    'outcomes' => [
+                        ['name' => 'Over', 'description' => 'Getafe CF', 'point' => 1.5, 'price' => 2.20],
+                        ['name' => 'Under', 'description' => 'Getafe CF', 'point' => 1.5, 'price' => 1.65],
+                    ],
+                ]],
+            ]],
+        ];
+
+        Http::fake([
+            '*/events/event-fallback-1/odds*' => Http::response($eventOdds),
+            '*/soccer_spain_la_liga/odds*' => Http::response([$event]),
+            '*' => Http::response([]),
+        ]);
+
+        $result = app(TheOddsApiService::class)->sync(
+            $kickoff->toDateString(),
+            $kickoff->toDateString()
+        );
+
+        $this->assertSame(1, $result['matched']);
+        $this->assertDatabaseHas('odds_snapshots', [
+            'match_id' => $match->id,
+            'selection' => 'YES',
+            'decimal_odds' => 1.85,
+            'source' => 'the-odds-api',
+        ]);
+        $this->assertDatabaseHas('odds_snapshots', [
+            'match_id' => $match->id,
+            'selection' => 'HOME_OVER',
+            'line' => 1.5,
+            'decimal_odds' => 2.20,
+            'source' => 'the-odds-api',
+        ]);
+        $this->assertDatabaseHas('bookmakers', ['code' => 'bet365']);
+    }
+
+    public function test_sync_is_skipped_and_alert_is_raised_when_remaining_credits_are_too_low(): void
+    {
+        config()->set('services.the_odds_api.enabled', true);
+        config()->set('services.the_odds_api.sports', ['PD' => 'soccer_spain_la_liga']);
+        config()->set('services.the_odds_api.min_remaining_credits', 100);
+
+        Http::fake([
+            '*/v4/sports?*' => Http::response([], 200, ['x-requests-remaining' => '40']),
+            '*' => Http::response([], 500),
+        ]);
+
+        $this->artisan('oracle:sync-odds')->assertSuccessful();
+
+        Http::assertNotSent(fn ($request) => str_contains($request->url(), '/soccer_'));
+        $this->assertDatabaseHas('system_alerts', [
+            'key' => 'provider.the-odds-api.quota_low',
+            'status' => 'open',
+            'severity' => 'warning',
+        ]);
+    }
+
+    public function test_sync_runs_and_resolves_quota_alert_when_remaining_credits_are_enough(): void
+    {
+        config()->set('services.the_odds_api.enabled', true);
+        config()->set('services.the_odds_api.sports', ['PD' => 'soccer_spain_la_liga']);
+        config()->set('services.the_odds_api.min_remaining_credits', 100);
+        SystemAlert::raise('provider.the-odds-api.quota_low', 'Ancienne alerte', 'warning', 'the-odds-api');
+
+        Http::fake([
+            '*/v4/sports?*' => Http::response([], 200, ['x-requests-remaining' => '400']),
+            '*/soccer_spain_la_liga/odds*' => Http::response([]),
+            '*' => Http::response([], 500),
+        ]);
+
+        $this->artisan('oracle:sync-odds')->assertSuccessful();
+
+        Http::assertSent(fn ($request) => str_contains($request->url(), '/soccer_spain_la_liga/odds'));
+        $this->assertSame(0, SystemAlert::where('key', 'provider.the-odds-api.quota_low')->where('status', 'open')->count());
     }
 
     public function test_outcome_names_do_not_match_a_different_club_by_substring(): void

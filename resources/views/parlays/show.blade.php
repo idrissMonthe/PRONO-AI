@@ -12,6 +12,21 @@
                     {{ $parlay->selections_count }} sélection(s) · modèle {{ $parlay->model_version }} ·
                     évalué pour le {{ \Carbon\Carbon::parse($parlay->date_for)->translatedFormat('d F Y') }} (Africa/Douala)
                 </p>
+                @php
+                    $latestOddsStamp = collect($parlay->selections_json ?? [])
+                        ->pluck('odds_updated_at')
+                        ->filter()
+                        ->map(fn ($value) => \Carbon\Carbon::parse($value)->timezone('Africa/Douala'))
+                        ->sortDesc()
+                        ->first();
+                @endphp
+                <p class="text-[11px] mt-0.5 mono {{ $latestOddsStamp ? 'text-bronze' : 'text-ink-muted' }}">
+                    @if($latestOddsStamp)
+                        Cotes relevées à {{ $latestOddsStamp->format('H:i') }} (WAT)
+                    @else
+                        Cotes du modèle, sans relevé bookmaker horodaté
+                    @endif
+                </p>
             </div>
             <a href="{{ route('parlays.index', ['date' => \Carbon\Carbon::parse($parlay->date_for)->toDateString()]) }}"
                class="px-3 py-2 rounded-md bg-element border border-line hover:border-bronze text-xs font-semibold text-ink mono">
@@ -66,6 +81,9 @@
                             <div class="mono">
                                 <div class="text-[10px] text-ink-muted">{{ ($sel['price_basis'] ?? 'bookmaker') === 'model_fair' ? 'Cote juste modèle' : 'Cote marché' }}</div>
                                 <div class="font-bold text-ink">{{ isset($sel['odds']) ? number_format($sel['odds'], 2) : '—' }}</div>
+                                @if(!empty($sel['odds_updated_at']))
+                                    <div class="text-[10px] text-ink-muted">relevée {{ \Carbon\Carbon::parse($sel['odds_updated_at'])->timezone('Africa/Douala')->format('d/m H:i') }}</div>
+                                @endif
                             </div>
                         </div>
                     </div>

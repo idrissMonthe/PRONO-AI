@@ -75,19 +75,6 @@ PD (Δ −0,0220, p = 0,0045), PD2 (Δ −0,0156, p = 0,033) et ELC
 Aucun gain significatif, et la Premier League perd nettement. Les paramètres
 globaux restent donc justifiés.
 
-## Décision
-
-Rien n'est activé. Trois raisons :
-
-1. **Plafond de grille.** Le poids de marché optimal est supérieur à 0,9. Une
-   probabilité publiée à 90 % de marché ne bat plus le marché : elle le copie.
-   Cela améliore la log loss mais supprime l'avantage recherché par le produit.
-2. **Poids de marché au plafond.** Le gain tient aussi avec les cotes
-   pré-match (304 prédictions, p = 0,0036), donc la source de cotes n'explique
-   pas seule le résultat. Mais 0,90 de marché reste une copie du marché.
-3. **Reprojection non mesurée.** Le mélange est noté avant
-   `project_lambdas_to_dixon_coles` ; l'écart est faible mais non chiffré ici.
-
 ### Cotes pré-match, règle par défaut
 
 Même comparaison, sans nouvelle sélection : les poids restent 0,60 / 0,40 /
@@ -102,8 +89,7 @@ le coup d'envoi (`--market-odds=prematch`), sur tous les matchs terminés.
 Écart −0,0204, Diebold-Mariano p = 0,0036. Le gain tient avec les cotes réelles
 du produit, pas seulement avec la clôture.
 
-Piste utile : un poids de marché plus élevé (0,4 à 0,5) et la suppression de la
-forme deviennent défendables, mais le plafond de grille reste à trancher.
+La sélection pré-match ci-dessous tranche ce plafond.
 
 ### Sélection sur les cotes pré-match
 
@@ -136,6 +122,75 @@ Conclusion : les deux mesures pré-match donnent un gain significatif sur
 l'ensemble des cotes pré-match, mais pas sur la petite fenêtre de test. Aucun
 poids n'est activé.
 
+### Grille de marché étendue au-delà de 0,9
+
+Même découpe (139 prédictions de validation, 158 de test), grille de marché
+étendue de 0,4 à 1,0 par pas fins. L'option `--market-curve` du tuner note
+chaque poids : le meilleur mélange est choisi sur la validation, puis noté sur
+le test. Aucun second script.
+
+| Poids marché | Log loss validation | Log loss test | Δ vs production | p |
+| --- | --- | --- | --- | --- |
+| 0,80 | 0,9271 | 1,0190 | −0,0069 | 0,41 |
+| 0,90 | 0,9233 | 1,0181 | −0,0078 | 0,41 |
+| 0,925 | 0,9225 | 1,0179 | −0,0079 | 0,41 |
+| 0,95 | 0,9216 | 1,0178 | −0,0080 | 0,42 |
+| 0,975 | 0,9208 | 1,0177 | −0,0081 | 0,43 |
+| 1,00 | 0,9200 | 1,0176 | −0,0082 | 0,44 |
+
+La courbe descend encore après 0,9 : l'optimum est le marché seul, à 1,00.
+Il n'y a pas de maximum intérieur. La sélection précédente touchait le plafond
+parce que le plafond était la borne de la grille.
+
+Sur les 297 prédictions pré-match avec le marché seul : 0,9719 contre 0,9935,
+Δ −0,0216, p = 0,0097. Le gain est un peu plus fort qu'avec 0,90 de marché
+(0,9737, p = 0,0072), mais il ne reste pas significatif sur la fenêtre de test
+de 158 matchs (p = 0,44).
+
+À 1,00 de marché, le mélange ne sert plus à rien : la prédiction publiée est
+la cote. Le gain mesure donc l'écart entre le marché et le modèle, pas un
+apport du modèle. Aucun poids n'est activé.
+
+## Décision
+
+Je garde le mélange tel quel et je documente le renoncement au marché seul.
+Aucun nouveau poids n'est activé.
+
+1. **Le gain n'est pas significatif là où il faudrait.** Le seul test
+   chronologique disponible porte sur 158 prédictions pré-match, avec p = 0,44.
+   Le gain significatif (p = 0,0097) vient de l'ensemble des 297 prédictions,
+   pas d'une fenêtre de test tenue à l'écart.
+2. **L'optimum au bord signifie que le modèle ne sert plus.** À 1,00, la
+   prédiction publiée est la cote du bookmaker. Le produit perd son apport et
+   ne peut plus se distinguer du marché.
+3. **Plafonner le marché ne demande aucune mesure nouvelle.** Le service est
+   déjà plafonné : 25 % de marché, 60 % si une équipe a moins de 5 matchs. Il
+   n'y a rien à changer tant qu'un poids plus haut n'a pas gagné sur un test
+   chronologique.
+
+Ce qui rouvrirait le choix : au moins 500 prédictions pré-match dans une
+fenêtre de test tenue à l'écart, un optimum intérieur (poids de marché sous
+0,90) et p < 0,05. Alors un poids plus haut deviendrait défendable.
+
+Une limite reste non chiffrée : le mélange est noté avant
+`project_lambdas_to_dixon_coles`. L'écart attendu est faible, mais il n'est pas
+mesuré.
+
+## Échantillon pré-match
+
+Les cotes sont déjà archivées par `oracle:sync-odds` et
+`oracle:sync-football-data-uk-fixtures`. La commande `oracle:odds-sample`
+compte les prédictions qui respectent la règle de sélection unique et suit la
+cible de 500.
+
+```bash
+docker compose exec -T web php artisan oracle:odds-sample
+```
+
+État au 12 décembre 2026 : **304 / 500**, il reste 196. Les cotes pré-match ne
+commencent qu'en novembre 2026 (161 ce mois-là, 143 en décembre). La tâche est
+planifiée chaque jour à 23:30 et écrit `storage/app/backtest/odds-sample.json`.
+
 ## Reproduire
 
 ```bash
@@ -148,10 +203,17 @@ MSYS2_ARG_CONV_EXCL='*' docker compose exec -T ai-service \
   python -m scripts.tune_blend_weights \
   --dataset /app/data/tuning-dataset.json --mode blend \
   --output-json /app/data/blend-tuning.json --output-md /app/data/blend-tuning.md
+
+# Courbe du poids de marché (même découpe, aucun poids activé)
+MSYS2_ARG_CONV_EXCL='*' docker compose exec -T ai-service \
+  python -m scripts.tune_blend_weights \
+  --dataset /app/data/tuning-dataset.json --mode blend --market-curve \
+  --output-json /app/data/blend-curve.json --output-md /app/data/blend-curve.md
 ```
 
 Rapports détaillés : [blend-weight-tuning.md](backtests/blend-weight-tuning.md),
 [prematch-weight-comparison.md](backtests/prematch-weight-comparison.md),
 [blend-prematch-selection.md](backtests/blend-prematch-selection.md),
 [blend-prematch-selected-weights.md](backtests/blend-prematch-selected-weights.md),
+[prematch-market-curve.md](backtests/prematch-market-curve.md),
 [dc-hyperparameter-tuning.md](backtests/dc-hyperparameter-tuning.md).

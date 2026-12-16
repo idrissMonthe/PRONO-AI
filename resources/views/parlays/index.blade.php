@@ -80,6 +80,21 @@
                         <div class="text-[11px] text-ink-muted mt-0.5 mono">
                             Modèle : {{ $parlay->model_version }} · {{ $parlay->selections_count }} sélections · Généré le {{ $parlay->created_at->format('d/m à H:i') }}
                         </div>
+                        @php
+                            $latestOddsStamp = collect($parlay->selections_json ?? [])
+                                ->pluck('odds_updated_at')
+                                ->filter()
+                                ->map(fn ($value) => \Carbon\Carbon::parse($value)->timezone('Africa/Douala'))
+                                ->sortDesc()
+                                ->first();
+                        @endphp
+                        <div class="text-[11px] mt-0.5 mono {{ $latestOddsStamp ? 'text-bronze' : 'text-ink-muted' }}">
+                            @if($latestOddsStamp)
+                                Cotes relevées à {{ $latestOddsStamp->format('H:i') }} (WAT)
+                            @else
+                                Cotes du modèle, sans relevé bookmaker horodaté
+                            @endif
+                        </div>
                     </div>
 
                     <!-- Métriques Globales du Combiné -->
@@ -139,6 +154,9 @@
                                     <div class="mono">
                                         <div class="text-[10px] text-ink-muted">{{ ($sel['price_basis'] ?? 'bookmaker') === 'model_fair' ? 'Cote juste modèle' : 'Cote Marché' }}</div>
                                         <div class="font-bold text-ink">{{ number_format($sel['odds'], 2) }}</div>
+                                        @if(!empty($sel['odds_updated_at']))
+                                            <div class="text-[10px] text-ink-muted">relevée {{ \Carbon\Carbon::parse($sel['odds_updated_at'])->timezone('Africa/Douala')->format('d/m H:i') }}</div>
+                                        @endif
                                     </div>
                                     <div class="mono text-[10px] text-ink-muted hidden sm:block">
                                         <div>Source : <span class="text-ink">{{ $sel['odds_source'] ?? 'Pinnacle' }}</span></div>

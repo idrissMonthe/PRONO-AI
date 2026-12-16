@@ -17,6 +17,7 @@ from scripts.backtest_walkforward import BacktestMatch
 from scripts.tune_blend_weights import (
     BlendRow,
     blend_grid,
+    build_market_curve,
     production_losses,
     search_weights,
 )
@@ -112,6 +113,30 @@ def test_production_reference_uses_60_percent_market_for_sparse_history() -> Non
 
     # Le marché donne la bonne issue : 60 % de marché doit mieux noter.
     assert sparse_loss < normal_loss
+
+
+def test_market_curve_reports_one_loss_per_market_weight() -> None:
+    # Le marché donne la bonne issue, le structurel se trompe : la log loss de
+    # test doit baisser quand le poids de marché monte.
+    rows = [
+        make_row(index, "HOME", (0.20, 0.30, 0.50), market=(0.80, 0.12, 0.08))
+        for index in range(20)
+    ]
+
+    curve = build_market_curve(
+        rows,
+        rows,
+        blend_grid(0.50),
+        [0.0, 0.45],
+        [0.0, 0.5, 1.0],
+    )
+
+    entries = curve["entries"]
+    assert [entry["market_weight"] for entry in entries] == [0.0, 0.5, 1.0]
+    losses = [float(entry["test"]["log_loss"]) for entry in entries]
+    assert losses == sorted(losses, reverse=True)
+    assert losses[-1] < 0.30
+    assert curve["production"]["sample_size"] == 20
 
 
 def test_production_losses_ignore_rows_without_market() -> None:
