@@ -433,11 +433,21 @@ class DashboardController extends Controller
                 if (isset($picks[$targetRisk])) {
                     continue;
                 }
+                // Cote réelle du relevé bookmaker pour ce marché et cette
+                // sélection ; null si aucun prix correspondant n'est enregistré.
+                $pickOdds = app(\App\Services\Odds\PublishedPickOddsResolver::class)->resolve(
+                    $match,
+                    (string) ($item['market_id'] ?? ''),
+                    (string) ($item['selection'] ?? ''),
+                    is_numeric($item['line'] ?? null) ? (float) $item['line'] : null
+                );
                 $picks[$targetRisk] = [
                     'key' => ($item['market_id'] ?? 'market').':'.($item['selection'] ?? ''),
+                    'market_key' => (string) ($item['market_id'] ?? ''),
+                    'selection_key' => (string) ($item['selection'] ?? ''),
                     'label' => (string) ($item['selection_label'] ?? $item['market_name'] ?? 'Marché'),
                     'prob' => (float) $item['probability'],
-                    'odds' => null,
+                    'odds' => $pickOdds['odds'] ?? null,
                     'market' => (string) ($item['market_name'] ?? $item['market_id'] ?? 'Marché'),
                     'market_family' => (string) ($item['family'] ?? ''),
                     'reliability' => $item['reliability'] ?? null,
@@ -603,6 +613,8 @@ class DashboardController extends Controller
             // celle que la revue a réellement examinée.
             'published' => true,
             'key' => $selection,
+            'market_key' => (string) $market,
+            'selection_key' => (string) $selection,
             'label' => $label,
             'prob' => $probability,
             'reliability' => $reliability,

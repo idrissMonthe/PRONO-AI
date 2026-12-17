@@ -5,7 +5,7 @@
         <div class="mt-3 flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
             <div>
                 <h1 class="text-3xl sm:text-4xl font-extrabold tracking-tight">Montante</h1>
-                <p class="mt-2 max-w-2xl text-ink-muted">Le modèle recherche 2 à 4 sélections fortes, avec des cotes bookmaker récentes et une cote totale comprise entre 2,02 et 2,80. Si la journée ne contient aucune combinaison conforme, les seuils descendent par paliers pour proposer un coupon malgré tout.</p>
+                <p class="mt-2 max-w-2xl text-ink-muted">Le modèle recherche 2 à 4 sélections fortes parmi les pronostics publiés sur la page principale, avec des cotes bookmaker récentes et une cote totale comprise entre 2,02 et 2,80. Un coupon est proposé chaque matin et enregistré pour la journée. Si aucune combinaison publiée n'est possible, le bassin des marchés cotés est utilisé et la page le signale.</p>
             </div>
         </div>
     </section>
@@ -16,6 +16,12 @@
     </nav>
 
     @if($ticket)
+        @if($offPublished)
+            <section class="rounded-xl border border-bronze/50 bg-bronze/10 p-4 sm:p-5">
+                <p class="font-semibold text-bronze">Sélections hors pronostic publié</p>
+                <p class="mt-1 text-sm text-ink-muted">Aucune combinaison n'était possible avec les seuls pronostics publiés de la page principale. Ce coupon utilise d'autres marchés cotés par le bookmaker pour la même journée.</p>
+            </section>
+        @endif
         @unless($tierIsStrict)
             <section class="rounded-xl border border-bronze/50 bg-bronze/10 p-4 sm:p-5">
                 <p class="font-semibold text-bronze">Proposition avec {{ $tier['name'] }}</p>
@@ -25,7 +31,7 @@
         <section class="rounded-xl border border-line bg-card p-5 sm:p-7">
             <div class="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
                 <div>
-                    <p class="mono text-xs uppercase tracking-widest text-ink-muted">Proposition du {{ $date->locale('fr')->translatedFormat('d F Y') }}</p>
+                    <p class="mono text-xs uppercase tracking-widest text-ink-muted">Proposition du {{ $date->locale('fr')->translatedFormat('d F Y') }}{{ $isDaily ? ' · coupon du jour enregistré' : ' · variante' }}</p>
                     <h2 class="mt-1 text-xl font-bold">{{ count($ticket['selections']) }} matchs · cote totale {{ number_format($ticket['combined_odds'], 2, ',', ' ') }}</h2>
                 </div>
                 <div class="rounded-lg bg-success/10 px-4 py-2 text-right">
@@ -69,6 +75,74 @@
                 <p class="mt-3 text-sm text-bronze">Toutes les variantes disponibles ont été proposées; la première proposition est de nouveau affichée.</p>
             @endif
             <p class="mt-3 text-sm text-ink-muted">Aucune cote indicative calculée par le modèle n’est utilisée pour compléter artificiellement le ticket.</p>
+        </section>
+    @endif
+
+    <section class="rounded-xl border border-line bg-card p-5 sm:p-7">
+        <h2 class="text-lg font-bold">Résultats des coupons</h2>
+        <p class="mt-1 text-sm text-ink-muted">Chaque coupon enregistré est réglé sur les scores réels : la page dit s'il a gagné ou perdu, et le verdict de chaque sélection.</p>
+
+        @if($recentTickets->isEmpty())
+            <p class="mt-3 text-sm text-ink-muted">Aucun coupon enregistré pour le moment.</p>
+        @else
+            <div class="mt-4 space-y-4">
+                @foreach($recentTickets as $item)
+                    <article class="rounded-lg border border-line p-4">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                                <span class="font-semibold">{{ $item['date'] }}</span>
+                                <span class="ml-2 text-xs text-ink-muted">{{ $item['tier_label'] }}{{ $item['is_daily'] ? ' · coupon du jour' : ' · variante' }}</span>
+                            </div>
+                            <div class="flex items-center gap-3">
+                                <span class="mono text-sm text-ink-muted">cote {{ number_format($item['odds'], 2, ',', ' ') }}</span>
+                                <span class="rounded-md px-2 py-0.5 text-sm font-semibold {{ $item['status'] === 'WON' ? 'bg-success/15 text-success' : ($item['status'] === 'LOST' ? 'bg-bronze/15 text-bronze' : 'bg-element text-ink-muted') }}">{{ $item['status_label'] }}</span>
+                                @if($item['profit_units'] !== null && in_array($item['status'], ['WON', 'LOST'], true))
+                                    <span class="mono text-sm {{ $item['profit_units'] > 0 ? 'text-success' : 'text-bronze' }}">{{ ($item['profit_units'] > 0 ? '+' : '').number_format($item['profit_units'], 2, ',', ' ') }} u</span>
+                                @endif
+                            </div>
+                        </div>
+                        <ul class="mt-3 space-y-1 text-sm">
+                            @foreach($item['legs'] as $leg)
+                                <li class="flex flex-wrap items-center justify-between gap-2">
+                                    <span>{{ $leg['match_label'] }} · {{ $leg['selection_label'] }}@if($leg['score']) <span class="mono text-ink-muted">({{ $leg['score'] }})</span>@endif</span>
+                                    <span class="{{ $leg['outcome'] === 'WON' ? 'text-success' : ($leg['outcome'] === 'LOST' ? 'text-bronze' : 'text-ink-muted') }}">{{ $leg['outcome_label'] }}</span>
+                                </li>
+                            @endforeach
+                        </ul>
+                    </article>
+                @endforeach
+            </div>
+        @endif
+    </section>
+
+    @if(!empty($legCalibration))
+        <section class="rounded-xl border border-line bg-card p-5 sm:p-7">
+            <h2 class="text-lg font-bold">Apprentissage par famille de marché</h2>
+            <p class="mt-1 text-sm text-ink-muted">Les jambes des coupons terminés corrigent les probabilités des propositions suivantes (facteur borné 0,80–1,25, échantillon minimal 15 jambes réglées).</p>
+            <div class="mt-4 overflow-x-auto">
+                <table class="w-full text-sm" style="border-collapse: collapse;">
+                    <thead>
+                        <tr class="text-ink-muted" style="text-align: left;">
+                            <th class="py-2 pr-3">Famille</th>
+                            <th class="py-2 pr-3">Jambes réglées</th>
+                            <th class="py-2 pr-3">Taux réel</th>
+                            <th class="py-2 pr-3">Prob. annoncée</th>
+                            <th class="py-2">Facteur</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach($legCalibration as $family => $row)
+                            <tr class="border-t border-line">
+                                <td class="py-2 pr-3 font-semibold">{{ $family }}</td>
+                                <td class="mono py-2 pr-3">{{ $row['n'] }}</td>
+                                <td class="mono py-2 pr-3">{{ $row['hit_rate'] !== null ? number_format($row['hit_rate'] * 100, 1, ',', ' ').' %' : '—' }}</td>
+                                <td class="mono py-2 pr-3">{{ $row['mean_probability'] !== null ? number_format($row['mean_probability'] * 100, 1, ',', ' ').' %' : '—' }}</td>
+                                <td class="mono py-2">{{ number_format($row['factor'], 2, ',', ' ') }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
         </section>
     @endif
 

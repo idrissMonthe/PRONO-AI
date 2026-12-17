@@ -292,6 +292,9 @@ class MarketNormalizationService
             'shots_on_target_total' => 'Tirs cadrés',
             'both_halves_over_0_5' => 'But dans les deux mi-temps',
             'highest_scoring_half' => 'Mi-temps avec le plus de buts',
+            'combos' => 'Combiné',
+            'result_total_combo' => 'Résultat et total de buts',
+            'result_btts_combo' => 'Résultat et BTTS',
             default => ucfirst(str_replace('_', ' ', $marketId)),
         };
     }
@@ -378,8 +381,33 @@ class MarketNormalizationService
                 'equal' => 'Même nombre de buts dans les deux mi-temps',
                 default => null,
             },
+            'combos', 'result_total_combo', 'result_btts_combo' => self::formatComboLabel($selection, $home, $away),
             default => null,
         };
+    }
+
+    /**
+     * Combinés internes du moteur : `home_win_over_1_5`, `away_win_under_2_5`,
+     * `home_win_btts_yes`. Sans cette règle, la fiche match affichait la clé
+     * anglaise brute (`Away win over 1 5`).
+     */
+    private static function formatComboLabel(string $selection, string $home, string $away): ?string
+    {
+        if (preg_match('/^(home|away)_win_btts_yes$/', $selection, $parts)) {
+            $team = $parts[1] === 'home' ? $home : $away;
+
+            return 'Victoire '.$team.' + les deux marquent';
+        }
+
+        if (preg_match('/^(home|away)_win_(over|under)_(\d+)_(\d+)$/', $selection, $parts)) {
+            $team = $parts[1] === 'home' ? $home : $away;
+            $threshold = (float) ($parts[3].'.'.$parts[4]);
+            $unit = $threshold < 2 ? 'but' : 'buts';
+
+            return 'Victoire '.$team.' + '.($parts[2] === 'over' ? 'plus' : 'moins').' de '.$parts[3].','.$parts[4].' '.$unit;
+        }
+
+        return null;
     }
 
     private static function formatTotalsLabel(string $selection, ?float $line): ?string

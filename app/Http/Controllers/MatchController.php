@@ -27,7 +27,7 @@ class MatchController extends Controller
         // Date filter tab: 'today' (default), 'tomorrow', 'upcoming', 'live', 'finished', 'all'
         $dateFilter = $request->get('date_filter', ($request->filled('status') || $request->filled('search')) ? 'all' : 'today');
 
-        $query = FootballMatch::with(['homeTeam', 'awayTeam', 'league', 'officialPrediction', 'oddsSnapshots']);
+        $query = FootballMatch::with(['homeTeam', 'awayTeam', 'league', 'officialPrediction.evaluations', 'oddsSnapshots.bookmaker']);
 
         // Intervalles temporels stricts calculés en Africa/Douala et convertis en UTC
         $todayStartUtc = $nowDouala->copy()->startOfDay()->utc();
@@ -152,6 +152,19 @@ class MatchController extends Controller
         $lastSync = FootballMatch::whereNotNull('last_synced_at')->max('last_synced_at');
         $lastSyncFormatted = $lastSync ? Carbon::parse($lastSync)->timezone($tz)->format('d/m/Y à H:i') : null;
 
+        // Pronostic publié + cote bookmaker réelle par rencontre : alimente le
+        // bouton « Ajouter au coupon » de la liste (même sélection que la fiche).
+        $publishedPicks = [];
+        foreach ($matches as $match) {
+            $prediction = $match->officialPrediction;
+            if ($prediction && ! $prediction->is_abstained) {
+                $pick = $this->publishedPick($match, $prediction);
+                if ($pick) {
+                    $publishedPicks[$match->id] = $pick;
+                }
+            }
+        }
+
         return view('matches.index', compact(
             'matches',
             'leagues',
@@ -160,6 +173,7 @@ class MatchController extends Controller
             'nowDouala',
             'lastSyncFormatted'
             ,'reliableCount'
+            ,'publishedPicks'
         ));
     }
 
@@ -291,11 +305,19 @@ class MatchController extends Controller
             ? (float) $prediction->published_probability
             : null;
 
+        // Cote réelle du relevé bookmaker, jamais une cote inventée. Sans
+        // relevé correspondant, l'odds reste null (affiché « Cote indisponible »).
+        $quote = app(\App\Services\Odds\PublishedPickOddsResolver::class)
+            ->resolve($match, $market, $selection, $line);
+
         return [
             'label' => $label,
             'market' => $market,
             'selection' => $selection,
             'probability' => ($probability !== null && $probability > 0 && $probability < 1) ? $probability : null,
+            'odds' => $quote['odds'] ?? null,
+            'odds_source' => $quote['source'] ?? null,
+            'odds_updated_at' => $quote['updated_at'] ?? null,
             'status' => $status,
             'actual_label' => $evaluation->actual_label ?? null,
             'published_at' => $prediction->created_at,

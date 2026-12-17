@@ -4,6 +4,7 @@ use App\Console\Commands\GenerateParlaysCommand;
 use App\Console\Commands\ImportFootballDataUkCommand;
 use App\Console\Commands\ImportOpenFootballWorldCommand;
 use App\Console\Commands\ImportTheSportsDbCupsCommand;
+use App\Console\Commands\ImportEspnCupsCommand;
 use App\Console\Commands\ImportTheSportsDbLeaguesCommand;
 use App\Console\Commands\ImportOpenLigaDbCommand;
 use App\Console\Commands\SyncOpenLigaDbLiveCommand;
@@ -18,6 +19,7 @@ use App\Console\Commands\SyncApiFootballCommand;
 use App\Console\Commands\SettleParlaysCommand;
 use App\Console\Commands\CalibrateEvaluationsCommand;
 use App\Console\Commands\MontantePerformanceCommand;
+use App\Console\Commands\ProposeMontanteCommand;
 use App\Console\Commands\SettlePredictionsCommand;
 use App\Console\Commands\MonitorOracleCommand;
 use App\Console\Commands\EvaluatePredictionPerformanceCommand;
@@ -101,18 +103,41 @@ $task(Schedule::command(SyncMatchesCommand::class)
     ->appendOutputTo(storage_path('logs/oracle-sync.log'));
 
 // The Odds API : un passage par semaine (lundi 08:00). Un run coûte jusqu'à
-// ~73 crédits (11 compétitions × 3 marchés + 8 événements × 5 marchés par
-// événement). Le plan gratuit (500 crédits/mois, 381 restants mesurés le
-// 15/12/2026) couvre ~6 runs : une fois par semaine reste sous le quota
-// (~4-5 runs/mois). Pour passer à 3 passages/jour, il faut un plan supérieur
-// puis remplacer la cadence.
+// ~85 crédits (15 compétitions × 3 marchés + 8 événements × 5 marchés par
+// événement), dont les quatre championnats ajoutés (EL1, EL2, SB, FL2).
+// Le plan gratuit (500 crédits/mois, 381 restants mesurés le 16/12/2026) ne
+// supporte pas plus d'un passage par semaine. Les cotes sont ensuite
+// utilisées par une nouvelle génération des pronostics : sans elle, les
+// prédictions déjà officielles restaient figées sans cotes.
 // La tâche ne s'exécute que si THE_ODDS_API_ENABLED=true.
 $task(Schedule::command(SyncOddsCommand::class)
     ->weeklyOn(1, '08:00')
     ->timezone('Africa/Douala')
     ->when(fn (): bool => (bool) config('services.the_odds_api.enabled', false))
     ->withoutOverlapping())
+    ->then($generatePredictionsAfterImport)
     ->appendOutputTo(storage_path('logs/oracle-odds.log'));
+
+// Ligue Conférence UEFA : cotes réelles (h2h, totals, spreads) une fois par
+// jour pour garder des prix frais sans consommer les crédits des marchés par
+// événement. Les pronostics sont régénérés ensuite si les cotes ont changé.
+$task(Schedule::command(SyncOddsCommand::class, ['--sport' => ['soccer_uefa_europa_conference_league'], '--basic'])
+    ->dailyAt('11:00')
+    ->timezone('Africa/Douala')
+    ->when(fn (): bool => (bool) config('services.the_odds_api.enabled', false))
+    ->withoutOverlapping())
+    ->then($generatePredictionsAfterImport)
+    ->appendOutputTo(storage_path('logs/oracle-odds-uecl.log'));
+
+// Taça de Portugal : calendrier publié par l'API ESPN (absente de
+// football-data.org, du plan gratuit API-Football et de The Odds API).
+$task(Schedule::command(ImportEspnCupsCommand::class, ['--cup' => ['TDP']])
+    ->dailyAt('05:50')
+    ->timezone('Africa/Douala')
+    ->when(fn (): bool => (bool) config('imports.espn_cups.enabled', true))
+    ->withoutOverlapping())
+    ->then($generatePredictionsAfterImport)
+    ->appendOutputTo(storage_path('logs/oracle-espn-cups.log'));
 
 // Cotes 1N2 des matchs à venir, sans clé ni quota : `fixtures.csv` est publié
 // le vendredi après-midi et le mardi midi (heure de Londres). Deux passages
@@ -290,12 +315,23 @@ $task(Schedule::command(SettleParlaysCommand::class)
     ->withoutOverlapping(15))
     ->appendOutputTo(storage_path('logs/oracle-settlement.log'));
 
-// Règle les coupons Montante terminés et garde la mesure par palier à jour
-// (strict, élargi, repli) sans commande manuelle.
-$task(Schedule::command(MontantePerformanceCommand::class)
-    ->dailyAt('00:30')
+// Propose le coupon Montante du jour automatiquement, même sans visite de
+// la page : un seul coupon officiel par date, enregistré dès qu'une
+// combinaison vérifiable existe (la commande ne fait rien si le coupon du
+// jour est déjà enregistré).
+$task(Schedule::command(ProposeMontanteCommand::class)
+    ->hourlyAt(20)
+    ->between('06:00', '22:00')
     ->timezone('Africa/Douala')
     ->withoutOverlapping())
+    ->appendOutputTo(storage_path('logs/oracle-montante.log'));
+
+// Règle les coupons Montante terminés toutes les 10 minutes (comme les
+// combinés) et garde la mesure par palier à jour (strict, élargi, repli).
+$task(Schedule::command(MontantePerformanceCommand::class)
+    ->everyTenMinutes()
+    ->timezone('Africa/Douala')
+    ->withoutOverlapping(15))
     ->appendOutputTo(storage_path('logs/oracle-montante-performance.log'));
 
 $task(Schedule::command(MonitorOracleCommand::class)

@@ -374,6 +374,30 @@ return [
         ],
     ],
 
+    /*
+    | ESPN scoreboard public (sans clé) : coupes nationales absentes des
+    | autres sources (Taça de Portugal). Les alias ramènent les noms ESPN
+    | vers l'équipe interne qui possède l'historique de résultats, afin que
+    | le modèle travaille sur un club déjà connu (pas un doublon vide).
+    */
+    'espn_cups' => [
+        'enabled' => filter_var(env('ESPN_CUPS_ENABLED', true), FILTER_VALIDATE_BOOL),
+        'base_url' => env('ESPN_SOCCER_BASE_URL', 'https://site.api.espn.com/apis/site/v2/sports/soccer'),
+        'timeout' => (int) env('ESPN_CUPS_TIMEOUT', 20),
+        'competitions' => [
+            'TDP' => [
+                'slug' => 'por.taca.portugal',
+                'name' => 'Taça de Portugal',
+                'country' => 'Portugal',
+                'aliases' => [
+                    'FC Porto' => 'FC Porto',
+                    'Benfica' => 'Sport Lisboa e Benfica',
+                    'Tondela' => 'CD Tondela',
+                ],
+            ],
+        ],
+    ],
+
     'statsbomb' => [
         'enabled' => filter_var(env('STATSBOMB_ENABLED', true), FILTER_VALIDATE_BOOL),
         'base_url' => env('STATSBOMB_BASE_URL', 'https://raw.githubusercontent.com/statsbomb/open-data/master/data'),

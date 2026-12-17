@@ -574,7 +574,7 @@ class FootballDataService
 
         if ($match->external_id && in_array($match->data_source, ['football-data.org', 'api-football'], true)) {
             $score += 10;
-        } elseif (in_array($match->data_source, ['football-data.org', 'the-odds-api', 'football-data-uk', 'openfootball-world', 'openligadb', 'thesportsdb'], true)) {
+        } elseif (in_array($match->data_source, ['football-data.org', 'the-odds-api', 'football-data-uk', 'openfootball-world', 'openligadb', 'thesportsdb', 'espn'], true)) {
             // Sources secondaires vérifiées : calendriers/résultats publics et CSV déterministe.
             $score += 6;
         } else {
@@ -667,7 +667,7 @@ class FootballDataService
             'date' => $match->match_date_utc ? 8 : 0,
             'competition' => $match->league_id ? 5 : 0,
             'source' => $match->external_id
-                ? (in_array($match->data_source, ['football-data.org', 'api-football'], true) ? 10 : (in_array($match->data_source, ['the-odds-api', 'football-data-uk', 'openfootball-world', 'openligadb', 'thesportsdb'], true) ? 6 : 0))
+                ? (in_array($match->data_source, ['football-data.org', 'api-football'], true) ? 10 : (in_array($match->data_source, ['the-odds-api', 'football-data-uk', 'openfootball-world', 'openligadb', 'thesportsdb', 'espn'], true) ? 6 : 0))
                 : 0,
             'status' => in_array($match->status, ['SCHEDULED', 'TIMED', 'LIVE', 'IN_PLAY', 'PAUSED', 'FINISHED', 'AWARDED'], true) ? 3 : 0,
             'fixture_freshness' => $match->last_synced_at ? ($syncAgeHours <= 2 ? 10 : ($syncAgeHours <= 12 ? 7 : ($syncAgeHours <= 48 ? 3 : 0))) : 0,

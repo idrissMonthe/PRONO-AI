@@ -18,7 +18,7 @@
                         value="{{ old('target_odds', $targetOdds) }}"
                         class="w-full rounded-lg border border-line bg-panel px-4 py-3 text-lg text-ink focus:border-bronze focus:outline-none focus:ring-2 focus:ring-bronze/20"
                         aria-describedby="target-odds-help">
-                    <p id="target-odds-help" class="mt-2 text-xs leading-relaxed text-ink-muted">Le coupon vise cette cote, sans dépasser 5 % au-dessus. Maximum autorisé : {{ number_format((float) $targetOdds * 1.05, 2, ',', ' ') }}.</p>
+                    <p id="target-odds-help" class="mt-2 text-xs leading-relaxed text-ink-muted">Le coupon vise cette cote, sans dépasser 5 % au-dessus. Maximum autorisé : {{ number_format((float) $maximumOdds, 2, ',', ' ') }}.</p>
                 </div>
 
                 <div>

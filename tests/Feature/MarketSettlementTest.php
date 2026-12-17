@@ -85,6 +85,28 @@ class MarketSettlementTest extends TestCase
         $this->assertTrue($legacy['hit']);
     }
 
+    public function test_result_total_combo_published_selection_settles_from_the_score(): void
+    {
+        $service = app(PredictionSettlementService::class);
+
+        // Zaragoza 0-3 FC Barcelone : victoire extérieure + plus de 1,5 but.
+        $won = $service->selectionOutcome('result_total_combo', 'away_win_over_1_5', 0, 3, 'away', 'Zaragoza', 'FC Barcelone');
+        $this->assertNotNull($won);
+        $this->assertTrue($won['hit']);
+        $this->assertSame('Victoire FC Barcelone + plus de 1,5 but', $won['label']);
+        $this->assertSame('Score final 0-3', $won['actual_label']);
+
+        $lost = $service->selectionOutcome('result_total_combo', 'home_win_over_2_5', 0, 3, 'away', 'Zaragoza', 'FC Barcelone');
+        $this->assertFalse($lost['hit']);
+
+        $btts = $service->selectionOutcome('result_btts_combo', 'away_win_btts_yes', 1, 2, 'away', 'Zaragoza', 'FC Barcelone');
+        $this->assertTrue($btts['hit']);
+        $this->assertSame('Victoire FC Barcelone + les deux marquent', $btts['label']);
+
+        // Une sélection inconnue reste sans verdict au lieu d'être perdue.
+        $this->assertNull($service->selectionOutcome('result_total_combo', 'n_importe_quoi', 0, 3, 'away', 'Zaragoza', 'FC Barcelone'));
+    }
+
     public function test_existing_half_line_total_still_settles_as_win_or_loss(): void
     {
         $league = League::create(['name' => 'Ligue 2', 'code' => 'SE2', 'country' => 'France', 'tier' => '1', 'is_active' => true]);

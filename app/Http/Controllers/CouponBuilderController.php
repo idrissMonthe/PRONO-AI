@@ -14,7 +14,7 @@ class CouponBuilderController extends Controller
     private const MAX_OPTIONS_PER_MATCH = 16;
     private const BEAM_PER_STATE = 8;
     private const ODDS_BIN_PRECISION = 200;
-    private const MAX_ODDS_AGE_HOURS = 24;
+    private const ODDS_AGE_TIERS_HOURS = [24, 48, 72];
 
     public function index(Request $request)
     {
@@ -118,7 +118,7 @@ class CouponBuilderController extends Controller
         $date = Carbon::parse($data['date'], self::TIMEZONE)->startOfDay();
         $target = (float) $data['target_odds'];
         $limit = (int) $data['max_matches'];
-        $candidates = $this->eligibleCandidates($parlayService->bookmakerCandidatesForDate($date), $date);
+        $candidates = $this->eligibleCandidates($parlayService->bookmakerCandidatesForDate($date), $date, $limit);
         $ticket = $this->findBestCoupon($candidates, $target, $limit, $excluded);
         $minimumCombinedOdds = $this->minimumCombinedOdds($candidates, $limit);
         $alternativesExhausted = false;
@@ -151,12 +151,11 @@ class CouponBuilderController extends Controller
         ]);
     }
 
-    private function eligibleCandidates(Collection $candidates, Carbon $date): Collection
+    private function eligibleCandidates(Collection $candidates, Carbon $date, int $minMatches = 1): Collection
     {
         $now = Carbon::now('UTC');
-        $oldestPrice = $now->copy()->subHours(self::MAX_ODDS_AGE_HOURS);
 
-        return $candidates->filter(function (array $candidate) use ($date, $now, $oldestPrice): bool {
+        $structurallyValid = $candidates->filter(function (array $candidate) use ($date, $now): bool {
             if (($candidate['price_basis'] ?? null) !== 'bookmaker'
                 || ! is_numeric($candidate['match_id'] ?? null)
                 || ! is_numeric($candidate['odds'] ?? null)
@@ -180,9 +179,26 @@ class CouponBuilderController extends Controller
 
             return $kickoff->timezone(self::TIMEZONE)->toDateString() === $date->toDateString()
                 && $kickoff->greaterThan($now)
-                && $priceTime->greaterThanOrEqualTo($oldestPrice)
                 && $priceTime->lessThanOrEqualTo($now);
-        })->groupBy(fn (array $candidate) => implode(':', [
+        })->values();
+
+        // Privilégier les cotes les plus fraîches (24 h), puis élargir par paliers
+        // jusqu'à 72 h lorsque la synchronisation bookmaker est plus espacée.
+        $freshCandidates = collect();
+        foreach (self::ODDS_AGE_TIERS_HOURS as $maxAgeHours) {
+            $oldestPrice = $now->copy()->subHours($maxAgeHours);
+            $freshCandidates = $structurallyValid->filter(function (array $candidate) use ($oldestPrice): bool {
+                $priceTime = Carbon::parse($candidate['odds_updated_at'], 'UTC');
+
+                return $priceTime->greaterThanOrEqualTo($oldestPrice);
+            })->values();
+
+            if ($freshCandidates->pluck('match_id')->unique()->count() >= $minMatches) {
+                break;
+            }
+        }
+
+        return $freshCandidates->groupBy(fn (array $candidate) => implode(':', [
             $candidate['match_id'],
             $candidate['market_group'] ?? '',
             $candidate['selection'] ?? '',
@@ -258,7 +274,7 @@ class CouponBuilderController extends Controller
                     foreach ($bucketStates as $state) {
                         foreach ($matchOptions as $option) {
                             $combinedOdds = $state['odds'] * (float) $option['odds'];
-                            if ($combinedOdds > $upperOdds) {
+                            if (round($combinedOdds, 2) > $upperOdds) {
                                 continue;
                             }
 
@@ -417,6 +433,10 @@ class CouponBuilderController extends Controller
 
     private function resultKey(Carbon $date, float $target, int $maxMatches): string
     {
-        return $this->sessionKey($date, $target, $maxMatches).'.result';
+        return 'coupon-builder.result.'.hash('sha256', implode('|', [
+            $date->toDateString(),
+            number_format($target, 2, '.', ''),
+            $maxMatches,
+        ]));
     }
 }

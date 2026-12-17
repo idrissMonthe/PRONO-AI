@@ -374,6 +374,14 @@ class PredictionSettlementService
             }
             $hit = strtoupper($parts[2]) === 'OVER' ? $goals > $line : $goals < $line;
             $actualLabel = $teamName.' a marqué '.$goals;
+        } elseif (in_array($market, ['combos', 'result_total_combo', 'result_btts_combo'], true)
+            && preg_match('/^(home|away)_win_(?:btts_yes|(?:over|under)_\d+_\d+)$/', $selection)) {
+            // Combinés « résultat + total de buts » et « résultat + BTTS » :
+            // même règle que les clés `combos` de derived_markets_json, pour
+            // que la sélection publiée reçoive son verdict comme les autres.
+            $hit = $this->comboHit($selection, $homeGoals, $awayGoals);
+            $label = MarketNormalizationService::getSelectionLabel($market, $selection, $home, $away) ?? $selection;
+            $actualLabel = 'Score final '.$homeGoals.'-'.$awayGoals;
         } elseif ($market === 'exact_score') {
             $actualScore = $homeGoals.'-'.$awayGoals;
             $hit = $selection === $actualScore;

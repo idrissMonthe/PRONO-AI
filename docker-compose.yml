@@ -112,10 +112,12 @@ services:
       RUN_MIGRATIONS: "1"
 
     # Le code du dépôt est monté dans le conteneur : le fichier du dossier
-    # local est celui qui s'exécute. Seuls vendor/ et public/build restent
-    # ceux de l'image, construits à sa fabrication.
+    # local est celui qui s'exécute. public/build est aussi monté pour que
+    # `npm run build` sur l'hôte soit immédiatement servi (sinon le conteneur
+    # garde le build figé dans l'image et le JS/CSS récent manque).
     volumes:
       - ./storage:/var/www/html/storage      # logs + cache persistés
+      - ./public/build:/var/www/html/public/build
       - ./app:/var/www/html/app
       - ./bootstrap/app.php:/var/www/html/bootstrap/app.php
       - ./bootstrap/providers.php:/var/www/html/bootstrap/providers.php

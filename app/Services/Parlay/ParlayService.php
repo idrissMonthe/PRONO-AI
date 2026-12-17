@@ -280,9 +280,12 @@ class ParlayService
      * Retourne tout le bassin de sélections bookmaker pour une journée précise,
      * sans créer de coupons enregistrés ni élargir la recherche aux jours suivants.
      */
-    public function bookmakerCandidatesForDate(Carbon $date): Collection
+    public function bookmakerCandidatesForDate(Carbon $date, bool $requireValidatedInitialPick = true): Collection
     {
-        return $this->generateDailyParlays($date, true, true)
+        // Même filtre d'éligibilité que les combinés de la page principale
+        // (revue non refusée) : la Montante et le constructeur de coupon ne
+        // doivent pas publier un match que l'accueil écarte.
+        return $this->generateDailyParlays($date, true, true, $requireValidatedInitialPick)
             ->filter(fn (array $candidate): bool => ($candidate['price_basis'] ?? null) === 'bookmaker')
             ->values();
     }
@@ -294,7 +297,8 @@ class ParlayService
     public function generateDailyParlays(
         ?Carbon $date = null,
         bool $returnCandidates = false,
-        bool $sameDayOnly = false
+        bool $sameDayOnly = false,
+        bool $requireValidatedInitialPick = true
     ): Collection
     {
         $tz = 'Africa/Douala';
@@ -365,7 +369,10 @@ class ParlayService
 
         foreach ($matches as $match) {
             $pred = $match->officialPrediction;
-            if (! $pred || ! $this->revisionService->pythonPickEligibleForParlay($pred)) {
+            if (! $pred || $pred->is_abstained) {
+                continue;
+            }
+            if ($requireValidatedInitialPick && ! $this->revisionService->pythonPickEligibleForParlay($pred)) {
                 continue;
             }
 

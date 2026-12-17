@@ -125,6 +125,27 @@ class MarketNormalizationTest extends TestCase
         );
     }
 
+    public function test_formats_french_labels_for_result_and_goals_combos(): void
+    {
+        $this->assertSame(
+            'Victoire FC Barcelone + plus de 1,5 but',
+            MarketNormalizationService::getSelectionLabel('result_total_combo', 'away_win_over_1_5', 'Zaragoza', 'FC Barcelone')
+        );
+        $this->assertSame(
+            'Victoire Zaragoza + moins de 2,5 buts',
+            MarketNormalizationService::getSelectionLabel('result_total_combo', 'home_win_under_2_5', 'Zaragoza', 'FC Barcelone')
+        );
+        $this->assertSame(
+            'Victoire Zaragoza + les deux marquent',
+            MarketNormalizationService::getSelectionLabel('result_btts_combo', 'home_win_btts_yes', 'Zaragoza', 'FC Barcelone')
+        );
+        $this->assertSame(
+            'Victoire FC Barcelone + plus de 1,5 but',
+            MarketNormalizationService::getSelectionLabel('combos', 'away_win_over_1_5', 'Zaragoza', 'FC Barcelone')
+        );
+        $this->assertNull(MarketNormalizationService::getSelectionLabel('result_total_combo', 'n_importe_quoi', 'Zaragoza', 'FC Barcelone'));
+    }
+
     public function test_candidates_from_result_excludes_none_coverage_and_insufficient_status(): void
     {
         $service = new PredictionRevisionService();

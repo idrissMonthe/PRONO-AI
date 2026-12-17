@@ -359,3 +359,164 @@ footer.site-footer { view-transition-name: site-footer; }
         animation-duration: .01ms;
     }
 }
+
+/* ─────────────────────────── Mon coupon personnel ─────────────────────────── */
+.coupon-nav-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.25rem;
+    height: 1.25rem;
+    padding: 0 .3rem;
+    border-radius: 999px;
+    border: 1px solid var(--color-bronze);
+    background: color-mix(in srgb, var(--color-bronze) 18%, transparent);
+    color: var(--color-bronze);
+    font-family: var(--font-mono);
+    font-size: .66rem;
+    font-weight: 700;
+    line-height: 1;
+}
+
+.coupon-nav-badge.is-empty {
+    border-color: var(--color-line);
+    background: transparent;
+    color: var(--color-ink-muted);
+}
+
+.coupon-nav-badge.is-active { border-color: var(--color-bronze); }
+
+.coupon-add-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .35rem;
+    width: 100%;
+    padding: .5rem .75rem;
+    border-radius: .5rem;
+    border: 1px solid color-mix(in srgb, var(--color-bronze) 55%, var(--color-line));
+    background: color-mix(in srgb, var(--color-bronze) 10%, transparent);
+    color: var(--color-bronze);
+    font-family: var(--font-mono);
+    font-size: .68rem;
+    font-weight: 600;
+    letter-spacing: .01em;
+    cursor: pointer;
+    transition: background .18s var(--ease-fluid), border-color .18s var(--ease-fluid), color .18s var(--ease-fluid), transform .12s var(--ease-fluid);
+}
+
+.coupon-add-btn:hover { background: color-mix(in srgb, var(--color-bronze) 20%, transparent); border-color: var(--color-bronze); }
+.coupon-add-btn:active { transform: scale(.985); }
+.coupon-add-btn.is-compact { width: auto; padding: .35rem .6rem; font-size: .64rem; }
+.coupon-add-btn.is-in-coupon { background: color-mix(in srgb, var(--color-success) 14%, transparent); border-color: color-mix(in srgb, var(--color-success) 55%, var(--color-line)); color: var(--color-success); cursor: default; }
+.coupon-add-btn:disabled { opacity: .9; }
+
+.coupon-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    padding: 2.5rem 1.25rem;
+    border: 1px dashed var(--color-line);
+    border-radius: .9rem;
+    background: var(--color-card);
+}
+
+.coupon-empty-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 3rem;
+    height: 3rem;
+    border-radius: 999px;
+    border: 1px solid var(--color-line);
+    background: var(--color-element);
+    color: var(--color-bronze);
+    margin-bottom: .75rem;
+}
+
+.coupon-summary {
+    display: flex;
+    flex-direction: column;
+    gap: .9rem;
+    padding: 1rem;
+    border: 1px solid var(--color-line);
+    border-radius: .85rem;
+    background: var(--color-card);
+}
+
+.coupon-summary-grid { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 1rem; }
+.coupon-summary-label { display: block; font-family: var(--font-mono); font-size: .62rem; text-transform: uppercase; letter-spacing: .12em; color: var(--color-ink-muted); }
+.coupon-summary-value { font-size: 1.35rem; font-weight: 700; color: var(--color-ink); }
+.coupon-summary-odds { text-align: right; margin-left: auto; }
+.coupon-cumulative { display: block; font-size: 1.6rem; font-weight: 700; color: var(--color-bronze); line-height: 1.15; }
+.coupon-cumulative.is-unavailable { font-size: 1rem; color: var(--color-ink-muted); }
+.coupon-cumulative-note { margin-top: .25rem; max-width: 26rem; font-size: .72rem; color: var(--color-bronze); }
+.coupon-valid-count { margin-top: .2rem; font-size: .66rem; color: var(--color-ink-muted); }
+
+.coupon-action-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: .5rem .8rem;
+    border-radius: .5rem;
+    border: 1px solid var(--color-line);
+    background: var(--color-element);
+    color: var(--color-ink);
+    font-family: var(--font-mono);
+    font-size: .68rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: border-color .18s var(--ease-fluid), background .18s var(--ease-fluid);
+}
+
+.coupon-action-btn:hover { border-color: var(--color-bronze); }
+.coupon-action-btn.is-danger { border-color: color-mix(in srgb, var(--color-danger) 45%, var(--color-line)); color: var(--color-danger); background: color-mix(in srgb, var(--color-danger) 8%, transparent); }
+.coupon-action-btn.is-danger:hover { border-color: var(--color-danger); background: color-mix(in srgb, var(--color-danger) 16%, transparent); }
+
+.coupon-list { display: flex; flex-direction: column; gap: .5rem; }
+.coupon-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .75rem;
+    padding: .7rem .85rem;
+    border: 1px solid var(--color-line);
+    border-radius: .7rem;
+    background: var(--color-card);
+    animation: coupon-row-in .18s var(--ease-fluid);
+}
+
+@keyframes coupon-row-in {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+.coupon-row-main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: .25rem; }
+.coupon-row-teams { display: flex; flex-wrap: wrap; align-items: baseline; gap: .35rem; font-size: .82rem; color: var(--color-ink); }
+.coupon-row-teams strong { font-weight: 700; }
+.coupon-row-meta { font-family: var(--font-mono); font-size: .62rem; color: var(--color-ink-muted); }
+.coupon-row-pick { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.coupon-row-label { font-size: .78rem; font-weight: 600; color: var(--color-success); }
+.coupon-row-prob { font-family: var(--font-mono); font-size: .62rem; color: var(--color-ink-muted); }
+.coupon-row-side { display: flex; align-items: center; gap: .45rem; flex-shrink: 0; }
+.coupon-row-odd { display: inline-flex; align-items: center; padding: .28rem .5rem; border-radius: .45rem; border: 1px solid color-mix(in srgb, var(--color-bronze) 45%, var(--color-line)); background: color-mix(in srgb, var(--color-bronze) 10%, transparent); color: var(--color-bronze); font-family: var(--font-mono); font-size: .78rem; font-weight: 700; white-space: nowrap; }
+.coupon-row-odd.is-missing { border-color: var(--color-line); background: var(--color-element); color: var(--color-ink-muted); font-size: .62rem; font-weight: 600; }
+.coupon-row-remove { display: inline-flex; align-items: center; justify-content: center; width: 1.9rem; height: 1.9rem; border-radius: .45rem; border: 1px solid var(--color-line); background: var(--color-panel); color: var(--color-ink-muted); font-size: 1.05rem; line-height: 1; cursor: pointer; transition: border-color .15s, color .15s, background .15s; }
+.coupon-row-remove:hover { border-color: var(--color-danger); color: var(--color-danger); background: color-mix(in srgb, var(--color-danger) 10%, transparent); }
+
+.coupon-dialog[hidden] { display: none; }
+.coupon-dialog { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 1rem; background: rgba(0, 0, 0, .66); backdrop-filter: blur(4px); opacity: 0; transition: opacity .18s var(--ease-fluid); }
+.coupon-dialog.is-open { opacity: 1; }
+.coupon-dialog-card { width: 100%; max-width: 24rem; padding: 1.15rem 1.2rem; border-radius: .85rem; border: 1px solid var(--color-line); background: var(--color-card); box-shadow: 0 24px 60px rgba(0, 0, 0, .35); transform: translateY(6px) scale(.985); transition: transform .18s var(--ease-fluid); }
+.coupon-dialog.is-open .coupon-dialog-card { transform: translateY(0) scale(1); }
+
+.coupon-toast { position: fixed; left: 50%; bottom: 1.25rem; z-index: 70; transform: translate(-50%, 12px); padding: .55rem .9rem; border-radius: .6rem; border: 1px solid var(--color-bronze); background: var(--color-card); color: var(--color-ink); font-family: var(--font-mono); font-size: .7rem; font-weight: 600; box-shadow: 0 14px 34px rgba(0, 0, 0, .3); opacity: 0; pointer-events: none; transition: opacity .18s var(--ease-fluid), transform .18s var(--ease-fluid); }
+.coupon-toast.is-visible { opacity: 1; transform: translate(-50%, 0); }
+
+@media (max-width: 640px) {
+    .coupon-summary-odds { text-align: left; margin-left: 0; }
+    .coupon-row { align-items: flex-start; padding: .65rem .7rem; }
+    .coupon-row-side { flex-direction: column; align-items: flex-end; }
+    .coupon-row-remove { width: 2.1rem; height: 2.1rem; }
+}

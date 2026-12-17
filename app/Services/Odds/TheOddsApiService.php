@@ -31,7 +31,7 @@ class TheOddsApiService
         'h2h_h1' => 'half_time_result',
     ];
 
-    public function sync(?string $dateFrom = null, ?string $dateTo = null, bool $dryRun = false, ?array $only = null): array
+    public function sync(?string $dateFrom = null, ?string $dateTo = null, bool $dryRun = false, ?array $only = null, bool $skipEventMarkets = false): array
     {
         $apiKey = config('services.the_odds_api.api_key');
         if (! $apiKey) {
@@ -89,7 +89,7 @@ class TheOddsApiService
         // ils ne sont disponibles que par événement. On borne le nombre
         // d'appels pour maîtriser le quota du fournisseur.
         $eventMarkets = array_values(array_filter(array_map('trim', explode(',', (string) config('services.the_odds_api.event_markets', 'btts')))));
-        $eventBudget = (int) config('services.the_odds_api.event_market_max_events', 15);
+        $eventBudget = $skipEventMarkets ? 0 : (int) config('services.the_odds_api.event_market_max_events', 15);
 
         $stats = [
             'quota_blocked' => false, 'quota_remaining' => $remainingCredits,
@@ -705,8 +705,9 @@ class TheOddsApiService
             ->whereBetween('match_date_utc', [$commence->copy()->subHours(24), $commence->copy()->addHours(24)])
             ->get();
 
-        $matched = $matches->first(function (FootballMatch $match) use ($home, $away): bool {
-            return $this->matchesTeam($match->homeTeam, $home) && $this->matchesTeam($match->awayTeam, $away);
+        $matched = $matches->first(function (FootballMatch $match) use ($home, $away, $leagueCode): bool {
+            return $this->matchesTeam($match->homeTeam, $home, $leagueCode)
+                && $this->matchesTeam($match->awayTeam, $away, $leagueCode);
         });
 
         if ($matched) {
@@ -750,10 +751,28 @@ class TheOddsApiService
         );
     }
 
-    private function matchesTeam(?Team $team, string $externalName): bool
+    private function matchesTeam(?Team $team, string $externalName, ?string $leagueCode = null): bool
     {
         if (! $team) {
             return false;
+        }
+
+        // Alias explicites configurés : noms abrégés internes (Football-Data UK)
+        // face aux noms complets publiés par The Odds API (Burton Albion,
+        // Stade de Reims…). Un alias ne vaut que pour la ligue concernée.
+        if ($leagueCode !== null) {
+            $aliases = (array) config('services.the_odds_api.team_aliases.'.$leagueCode, []);
+            foreach ($aliases as $source => $internal) {
+                if (strcasecmp((string) $source, $externalName) !== 0) {
+                    continue;
+                }
+                if (strcasecmp($team->name, (string) $internal) === 0
+                    || ($team->short_name && strcasecmp($team->short_name, (string) $internal) === 0)
+                    || $this->cleanTeamName($team->name) === $this->cleanTeamName((string) $internal)
+                    || ($team->short_name && $this->cleanTeamName($team->short_name) === $this->cleanTeamName((string) $internal))) {
+                    return true;
+                }
+            }
         }
 
         $cleanExternal = $this->cleanTeamName($externalName);

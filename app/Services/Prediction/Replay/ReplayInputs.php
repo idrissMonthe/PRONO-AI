@@ -195,7 +195,7 @@ class ReplayInputs
 
         if ($match->external_id && in_array($match->data_source, ['football-data.org', 'api-football'], true)) {
             $score += 10;
-        } elseif (in_array($match->data_source, ['football-data.org', 'the-odds-api', 'football-data-uk', 'thesportsdb'], true)) {
+        } elseif (in_array($match->data_source, ['football-data.org', 'the-odds-api', 'football-data-uk', 'thesportsdb', 'espn'], true)) {
             $score += 6;
         } else {
             $missing[] = 'source_unverified';

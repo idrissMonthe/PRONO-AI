@@ -48,7 +48,7 @@ class GeneratePredictionsCommand extends Command
             // autres, sans dépendre d'un autre fournisseur de calendrier.
             // Une affiche créée depuis The Odds API (coupes) est prédite comme
             // les autres, avec sa source réelle.
-            ->whereIn('data_source', ['football-data.org', 'api-football', 'football-data-uk', 'openfootball-world', 'openligadb', 'thesportsdb', 'the-odds-api'])
+            ->whereIn('data_source', ['football-data.org', 'api-football', 'football-data-uk', 'openfootball-world', 'openligadb', 'thesportsdb', 'the-odds-api', 'espn'])
             ->when(($leagueCodes = array_values(array_filter((array) $this->option('league')))) !== [], fn ($query) => $query->whereHas('league', fn ($league) => $league->whereIn('code', $leagueCodes)))
             ->whereIn('status', ['SCHEDULED', 'TIMED'])
             ->where('match_date_utc', '>=', now()->utc())

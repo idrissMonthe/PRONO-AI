@@ -103,6 +103,7 @@
                         </div>
                         <div id="modal-official-selection" class="mt-2 text-base font-bold text-ink"></div>
                         <div id="modal-official-detail" class="mt-1 text-xs text-ink-muted"></div>
+                        <div id="modal-official-coupon" class="mt-3"></div>
                     </section>
 
                     <!-- Résumé des 3 issues 1N2 -->
@@ -516,6 +517,29 @@
             } else {
                 officialSelection.textContent = 'Pronostic officiel enregistré, sans sélection de marché publiée.';
                 officialDetail.textContent = 'Consultez les probabilités 1N2 et les marchés calculés ci-dessous.';
+            }
+        }
+
+        // Bouton « Ajouter au coupon » (module centralisé localStorage).
+        const officialCouponSlot = document.getElementById('modal-official-coupon');
+        if (officialCouponSlot) {
+            officialCouponSlot.replaceChildren();
+            const couponPick = officialPrediction && officialPrediction.is_official && !officialPrediction.is_abstained
+                ? officialPrediction.published_pick
+                : null;
+            if (couponPick && couponPick.label && window.PronoCoupon) {
+                const couponOdds = Number(couponPick.odds);
+                window.PronoCoupon.attachButton(officialCouponSlot, {
+                    matchId: info.id,
+                    matchLabel: `${info.home_team} vs ${info.away_team}`,
+                    league: info.league || '',
+                    kickoff: info.match_time_douala ? `${info.match_time_douala} WAT` : '',
+                    market: couponPick.market || 'Pronostic',
+                    selection: couponPick.selection || 'published',
+                    label: couponPick.label,
+                    probability: unitProbability(couponPick.probability),
+                    odds: Number.isFinite(couponOdds) && couponOdds > 1 ? couponOdds : null,
+                });
             }
         }
 

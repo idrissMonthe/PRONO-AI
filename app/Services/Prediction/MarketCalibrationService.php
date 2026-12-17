@@ -98,6 +98,8 @@ class MarketCalibrationService
             // du modèle et aucune prédiction n'échoue.
             return $this->stats;
         }
+
+        $totals = [];
         foreach ($rows as $row) {
             $market = $this->normalize((string) $row->published_market);
             if ($market === '') {

@@ -519,6 +519,141 @@ class TheOddsApiSyncTest extends TestCase
         $this->assertSame(0, SystemAlert::where('key', 'provider.the-odds-api.quota_low')->where('status', 'open')->count());
     }
 
+    public function test_added_leagues_have_their_odds_api_sport_key(): void
+    {
+        $this->assertSame('soccer_england_league1', config('services.the_odds_api.sports.EL1'));
+        $this->assertSame('soccer_england_league2', config('services.the_odds_api.sports.EL2'));
+        $this->assertSame('soccer_italy_serie_b', config('services.the_odds_api.sports.SB'));
+        $this->assertSame('soccer_france_ligue_two', config('services.the_odds_api.sports.FL2'));
+    }
+
+    public function test_league_one_and_ligue_two_events_store_real_odds(): void
+    {
+        config()->set('services.the_odds_api.sports', [
+            'EL1' => 'soccer_england_league1',
+            'FL2' => 'soccer_france_ligue_two',
+        ]);
+        config()->set('services.the_odds_api.event_markets', '');
+
+        $matches = [];
+        foreach ([
+            ['EL1', 'League One', 'England', 'Barnsley', 'Wigan Athletic'],
+            ['FL2', 'Ligue 2', 'France', 'Stade de Reims', 'Amiens SC'],
+        ] as [$code, $name, $country, $home, $away]) {
+            $kickoff = now('Africa/Douala')->addDay()->setTime(20, 0);
+            $matches[$code] = [
+                'kickoff' => $kickoff,
+                'match' => app(FootballDataService::class)->ingestMatchRecord([
+                    'external_id' => 'odds-api-'.$code.'-match',
+                    'home_team' => $home,
+                    'away_team' => $away,
+                    'date' => $kickoff->copy()->utc()->toIso8601String(),
+                    'league_code' => $code,
+                    'league_name' => $name,
+                    'country' => $country,
+                    'season' => '2026-2027',
+                    'status' => 'SCHEDULED',
+                ], 'football-data-uk'),
+                'home' => $home,
+                'away' => $away,
+            ];
+        }
+
+        $events = [];
+        foreach ($matches as $code => $data) {
+            $events['/'.$code.'/'] = [[
+                'id' => 'event-'.$code,
+                'commence_time' => $data['kickoff']->copy()->utc()->toIso8601String(),
+                'home_team' => $data['home'],
+                'away_team' => $data['away'],
+                'bookmakers' => [[
+                    'key' => 'pinnacle',
+                    'title' => 'Pinnacle',
+                    'markets' => [[
+                        'key' => 'h2h',
+                        'last_update' => now()->utc()->toIso8601String(),
+                        'outcomes' => [
+                            ['name' => $data['home'], 'price' => 2.10],
+                            ['name' => 'Draw', 'price' => 3.40],
+                            ['name' => $data['away'], 'price' => 3.30],
+                        ],
+                    ]],
+                ]],
+            ]];
+        }
+
+        Http::fake(function ($request) use ($events) {
+            if (str_contains($request->url(), 'soccer_england_league1/odds')) {
+                return Http::response($events['/EL1/']);
+            }
+            if (str_contains($request->url(), 'soccer_france_ligue_two/odds')) {
+                return Http::response($events['/FL2/']);
+            }
+
+            return Http::response([]);
+        });
+
+        $result = app(TheOddsApiService::class)->sync();
+
+        $this->assertSame(2, $result['matched']);
+        foreach (['EL1', 'FL2'] as $code) {
+            $match = $matches[$code]['match'];
+            $this->assertSame(3, OddsSnapshot::where('match_id', $match->id)->where('source', 'the-odds-api')->count());
+            $this->assertDatabaseHas('odds_snapshots', [
+                'match_id' => $match->id,
+                'selection' => 'HOME',
+                'decimal_odds' => 2.10,
+            ]);
+        }
+    }
+
+    public function test_configured_team_aliases_match_abbreviated_internal_names(): void
+    {
+        config()->set('services.the_odds_api.sports', ['EL1' => 'soccer_england_league1']);
+        config()->set('services.the_odds_api.event_markets', '');
+
+        $kickoff = now('Africa/Douala')->addDay()->setTime(20, 0);
+        $match = app(FootballDataService::class)->ingestMatchRecord([
+            'external_id' => 'odds-api-el1-alias-match',
+            'home_team' => 'Peterboro',
+            'away_team' => 'Burton',
+            'date' => $kickoff->copy()->utc()->toIso8601String(),
+            'league_code' => 'EL1',
+            'league_name' => 'League One',
+            'country' => 'England',
+            'season' => '2026-2027',
+            'status' => 'SCHEDULED',
+        ], 'football-data-uk');
+
+        Http::fake([
+            '*/soccer_england_league1/odds*' => Http::response([[
+                'id' => 'event-el1-alias',
+                'commence_time' => $kickoff->copy()->utc()->toIso8601String(),
+                'home_team' => 'Peterborough United',
+                'away_team' => 'Burton Albion',
+                'bookmakers' => [[
+                    'key' => 'pinnacle',
+                    'title' => 'Pinnacle',
+                    'markets' => [[
+                        'key' => 'h2h',
+                        'last_update' => now()->utc()->toIso8601String(),
+                        'outcomes' => [
+                            ['name' => 'Peterborough United', 'price' => 2.10],
+                            ['name' => 'Draw', 'price' => 3.40],
+                            ['name' => 'Burton Albion', 'price' => 3.30],
+                        ],
+                    ]],
+                ]],
+            ]]),
+            '*' => Http::response([]),
+        ]);
+
+        $result = app(TheOddsApiService::class)->sync();
+
+        $this->assertSame(1, $result['matched']);
+        $this->assertSame(3, OddsSnapshot::where('match_id', $match->id)->where('source', 'the-odds-api')->count());
+    }
+
     public function test_outcome_names_do_not_match_a_different_club_by_substring(): void
     {
         $service = app(TheOddsApiService::class);

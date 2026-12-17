@@ -119,6 +119,193 @@ class CouponBuilderControllerTest extends TestCase
             ->assertSee('Générer le coupon');
     }
 
+    public function test_multiple_regenerations_do_not_hit_heavy_rate_limit_or_session_collision(): void
+    {
+        $date = Carbon::now('Africa/Douala')->startOfDay()->addDay()->toDateString();
+        $kickoff = Carbon::parse($date, 'Africa/Douala')->setTime(15, 0)->utc()->toIso8601String();
+        $quotedAt = Carbon::now('UTC')->toIso8601String();
+
+        $rows = collect(range(1, 3))->flatMap(fn (int $id): array => [
+            [
+                'match_id' => $id,
+                'match_label' => "Équipe {$id}A vs Équipe {$id}B",
+                'league' => 'Ligue de test',
+                'match_date_utc' => $kickoff,
+                'selection' => 'HOME',
+                'selection_label' => "Victoire équipe {$id}A",
+                'market_group' => '1N2',
+                'model_prob' => 0.72,
+                'odds' => 1.24,
+                'odds_source' => 'Bookmaker test',
+                'odds_updated_at' => $quotedAt,
+                'price_basis' => 'bookmaker',
+                'family_calibrated' => true,
+            ],
+            [
+                'match_id' => $id,
+                'match_label' => "Équipe {$id}A vs Équipe {$id}B",
+                'league' => 'Ligue de test',
+                'match_date_utc' => $kickoff,
+                'selection' => 'OVER_1_5',
+                'selection_label' => 'Plus de 1,5 buts',
+                'market_group' => 'Totaux',
+                'model_prob' => 0.70,
+                'odds' => 1.26,
+                'odds_source' => 'Bookmaker test',
+                'odds_updated_at' => $quotedAt,
+                'price_basis' => 'bookmaker',
+                'family_calibrated' => true,
+            ],
+        ])->all();
+
+        $this->mock(ParlayService::class)
+            ->shouldReceive('bookmakerCandidatesForDate')
+            ->times(6)
+            ->andReturn(collect($rows));
+
+        $response = $this->post(route('coupon-builder.generate'), [
+            'target_odds' => '1.90',
+            'max_matches' => 3,
+            'date' => $date,
+        ]);
+        $response->assertRedirect();
+        $page = $this->get($response->headers->get('Location'))->assertOk();
+
+        for ($i = 0; $i < 5; $i++) {
+            preg_match('/name="ticket_signature" value="([a-f0-9]{64})"/', $page->getContent(), $matches);
+            $this->assertNotEmpty($matches[1] ?? null);
+
+            $regen = $this->post(route('coupon-builder.regenerate'), [
+                'target_odds' => '1.90',
+                'max_matches' => 3,
+                'date' => $date,
+                'ticket_signature' => $matches[1],
+            ]);
+            $regen->assertRedirect();
+            $page = $this->get($regen->headers->get('Location'))->assertOk();
+        }
+    }
+
+    public function test_rounding_boundary_allows_product_rounding_to_maximum_odds_and_displays_exact_ceiling(): void
+    {
+        $date = Carbon::now('Africa/Douala')->startOfDay()->addDay()->toDateString();
+        $kickoff = Carbon::parse($date, 'Africa/Douala')->setTime(16, 0)->utc()->toIso8601String();
+        $quotedAt = Carbon::now('UTC')->toIso8601String();
+
+        // 1.45 * 1.45 = 2.1025, qui s'arrondit à 2.10 (dans le plafond de 2.00 * 1.05 = 2.10)
+        $rows = collect([1, 2])->map(fn (int $id): array => [
+            'match_id' => $id,
+            'match_label' => "Équipe {$id}A vs Équipe {$id}B",
+            'league' => 'Ligue de test',
+            'match_date_utc' => $kickoff,
+            'selection' => 'HOME',
+            'selection_label' => "Victoire équipe {$id}A",
+            'market_group' => '1N2',
+            'model_prob' => 0.68,
+            'odds' => 1.45,
+            'odds_source' => 'Bookmaker test',
+            'odds_updated_at' => $quotedAt,
+            'price_basis' => 'bookmaker',
+            'family_calibrated' => true,
+        ])->all();
+
+        $this->mock(ParlayService::class)
+            ->shouldReceive('bookmakerCandidatesForDate')
+            ->once()
+            ->andReturn(collect($rows));
+
+        $generated = $this->post(route('coupon-builder.generate'), [
+            'target_odds' => '2.00',
+            'max_matches' => 2,
+            'date' => $date,
+        ]);
+        $generated->assertRedirect();
+
+        $this->get($generated->headers->get('Location'))
+            ->assertOk()
+            ->assertSee('Maximum autorisé : 2,10.')
+            ->assertSee('2,10');
+
+        // Vérifier aussi que target_odds = 2.10 affiche 2,20 (intdiv(210*105, 100)/100) et non 2,21
+        $this->get(route('coupon-builder.index', ['target_odds' => '2.10', 'max_matches' => 2, 'date' => $date]))
+            ->assertOk()
+            ->assertSee('Maximum autorisé : 2,20.');
+    }
+
+    public function test_tiered_odds_freshness_accepts_36h_odds_and_rejects_over_72h(): void
+    {
+        $date = Carbon::now('Africa/Douala')->startOfDay()->addDay()->toDateString();
+        $kickoff = Carbon::parse($date, 'Africa/Douala')->setTime(18, 0)->utc()->toIso8601String();
+        $hours36Ago = Carbon::now('UTC')->subHours(36)->toIso8601String();
+        $hours80Ago = Carbon::now('UTC')->subHours(80)->toIso8601String();
+
+        $rows = [
+            [
+                'match_id' => 1,
+                'match_label' => 'Équipe 1A vs Équipe 1B',
+                'league' => 'Ligue de test',
+                'match_date_utc' => $kickoff,
+                'selection' => 'HOME',
+                'selection_label' => 'Victoire équipe 1A',
+                'market_group' => '1N2',
+                'model_prob' => 0.72,
+                'odds' => 1.45,
+                'odds_source' => 'Pinnacle',
+                'odds_updated_at' => $hours36Ago,
+                'price_basis' => 'bookmaker',
+                'family_calibrated' => true,
+            ],
+            [
+                'match_id' => 2,
+                'match_label' => 'Équipe 2A vs Équipe 2B',
+                'league' => 'Ligue de test',
+                'match_date_utc' => $kickoff,
+                'selection' => 'HOME',
+                'selection_label' => 'Victoire équipe 2A',
+                'market_group' => '1N2',
+                'model_prob' => 0.72,
+                'odds' => 1.45,
+                'odds_source' => 'Pinnacle',
+                'odds_updated_at' => $hours36Ago,
+                'price_basis' => 'bookmaker',
+                'family_calibrated' => true,
+            ],
+            [
+                'match_id' => 3,
+                'match_label' => 'Équipe 3A vs Équipe 3B',
+                'league' => 'Ligue de test',
+                'match_date_utc' => $kickoff,
+                'selection' => 'HOME',
+                'selection_label' => 'Victoire équipe 3A',
+                'market_group' => '1N2',
+                'model_prob' => 0.90,
+                'odds' => 1.45,
+                'odds_source' => 'Pinnacle',
+                'odds_updated_at' => $hours80Ago,
+                'price_basis' => 'bookmaker',
+                'family_calibrated' => true,
+            ],
+        ];
+
+        $this->mock(ParlayService::class)
+            ->shouldReceive('bookmakerCandidatesForDate')
+            ->once()
+            ->andReturn(collect($rows));
+
+        $generated = $this->post(route('coupon-builder.generate'), [
+            'target_odds' => '2.00',
+            'max_matches' => 2,
+            'date' => $date,
+        ]);
+        $generated->assertRedirect();
+
+        $this->get($generated->headers->get('Location'))
+            ->assertOk()
+            ->assertSee('Équipe 1A vs Équipe 1B')
+            ->assertSee('Équipe 2A vs Équipe 2B')
+            ->assertDontSee('Équipe 3A vs Équipe 3B');
+    }
+
     /** @return array<int, array<string, mixed>> */
     private function candidateRows(string $date): array
     {

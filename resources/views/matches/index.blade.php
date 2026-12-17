@@ -123,6 +123,7 @@
                     @php 
                         $p = $m->officialPrediction; 
                         $mDateWat = $m->match_date_utc->timezone('Africa/Douala');
+                        $pick = $publishedPicks[$m->id] ?? null;
                     @endphp
                     <article data-match-id="{{ $m->id }}" onclick="openMatchModal({{ $m->id }})" class="p-4 space-y-2 hover:bg-panel cursor-pointer transition-colors">
                         <div class="flex items-center justify-between gap-3 text-[11px] text-ink-muted">
@@ -152,6 +153,22 @@
                                 <span class="text-ink-muted text-[11px]">Analyse disponible</span>
                             @endif
                         </div>
+                        @if($pick)
+                            <div onclick="event.stopPropagation()">
+                                <x-add-to-coupon
+                                    :match-id="$m->id"
+                                    :match-label="$m->homeTeam->name.' vs '.$m->awayTeam->name"
+                                    :league="$m->league->name ?? ''"
+                                    :kickoff="$mDateWat->format('d M · H:i').' WAT'"
+                                    :market="$pick['market'] ?? 'Pronostic'"
+                                    :selection="$pick['selection'] ?? 'published'"
+                                    :label="$pick['label'] ?? ''"
+                                    :probability="$pick['probability'] ?? null"
+                                    :odds="$pick['odds'] ?? null"
+                                    compact
+                                />
+                            </div>
+                        @endif
                     </article>
                 @empty
                     <div class="p-8 text-center text-xs text-ink-muted space-y-2">
@@ -180,6 +197,7 @@
                             @php 
                                 $p = $m->officialPrediction;
                                 $mDateWat = $m->match_date_utc->timezone('Africa/Douala');
+                                $pick = $publishedPicks[$m->id] ?? null;
                             @endphp
                             <tr data-match-id="{{ $m->id }}" onclick="openMatchModal({{ $m->id }})" class="hover:bg-panel/90 transition-colors cursor-pointer group">
                                 <td class="py-3.5 px-4 text-ink-muted mono">
@@ -251,9 +269,25 @@
                                     </span>
                                 </td>
                                 <td class="py-3.5 px-4 text-right">
-                                    <button type="button" onclick="event.stopPropagation(); openMatchModal({{ $m->id }})" class="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-element border border-line text-xs font-medium text-bronze hover:border-bronze transition-colors cursor-pointer">
-                                        Analyse →
-                                    </button>
+                                    <div class="inline-flex flex-col items-end gap-1.5">
+                                        <button type="button" onclick="event.stopPropagation(); openMatchModal({{ $m->id }})" class="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-element border border-line text-xs font-medium text-bronze hover:border-bronze transition-colors cursor-pointer">
+                                            Analyse →
+                                        </button>
+                                        @if($pick)
+                                            <x-add-to-coupon
+                                                :match-id="$m->id"
+                                                :match-label="$m->homeTeam->name.' vs '.$m->awayTeam->name"
+                                                :league="$m->league->name ?? ''"
+                                                :kickoff="$mDateWat->format('d M · H:i').' WAT'"
+                                                :market="$pick['market'] ?? 'Pronostic'"
+                                                :selection="$pick['selection'] ?? 'published'"
+                                                :label="$pick['label'] ?? ''"
+                                                :probability="$pick['probability'] ?? null"
+                                                :odds="$pick['odds'] ?? null"
+                                                compact
+                                            />
+                                        @endif
+                                    </div>
                                 </td>
                             </tr>
                         @empty

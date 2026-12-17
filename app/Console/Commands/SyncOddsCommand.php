@@ -13,7 +13,8 @@ class SyncOddsCommand extends Command
                                 {--date-from= : Date de début Y-m-d}
                                 {--date-to= : Date de fin Y-m-d}
                                 {--dry-run : Mesure la couverture sans écrire en base}
-                                {--sport=* : Clé(s) de sport The Odds API à synchroniser (défaut : toutes)}';
+                                {--sport=* : Clé(s) de sport The Odds API à synchroniser (défaut : toutes)}
+                                {--basic : Cotes globales uniquement (h2h, totals, spreads), sans les marchés par événement}';
     protected $description = 'Synchronise les cotes 1N2 réelles depuis The Odds API.';
 
     public function handle(TheOddsApiService $service): int
@@ -31,7 +32,7 @@ class SyncOddsCommand extends Command
 
         try {
             $only = array_values(array_filter((array) $this->option('sport')));
-            $result = $service->sync($this->option('date-from'), $this->option('date-to'), $dryRun, $only ?: null);
+            $result = $service->sync($this->option('date-from'), $this->option('date-to'), $dryRun, $only ?: null, (bool) $this->option('basic'));
 
             if (($result['quota_blocked'] ?? false) === true) {
                 $message = sprintf(

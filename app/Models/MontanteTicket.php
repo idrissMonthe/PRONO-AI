@@ -15,6 +15,7 @@ class MontanteTicket extends Model
     protected $fillable = [
         'date_for',
         'tier',
+        'is_daily',
         'signature',
         'legs_count',
         'combined_odds',
@@ -27,6 +28,7 @@ class MontanteTicket extends Model
 
     protected $casts = [
         'date_for' => 'date',
+        'is_daily' => 'bool',
         'legs_count' => 'int',
         'combined_odds' => 'float',
         'combined_probability' => 'float',
@@ -38,5 +40,15 @@ class MontanteTicket extends Model
     public function tierLabel(): string
     {
         return self::TIERS[$this->tier] ?? $this->tier;
+    }
+
+    public function statusLabel(): string
+    {
+        return match ($this->status) {
+            'WON' => 'Gagné',
+            'LOST' => 'Perdu',
+            'VOID' => 'Remboursé',
+            default => 'En attente',
+        };
     }
 }

@@ -13,9 +13,26 @@ use Illuminate\Support\Collection;
  *
  * Le palier n'est pas décoratif : le règlement réutilise les mêmes règles que
  * les combinés, puis le rapport compare taux de réussite et profit par palier.
+ *
+ * Les jambes réglées servent aussi à l'apprentissage : par famille de marché,
+ * l'écart entre réussite réelle et probabilité annoncée produit un facteur
+ * borné, appliqué aux propositions suivantes (voir legCalibration()).
  */
 class MontanteTicketService
 {
+    /** Échantillon minimal avant de corriger une famille de marché. */
+    public const CALIBRATION_MIN_SAMPLE = 15;
+
+    /** Poids du prior dans le facteur : plus l'échantillon grandit, plus il pèse. */
+    public const CALIBRATION_PRIOR = 20;
+
+    /** Part maximale de l'écart mesuré appliquée. */
+    public const CALIBRATION_MAX_STRENGTH = 0.5;
+
+    /** Bornes du facteur appliqué à la probabilité d'une jambe. */
+    public const CALIBRATION_MIN_FACTOR = 0.80;
+    public const CALIBRATION_MAX_FACTOR = 1.25;
+
     public function __construct(private ParlayResultsService $results) {}
 
     /**
@@ -23,9 +40,13 @@ class MontanteTicketService
      * sélections) n'est écrite qu'une fois : un simple rechargement de page ne
      * crée pas de coupon fictif. Un coupon déjà réglé garde son verdict.
      *
+     * La première proposition d'une journée devient le coupon du jour
+     * (`is_daily`). Une proposition ultérieure reste une alternative mesurée
+     * mais ne remplace pas le coupon affiché tant qu'il n'est pas réglé.
+     *
      * @param  array{selections: array<int, array<string, mixed>>, combined_odds: float, combined_probability: float}  $ticket
      */
-    public function record(Carbon $date, array $ticket, string $tier, string $signature): MontanteTicket
+    public function record(Carbon $date, array $ticket, string $tier, string $signature, bool $isDaily = false): MontanteTicket
     {
         $values = [
             'tier' => $tier,
@@ -43,16 +64,34 @@ class MontanteTicketService
             ->where('signature', $signature)
             ->first();
 
+        $dailyExists = MontanteTicket::query()
+            ->whereDate('date_for', $date->toDateString())
+            ->where('is_daily', true)
+            ->when($existing !== null, fn ($query) => $query->whereKeyNot($existing->id))
+            ->exists();
+
         if ($existing === null) {
             return MontanteTicket::create($values + [
                 'date_for' => $date->toDateString(),
                 'signature' => $signature,
+                'is_daily' => $isDaily || ! $dailyExists,
             ]);
         }
 
+        $values['is_daily'] = $existing->is_daily || ($isDaily && ! $dailyExists);
         $existing->update($values);
 
         return $existing;
+    }
+
+    /** Coupon officiel de la journée, s'il a déjà été proposé. */
+    public function dailyFor(Carbon $date): ?MontanteTicket
+    {
+        return MontanteTicket::query()
+            ->whereDate('date_for', $date->toDateString())
+            ->where('is_daily', true)
+            ->orderByDesc('id')
+            ->first();
     }
 
     /**
@@ -144,6 +183,206 @@ class MontanteTicketService
                 ];
             })
             ->sortKeys();
+    }
+
+    /**
+     * Derniers coupons avec le verdict de chaque jambe, pour dire clairement
+     * si le coupon a réussi ou échoué.
+     *
+     * @return Collection<int, array<string, mixed>>
+     */
+    public function recentTickets(int $limit = 12): Collection
+    {
+        $tickets = MontanteTicket::query()
+            ->orderByDesc('date_for')
+            ->orderByDesc('id')
+            ->limit($limit)
+            ->get();
+
+        if ($tickets->isEmpty()) {
+            return collect();
+        }
+
+        $matchIds = $tickets
+            ->flatMap(fn (MontanteTicket $ticket): array => collect($ticket->selections_json ?? [])
+                ->pluck('match_id')
+                ->filter()
+                ->all())
+            ->unique()
+            ->values()
+            ->all();
+
+        $matches = FootballMatch::query()
+            ->whereIn('id', $matchIds)
+            ->get()
+            ->keyBy('id');
+
+        return $tickets->map(function (MontanteTicket $ticket) use ($matches): array {
+            $legs = collect($ticket->selections_json ?? [])
+                ->filter(fn ($selection): bool => is_array($selection))
+                ->map(function (array $selection) use ($matches): array {
+                    $match = $matches->get((int) ($selection['match_id'] ?? 0));
+                    $outcome = $match
+                        ? $this->results->settle($selection, $match)
+                        : 'PENDING';
+
+                    return [
+                        'match_label' => (string) ($selection['match_label'] ?? 'Match'),
+                        'league' => (string) ($selection['league'] ?? ''),
+                        'selection_label' => (string) ($selection['selection_label'] ?? $selection['selection'] ?? 'Sélection'),
+                        'odds' => is_numeric($selection['odds'] ?? null) ? (float) $selection['odds'] : null,
+                        'score' => $match && $match->home_score !== null && $match->away_score !== null
+                            ? $match->home_score.'–'.$match->away_score
+                            : null,
+                        'outcome' => $outcome,
+                        'outcome_label' => match ($outcome) {
+                            'WON' => 'Gagnée',
+                            'LOST' => 'Perdue',
+                            'VOID' => 'Remboursée',
+                            default => 'En attente',
+                        },
+                    ];
+                })
+                ->values()
+                ->all();
+
+            return [
+                'id' => $ticket->id,
+                'date' => $ticket->date_for?->format('d/m/Y'),
+                'tier' => $ticket->tier,
+                'tier_label' => $ticket->tierLabel(),
+                'is_daily' => (bool) $ticket->is_daily,
+                'odds' => (float) $ticket->combined_odds,
+                'probability' => (float) $ticket->combined_probability,
+                'status' => $ticket->status,
+                'status_label' => $ticket->statusLabel(),
+                'profit_units' => $ticket->profit_units !== null ? (float) $ticket->profit_units : null,
+                'legs' => $legs,
+            ];
+        });
+    }
+
+    /**
+     * Apprentissage par famille de marché à partir des jambes déjà réglées
+     * sur les coupons Montante terminés.
+     *
+     * Le facteur suit la même règle bornée que la calibration des marchés :
+     * prior de 20 observations, force maximale 50 % de l'écart, bornes
+     * 0,80–1,25. Une famille sans échantillon suffisant garde 1,0.
+     *
+     * @return array<string, array{n: int, won: int, lost: int, hit_rate: float|null, mean_probability: float|null, factor: float}>
+     */
+    public function legCalibration(): array
+    {
+        $tickets = MontanteTicket::query()
+            ->whereIn('status', ['WON', 'LOST', 'VOID'])
+            ->get();
+
+        if ($tickets->isEmpty()) {
+            return [];
+        }
+
+        $matchIds = $tickets
+            ->flatMap(fn (MontanteTicket $ticket): array => collect($ticket->selections_json ?? [])
+                ->pluck('match_id')
+                ->filter()
+                ->all())
+            ->unique()
+            ->values()
+            ->all();
+
+        $matches = FootballMatch::query()
+            ->whereIn('id', $matchIds)
+            ->get()
+            ->keyBy('id');
+
+        $totals = [];
+        foreach ($tickets as $ticket) {
+            foreach ($ticket->selections_json ?? [] as $selection) {
+                if (! is_array($selection)) {
+                    continue;
+                }
+                $match = $matches->get((int) ($selection['match_id'] ?? 0));
+                if ($match === null) {
+                    continue;
+                }
+                $outcome = $this->results->settle($selection, $match);
+                if (! in_array($outcome, ['WON', 'LOST'], true)) {
+                    continue;
+                }
+                $family = strtolower(trim((string) ($selection['market_family'] ?? $selection['market_group'] ?? 'autre')));
+                if ($family === '') {
+                    $family = 'autre';
+                }
+                $totals[$family] ??= ['n' => 0, 'won' => 0, 'probability_sum' => 0.0];
+                $totals[$family]['n']++;
+                $totals[$family]['won'] += $outcome === 'WON' ? 1 : 0;
+                $totals[$family]['probability_sum'] += (float) ($selection['model_prob'] ?? 0.0);
+            }
+        }
+
+        $result = [];
+        foreach ($totals as $family => $total) {
+            $n = (int) $total['n'];
+            $won = (int) $total['won'];
+            $meanProbability = $n > 0 ? (float) $total['probability_sum'] / $n : null;
+            $factor = 1.0;
+            if ($n >= self::CALIBRATION_MIN_SAMPLE && $meanProbability !== null && $meanProbability > 0.0) {
+                $observed = $won / $n;
+                $strength = min(self::CALIBRATION_MAX_STRENGTH, $n / ($n + self::CALIBRATION_PRIOR));
+                $raw = 1.0 + $strength * (($observed / $meanProbability) - 1.0);
+                $factor = round(max(self::CALIBRATION_MIN_FACTOR, min(self::CALIBRATION_MAX_FACTOR, $raw)), 4);
+            }
+
+            $result[$family] = [
+                'n' => $n,
+                'won' => $won,
+                'lost' => $n - $won,
+                'hit_rate' => $n > 0 ? $won / $n : null,
+                'mean_probability' => $meanProbability,
+                'factor' => $factor,
+            ];
+        }
+
+        ksort($result);
+
+        return $result;
+    }
+
+    /**
+     * Corrige la probabilité de chaque candidat avec le facteur appris sur
+     * les jambes Montante déjà réglées. Sans échantillon, la valeur ne bouge pas.
+     *
+     * @param  Collection<int, array<string, mixed>>  $candidates
+     * @param  array<string, array<string, mixed>>|null  $calibration  mesure déjà calculée (évite de relire la base)
+     * @return Collection<int, array<string, mixed>>
+     */
+    public function applyCalibration(Collection $candidates, ?array $calibration = null): Collection
+    {
+        if ($candidates->isEmpty()) {
+            return $candidates;
+        }
+
+        $calibration ??= $this->legCalibration();
+
+        return $candidates->map(function (array $candidate) use ($calibration): array {
+            $family = strtolower(trim((string) ($candidate['market_family'] ?? $candidate['market_group'] ?? '')));
+            $factor = (float) ($calibration[$family]['factor'] ?? 1.0);
+            if ($factor === 1.0 || ! is_numeric($candidate['model_prob'] ?? null)) {
+                return $candidate;
+            }
+
+            $candidate['raw_model_prob'] = (float) $candidate['model_prob'];
+            $probability = round(max(0.02, min(0.98, (float) $candidate['model_prob'] * $factor)), 4);
+            $candidate['model_prob'] = $probability;
+            $candidate['model_prob_pct'] = round($probability * 100, 1);
+            if (is_numeric($candidate['odds'] ?? null)) {
+                $candidate['ev_pct'] = round((($probability * (float) $candidate['odds']) - 1.0) * 100, 2);
+                $candidate['fair_odds'] = round(1.0 / max(0.01, $probability), 2);
+            }
+
+            return $candidate;
+        });
     }
 
     /**

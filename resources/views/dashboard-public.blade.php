@@ -232,7 +232,7 @@
                         // N'afficher qu'une cote attachée à la sélection publiée.
                         $pickOdds = $todayPick['odds'] ?? null;
                     @endphp
-                    <a href="{{ route('matches.show', $match->id) }}" onclick="openMatchModal({{ $match->id }}); return false;" class="pick-card today-card">
+                    <div role="link" tabindex="0" onclick="openMatchModal({{ $match->id }})" onkeydown="if (event.key === 'Enter') openMatchModal({{ $match->id }})" class="pick-card today-card cursor-pointer">
                         <div class="pick-card-top">
                             <span>{{ $match->league->name ?? 'Football' }}</span>
                             <span>{{ $kickoff->format('H:i') }} WAT · {{ $kickoff->translatedFormat('d M') }}</span>
@@ -299,7 +299,23 @@
                             <span class="reliability">{{ $todayPick['market'] ?? ($pred ? 'Probabilités 1N2' : ($match->status === 'FINISHED' ? 'Aucun pronostic pré-match' : ($kickoffPassed ? 'Statut live à confirmer' : 'Pronostic en attente'))) }}</span>
                             <span class="score-pill">Aujourd’hui</span>
                         </div>
-                    </a>
+                        @if($todayPick)
+                            <div class="pt-1">
+                                <x-add-to-coupon
+                                    :match-id="$match->id"
+                                    :match-label="$match->homeTeam->name.' vs '.$match->awayTeam->name"
+                                    :league="$match->league->name ?? 'Football'"
+                                    :kickoff="$kickoff->format('d M · H:i').' WAT'"
+                                    :market="$todayPick['market_key'] ?? ($todayPick['market'] ?? 'Pronostic')"
+                                    :selection="$todayPick['selection_key'] ?? ($todayPick['selection'] ?? $todayPick['key'] ?? 'published')"
+                                    :label="$todayPick['label'] ?? ''"
+                                    :probability="$todayPick['prob'] ?? null"
+                                    :odds="$pickOdds"
+                                    compact
+                                />
+                            </div>
+                        @endif
+                    </div>
                 @endforeach
             </div>
         </section>
@@ -322,7 +338,7 @@
                         <div class="pick-grid">
                             @foreach($dailyPicks[$risk] as $pick)
                                 @php $match = $pick['match']; @endphp
-                                <a href="{{ route('matches.show', $match->id) }}" onclick="openMatchModal({{ $match->id }}); return false;" class="pick-card">
+                                <div role="link" tabindex="0" onclick="openMatchModal({{ $match->id }})" onkeydown="if (event.key === 'Enter') openMatchModal({{ $match->id }})" class="pick-card cursor-pointer">
                                     <div class="pick-card-top"><span>{{ $match->league->name ?? 'Football' }}</span><span>{{ $match->match_date_utc->timezone('Africa/Douala')->format('d M · H:i') }}</span></div>
                                     <div class="teams"><strong>{{ $match->homeTeam->name }}</strong><span>vs</span><strong>{{ $match->awayTeam->name }}</strong></div>
                                     <!-- Bloc Pronostic Python -->
@@ -341,7 +357,21 @@
                                     </div>
 
                                     <div class="pick-footer"><span class="reliability">{{ $pick['source'] }} · {{ $pick['market'] }}</span><span class="score-pill">{{ $group['title'] }}</span></div>
-                                </a>
+                                    <div class="pt-1">
+                                        <x-add-to-coupon
+                                            :match-id="$match->id"
+                                            :match-label="$match->homeTeam->name.' vs '.$match->awayTeam->name"
+                                            :league="$match->league->name ?? 'Football'"
+                                            :kickoff="$match->match_date_utc->timezone('Africa/Douala')->format('d M · H:i').' WAT'"
+                                            :market="$pick['market_key'] ?? ($pick['market'] ?? 'Marché')"
+                                            :selection="$pick['selection_key'] ?? ($pick['key'] ?? ($pick['market'] ?? 'pick'))"
+                                            :label="$pick['label'] ?? ''"
+                                            :probability="$pick['prob'] ?? null"
+                                            :odds="$pick['odds'] ?? null"
+                                            compact
+                                        />
+                                    </div>
+                                </div>
                             @endforeach
                         </div>
                     </div>

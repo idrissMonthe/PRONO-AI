@@ -83,6 +83,108 @@ chaque ligue (3 par ligue avec `--limit=3`). Le test
 à venir, la résolution des alias d'équipes et l'absence de doublons lors
 d'une seconde exécution.
 
+### Cotes des quatre championnats (déc. 2026)
+
+Les matchs à venir de League One, League Two, Serie B et Ligue 2 n'avaient
+presque aucune cote : un seul match (Crewe – Salford) en avait. Trois causes :
+- les clés de sport `soccer_england_league1`, `soccer_england_league2`,
+  `soccer_italy_serie_b` et `soccer_france_ligue_two` manquaient dans
+  `config/services.php` (`the_odds_api.sports`) ; l'import ne demandait donc
+  jamais ces quatre championnats ;
+- `fixtures.csv` de Football-Data.co.uk ne couvre que quelques jours à
+  l'avance pour `E2`/`E3` et ne publie ni `I2` ni `F2` ;
+- la tâche `oracle:sync-odds` (lundi 08:00) ne relançait pas la génération
+  des pronostics après le relevé, donc les prédictions déjà officielles
+  gardaient des cotes manquantes.
+
+Corrections : les quatre clés de sport sont ajoutées dans
+`config/services.php`, avec une table d'alias d'équipes par ligue
+(`the_odds_api.team_aliases`) pour les noms internes abrégés face aux noms
+complets de The Odds API (ex. `Burton Albion` → `Burton`, `Stade de Reims`
+→ `Reims`). La tâche planifiée `oracle:sync-odds` enchaîne maintenant
+`oracle:generate-predictions`. La cadence reste hebdomadaire
+(plan gratuit : 500 crédits/mois, un passage coûte jusqu'à ~85 crédits).
+Pour un relevé ciblé sans toucher aux autres ligues :
+`php artisan oracle:sync-odds --sport=soccer_england_league1
+--sport=soccer_england_league2 --sport=soccer_italy_serie_b
+--sport=soccer_france_ligue_two`. Le test
+`TheOddsApiSyncTest::test_added_leagues_have_their_odds_api_sport_key` et
+`test_league_one_and_ligue_two_events_store_real_odds` vérifient les clés et
+l'enregistrement des cotes. Une synchronisation réelle ciblée le 16/12/2026 a
+reçu 35 événements et en a rapproché 33 (EL1 12 matchs avec cotes, EL2 11,
+SB 10 ; FL2 n'a aucun événement pendant la trêve). Un match EL2
+(Colchester – Fleetwood) reste sans cote : TheSportsDB le place le 19/12
+12:30 UTC et The Odds API le 20/12 13:00 UTC, au-delà de la fenêtre de
+rapprochement de ±24 h. La génération des pronostics suivante a retiré
+`market_odds_incomplete` pour ces 33 matchs.
+
+### Verdict des combinés « résultat + buts » (déc. 2026)
+
+La fiche match affichait « Verdict non disponible » pour un pronostic publié
+sur `result_total_combo` (famille `combos`), par exemple Zaragoza 0–3
+FC Barcelone avec la sélection `away_win_over_1_5` :
+`PredictionSettlementService::selectionOutcome()` ne traitait pas ce marché et
+renvoyait `null`, donc aucune évaluation `published` n'était créée. Le
+libellé affiché restait aussi la clé anglaise de secours
+(« Away win over 1 5 ») car `MarketNormalizationService` n'avait pas de règle
+pour ces combinés.
+
+Corrections :
+- `selectionOutcome()` règle `combos`, `result_total_combo` et
+  `result_btts_combo` avec `comboHit()` (même règle que la calibration des
+  combinés) et pose « Score final x-y » comme résultat réel ; une sélection
+  inconnue reste sans verdict ;
+- `MarketNormalizationService::getSelectionLabel()` produit les libellés
+  français (« Victoire FC Barcelone + plus de 1,5 but », « Victoire X + les
+  deux marquent ») et `getMarketDisplayName()` nomme les trois marchés.
+
+Les tests `MarketSettlementTest::test_result_total_combo_published_selection_settles_from_the_score`
+et `MarketNormalizationTest::test_formats_french_labels_for_result_and_goals_combos`
+couvrent ces règles.
+
+### Montante : coupon quotidien, verdicts et apprentissage (déc. 2026)
+
+La page `/montante` construisait son coupon à chaque visite, sans commande
+planifiée, et son bassin de jambes ignorait le filtre de validation des
+combinés de la page principale : elle pouvait proposer un match dont le
+pronostic avait été refusé par la revue, et des marchés différents du
+pronostic publié affiché sur l'accueil. Les coupons n'étaient réglés que par
+une tâche quotidienne à 00:30, et leurs résultats ne servaient à aucune
+correction des propositions suivantes.
+
+Corrections :
+- `ParlayService::bookmakerCandidatesForDate()` exige maintenant une
+  prédiction validée (`requireValidatedInitialPick = true`), comme les
+  combinés de la page principale ;
+-   `MontanteProposalService` ne retient en priorité que les jambes qui sont
+  exactement le pronostic publié du match (même marché, même sélection, même
+  ligne) et reprend sa probabilité publiée. Le facteur appris par famille est
+  appliqué APRÈS cette reprise : la probabilité publiée n'écrase plus
+  l'apprentissage. Si aucune combinaison n'existe
+  avec ces seules jambes, le bassin complet des marchés cotés est utilisé et
+  la page l'indique (« Sélections hors pronostic publié ») ;
+- `oracle:montante-propose` est planifiée toutes les heures de 06:00 à 22:00
+  (Africa/Douala). La première proposition de la date est enregistrée comme
+  coupon du jour (`montante_tickets.is_daily`) : elle reste affichée toute la
+  journée même sans visite ni nouvelles cotes, et les régénérations
+  manuelles restent des variantes mesurées ;
+- `oracle:montante-performance` passe de quotidienne à toutes les 10 minutes
+  (comme `oracle:settle-parlays`) : la page « Résultats des coupons » dit
+  pour chaque coupon s'il a gagné, perdu ou est remboursé, avec le verdict de
+  chaque sélection, et la commande affiche le même historique ;
+- apprentissage : les jambes des coupons terminés sont agrégées par famille
+  de marché (`MontanteTicketService::legCalibration()`). L'écart entre taux
+  réel et probabilité annoncée donne un facteur borné (0,80–1,25, prior 20,
+  échantillon minimal 15 jambes), appliqué aux propositions suivantes par
+  `applyCalibration()`. Le tableau « Apprentissage par famille de marché » de
+  la page montre l'échantillon, le taux réel, la probabilité annoncée et le
+  facteur. Le modèle global continue son entraînement nocturne
+  (`oracle:train-model`, 23:55).
+
+Migration : `2026_12_16_000001_add_is_daily_to_montante_tickets_table`.
+Tests : `tests/Feature/MontanteTicketTest.php` (coupon du jour, verdicts,
+facteur appris, commande qui ne remplace pas le coupon du jour).
+
 ### Matchs de coupe bloqués en direct (déc. 2026)
 
 Un match de coupe importé pendant qu'il se jouait gardait son statut
@@ -192,17 +294,265 @@ oracle:generate-predictions
 oracle:football-data-competitions --refresh
 oracle:evaluate-prediction-performance
 oracle:generate-parlays
+oracle:montante-propose
+oracle:montante-performance
 oracle:import-openfootball-world --league=championship-2026-27
 oracle:sync-thesportsdb-kickoffs --league=ELC
 ~~~
 
 oracle:football-data-competitions --refresh permet de vérifier le catalogue accessible avant d'activer la découverte internationale. La liste manuelle FOOTBALL_DATA_COMPETITIONS reste toujours le secours et les compétitions de clubs déjà configurées sont conservées.
 
+## Mon coupon personnel (déc. 2026)
+
+Un coupon construit à la main, en plus des combinés automatiques (qui ne sont
+pas remplacés). Il vit entièrement dans le navigateur (localStorage), sans
+compte utilisateur, sans nouvelle table SQL et sans API backend.
+
+### Architecture et fichiers
+
+- `routes/web.php` : `GET /coupon` → `CouponController@index`, nom `coupon.index`.
+- `app/Http/Controllers/CouponController.php` : rend seulement la vue ; le
+  contrôleur ne calcule ni ne stocke le coupon.
+- `resources/views/coupon/index.blade.php` : page compacte « Mon coupon » avec
+  compteur, cote cumulée, liste des sélections, suppression individuelle,
+  bouton « Vider mon coupon » + modale de confirmation (Annuler / Confirmer la
+  suppression), bouton « Ajouter d’autres pronostics » (retour au tableau de
+  bord) et état vide (« Ton coupon est actuellement vide » + « Découvrir les
+  pronostics »).
+- `resources/js/coupon.js` : module JavaScript central, importé par
+  `resources/js/app.js`. Toutes les pages passent par lui : boutons d’ajout,
+  compteur de navigation, page `/coupon`. Exposé aussi sur
+  `window.PronoCoupon` (utilisé par la modale d’analyse).
+- `resources/views/components/add-to-coupon.blade.php` : bouton réutilisable
+  « Ajouter au coupon » (données en attribut `data-coupon-item`).
+- `resources/views/components/coupon-nav-link.blade.php` : lien de navigation
+  avec compteur `data-coupon-count` (en-tête, tiroir mobile et barre latérale).
+- `resources/views/layouts/app.blade.php` : compteur ajouté dans l’en-tête et
+  les deux navigations.
+- `resources/css/app.css` : styles du coupon (badge, bouton d’ajout, lignes
+  compactes, modale de confirmation, toast, adaptation mobile).
+- `app/Services/Odds/PublishedPickOddsResolver.php` : récupère la cote décimale
+  bookmaker réellement enregistrée pour une sélection publiée (1N2, totaux,
+  BTTS, double chance, handicap asiatique, buts par équipe, mi-temps). Sans
+  relevé correspondant, renvoie `null` (jamais de cote inventée).
+- Pages où l’ajout est disponible : tableau de bord (matchs du jour et
+  « Les matchs à surveiller »), liste des matchs (`/matches`, mobile et
+  bureau) et modale d’analyse (pronostic officiel). `MatchController` ajoute
+  aussi `odds`, `odds_source` et `odds_updated_at` au pronostic publié ; le
+  tableau de bord attache la cote bookmaker réelle aux sélections de catégorie
+  quand elle existe.
+
+### Stockage local
+
+- Clé versionnée : `pronoia.coupon.v1`, structure
+  `{ version: 1, updatedAt, items: [...] }`.
+- Chaque sélection : `key` (`matchId|market|selection` canonique), `matchId`,
+  `matchLabel`, `league`, `kickoff`, `market`, `selection`, `label`,
+  `probability`, `odds`, `addedAt`. La clé normalise le marché et la sélection
+  (minuscules, accents et séparateurs retirés, alias `1N2`/`Résultat 1X2` →
+  `1x2`, `Double chance` → `double_chance`, préfixe `1x2:` retiré de la
+  sélection) pour qu’un même pronostic ajouté depuis le tableau de bord, la
+  liste des matchs ou la modale soit reconnu comme un doublon. Deux marchés
+  différents d’un même match restent deux sélections distinctes.
+- Lecture validée : JSON corrompu, structure inattendue ou champs manquants
+  sont écartés sans erreur. Les anciennes formes (tableau direct ou
+  `{ selections: [...] }`) sont migrées vers la version courante. Si
+  localStorage est indisponible, un stockage en mémoire prend le relais.
+- Le coupon survit aux changements de page, aux actualisations et à la
+  fermeture/réouverture du navigateur. Plusieurs onglets se synchronisent par
+  l’événement `storage` ; le compteur et la page se mettent à jour.
+- Le coupon est indépendant des sessions de génération des combinés
+  (`/coupon-builder`, `/parlays`).
+
+### Règles affichées
+
+- Probabilité = chance estimée (0–1), affichée en pourcentage, jamais comme
+  une cote.
+- Cote individuelle = cote décimale bookmaker (`@1,85`), ou badge « Cote
+  indisponible ».
+- Cote cumulée = produit exact des cotes individuelles (arrondi au centième),
+  uniquement si TOUTES les sélections ont une cote exploitable (nombre fini
+  strictement > 1). Si une seule cote manque ou est invalide (≤ 1, NaN,
+  texte), le produit partiel n’est JAMAIS affiché : la page affiche « Cote
+  cumulée indisponible : une ou plusieurs sélections n’ont pas de cote
+  exploitable. » et indique combien de sélections ont une cote valide.
+- Aucune probabilité combinée n’est calculée (sélections corrélées possibles,
+  notamment deux marchés d’un même match).
+
+### Actions et comportement
+
+- Supprimer une sélection : ligne retirée immédiatement, compteur et cote
+  cumulée recalculés, sauvegarde immédiate.
+- Vider le coupon : modale de confirmation (Annuler / Confirmer la
+  suppression), puis état vide.
+- Ajouter d’autres pronostics : retour à la page principale ; les sélections
+  déjà présentes sont conservées.
+- Confirmation visuelle : toast discret et bouton qui passe à « Dans le
+  coupon ✓ ».
+
+### Tests exécutés
+
+- `npm run test:coupon` (Node `node --test`, `tests/js/coupon.test.mjs`) :
+  12 tests réussis — clé versionnée, ajout/doublon/deux marchés même match,
+  plusieurs matchs, suppression individuelle, produit exact de la cote
+  cumulée, cote manquante ou invalide, séparation probabilité/cote,
+  persistance après réinitialisation, vidage, données corrompues, migration
+  d’ancienne structure, synchronisation `storage` entre onglets.
+- `php vendor/bin/phpunit tests/Feature/CouponPageTest.php tests/Feature/ExampleTest.php tests/Feature/CouponBuilderControllerTest.php` :
+  28 tests, 132 assertions, OK — page `/coupon` et état vide, actions,
+  compteur de navigation, boutons sur le tableau de bord et la liste des
+  matchs, clé `odds` dans les données de modale, `/coupon-builder` et
+  `/parlays` toujours fonctionnels.
+- `npm run build` : build Vite réussi (CSS et JS incluent le module coupon).
+- Correction latente au passage : `MarketCalibrationService::stats()`
+  initialise `$totals = []` avant la boucle (sans évaluations `FINAL`, la
+  variable était indéfinie et faisait échouer le tableau de bord neuf).
+
+### Test navigateur réel (agent-browser, 17 déc. 2026)
+
+Parcours exécuté dans Chrome sur l’application Docker (`http://127.0.0.1:8000`),
+au bureau puis au format mobile 390 × 844 :
+
+- Ajout depuis le tableau de bord (aujourd’hui et sélections par risque),
+  depuis la liste des matchs (mobile et bureau) et depuis la modale d’analyse :
+  compteur mis à jour partout, toast « Sélection ajoutée au coupon », bouton
+  « Dans le coupon ✓ » désactivé, aucune navigation ni fermeture de modale
+  parasites.
+- Doublons entre pages : Tenerife ou nul ajouté au tableau de bord reste
+  « Dans le coupon ✓ » sur la liste des matchs ; Cadiz et Granada ajoutés
+  depuis la liste et une modale ont produit une clé unique chacun.
+- Cote cumulée : deux sélections à cote réelle (`@1,33` et `@2,10`) →
+  `x2,79` ; avec une sélection sans cote → « Cote cumulée indisponible : une
+  ou plusieurs sélections n’ont pas de cote exploitable. » et « 1 sélection
+  sur 2 dispose d’une cote valide. » (aucun produit partiel affiché).
+- Suppression d’une ligne (cote et compteur recalculés), « Vider mon coupon »
+  avec Annuler (rien ne bouge) puis Confirmer (état vide, compteur 0,
+  `items: []`), persistance après actualisation, « Ajouter d’autres
+  pronostics » (retour à l’accueil, sélections conservées), synchronisation
+  entre deux onglets (suppression dans l’un → compteur et bouton mis à jour
+  dans l’autre).
+- Mobile : tiroir de navigation avec « Mon coupon 3 », page `/coupon` sans
+  débordement horizontal (`scrollWidth = 390`), modale dans l’écran, boutons
+  de confirmation accessibles.
+- Aucune erreur JavaScript relevée pendant le parcours.
+
+### Corrections trouvées pendant le test navigateur
+
+- **Build frontend figé dans le conteneur** : `docker-compose.yml` ne montait
+  pas `public/build`, donc l’image servait un JS/CSS sans le module coupon
+  (`window.PronoCoupon` absent, clics sans effet). Ajout du montage
+  `./public/build:/var/www/html/public/build` sur le service `web` ; après
+  `npm run build` sur l’hôte, le nouveau manifeste est servi immédiatement.
+- **Clés différentes selon la page** : le tableau de bord envoyait le libellé
+  du marché (`Double chance`, `Résultat 1X2`) et les autres pages
+  l’identifiant brut (`double_chance`, `1N2`), ce qui permettait le même
+  pronostic en double et empêchait le bouton « Dans le coupon ✓ » de
+  reconnaître un ajout fait ailleurs. Le tableau de bord transmet désormais
+  le marché et la sélection bruts (`market_key`, `selection_key`) et
+  `coupon.js` normalise la clé ; l’ancienne clé `1x2:home` est ramenée à
+  `home` pour migrer les sélections déjà enregistrées.
+
+### Points restants
+
+- Certains marchés n’ont aucun relevé bookmaker dans la base (ex. double
+  chance de certains matchs de coupe) : leur sélection s’ajoute avec « Cote
+  indisponible », et la cote cumulée reste indisponible tant que ce prix
+  manque.
+
+## Couverture Conference League et Taça de Portugal (déc. 2026)
+
+### Pourquoi aucune proposition Montante le 17/12/2026
+
+- La base ne contenait aucun match de Conference League ni de Taça de
+  Portugal : seulement 5 matchs (Copa del Rey, League Two) sur la journée.
+- `API_FOOTBALL_KEY` est sur le plan gratuit : toutes les requêtes de saison
+  courante sont refusées (`Free plans do not have access to this season, try
+  from 2022 to 2024`). Le catalogue API-Football est donc vide.
+- `football-data.org` (abonnement gratuit) n’expose ni la Conference League
+  ni la Taça de Portugal.
+- The Odds API expose bien `soccer_uefa_europa_conference_league` (18 matchs
+  le 17/12), mais la clé de sport n’était pas dans `config/services.php`,
+  donc aucun match de Conference League n’était créé ni coté.
+- TheSportsDB ne publie qu’un seul des deux matchs de Taça de Portugal du
+  jour ; The Odds API ne couvre pas cette coupe.
+
+Sans cotes bookmaker récentes pour au moins deux matchs distincts, la
+Montante refusait à juste titre d’inventer un prix.
+
+### Ce qui est branché
+
+- **Conference League (UECL)** : clé de sport The Odds API
+  `soccer_uefa_europa_conference_league` (`UECL`) et compétition
+  `UEFA Conference League` dans `config/services.php`. Le sync crée les
+  matchs manquants et stocke les cotes réelles (1N2, totaux, handicap,
+  double chance, BTTS, mi-temps).
+- **Taça de Portugal (TDP)** : nouveau connecteur
+  `app/Services/Import/EspnCupConnector.php` (API scoreboard publique ESPN,
+  sans clé, une requête par journée) et commande
+  `app/Console/Commands/ImportEspnCupsCommand.php`
+  (`oracle:import-espn-cups --cup=TDP`). Configuration dans
+  `config/imports.php` (`espn_cups`, slug `por.taca.portugal`). Les alias
+  ramènent les noms ESPN vers l’équipe interne qui possède l’historique
+  (`Benfica` → `Sport Lisboa e Benfica`, `Tondela` → `CD Tondela`,
+  `FC Porto` → `FC Porto`) pour éviter un doublon d’équipe sans passé.
+- Source `espn` ajoutée aux listes de sources prédictibles
+  (`GeneratePredictionsCommand`, `FootballDataService`, `ReplayInputs`).
+- **Planification** (`routes/console.php`) :
+  - `oracle:sync-odds --sport=soccer_uefa_europa_conference_league --basic`
+    chaque jour à 11:00 (Africa/Douala), puis régénération des pronostics ;
+    l’option `--basic` limite l’appel à h2h/totals/spreads pour économiser
+    les crédits (les marchés par événement ne sont pris qu’au sync complet
+    du lundi).
+  - `oracle:import-espn-cups --cup=TDP` chaque jour à 05:50, puis
+    régénération des pronostics.
+
+### Résultat réel du 17/12/2026
+
+- Sync ciblé UECL : 18 matchs créés, 123 snapshots de cotes, 0 erreur.
+- Import ESPN Taça : 2 matchs créés (Uniao Leiria vs FC Porto 19:00 UTC,
+  Sport Lisboa e Benfica vs CD Tondela 20:45 UTC).
+- `oracle:generate-predictions` : 18 pronostics publiés en Conference
+  League (5 validés, les autres avec alternative ou données limitées selon
+  les équipes connues du modèle) et 2 en Taça de Portugal.
+- `oracle:montante-propose` : coupon #8 enregistré pour le 17/12, palier
+  élargi — Ajax vs Getafe (Victoire Ajax, 1,45) et Panathinaikos vs
+  Brighton & Hove Albion (Panathinaikos handicap +0,5, 1,99), cote totale
+  2,89. Le palier strict n’était pas atteignable (probabilité minimale
+  stricte non remplie), le palier élargi est signalé sur la page.
+- Vérifié en HTTP : `/montante` affiche Ajax vs Getafe, `/` et
+  `/matches?date_filter=today` affichent les matchs Conference League et
+  Taça de Portugal.
+
+### Tests
+
+- `php vendor/bin/phpunit tests/Feature/EspnCupImportTest.php
+  tests/Feature/TheOddsApiSyncTest.php tests/Feature/MontanteTicketTest.php` :
+  19 tests, 97 assertions, OK (import ESPN simulé, alias d’équipes, date
+  UTC, sync The Odds API, Montante).
+- `php artisan schedule:list` : les deux nouvelles tâches sont planifiées
+  (UECL 11:00, ESPN 05:50 Africa/Douala).
+
+### Limites
+
+- La Taça de Portugal n’a pas de cotes bookmaker dans The Odds API : les
+  pronostics sont générés et affichés, mais ces matchs n’entrent pas dans
+  la Montante (qui exige des cotes bookmaker récentes) ni dans les
+  combinés à cote réelle.
+- Les clubs absents de l’historique du modèle (ex. Uniao Leiria, plusieurs
+  clubs de Conference League) produisent des pronostics à données limitées
+  ou non validés, avec alternative. Le modèle ne fabrique pas d’historique.
+- Le plan gratuit API-Football reste inutilisable pour les saisons
+  courantes ; il ne faut pas compter sur lui sans changement d’abonnement.
+- Les crédits The Odds API sont limités (500/mois) : le sync UECL
+  quotidien `--basic` consomme quelques crédits par jour ; le sync complet
+  du lundi reste le seul à demander les marchés par événement.
+
 ## Tests
 
 ~~~powershell
 pytest -q ai-service/tests
 php artisan test
+npm run test:coupon
 ~~~
 
 Les tests couvrent notamment la convergence réelle de l'optimiseur, la conservation d'un modèle valide après un échec, l'ECE multiclasses et les contrats de synchronisation football-data.org.
