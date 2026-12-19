@@ -1,26 +1,21 @@
 <x-app-layout>
-    <div class="consumer-page space-y-6">
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-line">
-            <div>
-                <div class="flex items-center gap-2">
-                    <h1 class="text-xl font-bold tracking-tight text-ink">{{ $parlay->title }}</h1>
-                    <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-bronze/20 text-bronze border border-bronze/40 mono">
-                        {{ $parlay->risk_level }}
-                    </span>
-                </div>
-                <p class="text-xs text-ink-muted mt-1">
-                    {{ $parlay->selections_count }} sélection(s) · modèle {{ $parlay->model_version }} ·
-                    évalué pour le {{ \Carbon\Carbon::parse($parlay->date_for)->translatedFormat('d F Y') }} (Africa/Douala)
+    <div class="lab-page">
+        <header class="lab-masthead">
+            <div class="lab-masthead-copy">
+                <p class="hm-kicker">Combiné probaliste · Africa/Douala</p>
+                <h1>{{ $parlay->title }} <span class="lab-serif">{{ $parlay->selections_count }} sélection(s) évaluée(s) par le modèle.</span></h1>
+                <p class="lab-deck">
+                    Modèle {{ $parlay->model_version }} · évalué pour le {{ \Carbon\Carbon::parse($parlay->date_for)->translatedFormat('d F Y') }} (Africa/Douala).
+                    @php
+                        $latestOddsStamp = collect($parlay->selections_json ?? [])
+                            ->pluck('odds_updated_at')
+                            ->filter()
+                            ->map(fn ($value) => \Carbon\Carbon::parse($value)->timezone('Africa/Douala'))
+                            ->sortDesc()
+                            ->first();
+                    @endphp
                 </p>
-                @php
-                    $latestOddsStamp = collect($parlay->selections_json ?? [])
-                        ->pluck('odds_updated_at')
-                        ->filter()
-                        ->map(fn ($value) => \Carbon\Carbon::parse($value)->timezone('Africa/Douala'))
-                        ->sortDesc()
-                        ->first();
-                @endphp
-                <p class="text-[11px] mt-0.5 mono {{ $latestOddsStamp ? 'text-bronze' : 'text-ink-muted' }}">
+                <p class="lab-kicker-meta" style="margin-top:10px">
                     @if($latestOddsStamp)
                         Cotes relevées à {{ $latestOddsStamp->format('H:i') }} (WAT)
                     @else
@@ -28,74 +23,84 @@
                     @endif
                 </p>
             </div>
-            <a href="{{ route('parlays.index', ['date' => \Carbon\Carbon::parse($parlay->date_for)->toDateString()]) }}"
-               class="px-3 py-2 rounded-md bg-element border border-line hover:border-bronze text-xs font-semibold text-ink mono">
-                ← Retour aux combinés
-            </a>
-        </div>
+            <aside class="lab-masthead-actions">
+                <span class="lab-badge {{ $parlay->risk_level === 'MODERE' ? 'is-ok' : ($parlay->risk_level === 'EQUILIBRE' ? 'is-warn' : 'is-bad') }}">{{ $parlay->risk_level }}</span>
+                <a href="{{ route('parlays.index', ['date' => \Carbon\Carbon::parse($parlay->date_for)->toDateString()]) }}" class="lab-back">← Retour aux combinés</a>
+            </aside>
+        </header>
 
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div class="p-3 rounded bg-card border border-line">
-                <div class="text-[10px] text-ink-muted">Cote totale</div>
-                <div class="text-lg font-extrabold mono text-ink">{{ number_format($parlay->combined_odds, 2) }}</div>
+        <section class="pl-show-stats" aria-label="Métriques du combiné">
+            <div class="pf-card">
+                <span>Cote totale</span>
+                <strong>{{ number_format($parlay->combined_odds, 2) }}</strong>
             </div>
-            <div class="p-3 rounded bg-card border border-line">
-                <div class="text-[10px] text-ink-muted">Chances modèle</div>
-                <div class="text-lg font-extrabold mono text-success">{{ round($parlay->combined_prob * 100, 1) }}%</div>
-                <div class="text-[10px] text-ink-muted">Produit sous hypothèse d'indépendance</div>
+            <div class="pf-card">
+                <span>Chances modèle</span>
+                <strong class="lab-pos">{{ round($parlay->combined_prob * 100, 1) }}%</strong>
+                <small>Produit sous hypothèse d’indépendance</small>
             </div>
-            <div class="p-3 rounded bg-card border border-line">
-                <div class="text-[10px] text-ink-muted">Indice risque</div>
-                <div class="text-lg font-extrabold mono text-bronze">{{ $parlay->risk_score }}/10</div>
+            <div class="pf-card">
+                <span>Indice risque</span>
+                <strong class="lab-ochre">{{ $parlay->risk_score }}/10</strong>
             </div>
-            <div class="p-3 rounded bg-card border border-line">
-                <div class="text-[10px] text-ink-muted">Statut</div>
-                <div class="text-lg font-extrabold mono text-ink">{{ $parlay->status }}</div>
+            <div class="pf-card">
+                <span>Statut</span>
+                <strong>{{ $parlay->status }}</strong>
             </div>
-        </div>
+        </section>
 
-        <div class="space-y-2">
-            <div class="text-xs font-semibold text-ink-muted uppercase tracking-wider mono">Sélections incluses</div>
-            <div class="divide-y divide-line/40 border border-line/60 rounded-md overflow-hidden bg-canvas">
+        <section class="pl-card" aria-labelledby="pl-show-sels-title">
+            <div class="pl-card-head">
+                <div>
+                    <p class="hm-kicker" style="color:var(--hm-ochre-ink)">Composition</p>
+                    <h2 id="pl-show-sels-title" style="margin:8px 0 0; font-family:'Archivo',sans-serif; font-size:clamp(1.3rem,2vw,1.7rem); font-weight:800; letter-spacing:-.035em">Sélections incluses</h2>
+                </div>
+            </div>
+            <ul class="pl-sels">
                 @foreach(($parlay->selections_json ?? []) as $sel)
-                    <div class="p-3 flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
-                        <div class="min-w-0">
-                            <div class="flex items-center gap-2 text-[10px] text-ink-muted mono">
+                    <li class="pl-sel">
+                        <div>
+                            <div class="pl-sel-meta">
                                 <span>{{ $sel['league'] ?? 'Ligue' }}</span>
                                 @if(!empty($sel['match_date_utc']))
                                     <span>·</span>
                                     <span>{{ \Carbon\Carbon::parse($sel['match_date_utc'])->timezone('Africa/Douala')->translatedFormat('d M H:i') }} WAT</span>
                                 @endif
                             </div>
-                            <div class="font-bold text-ink text-sm mt-0.5">{{ $sel['match_label'] ?? 'Rencontre' }}</div>
+                            <strong class="pl-sel-match">{{ $sel['match_label'] ?? 'Rencontre' }}</strong>
                         </div>
-                        <div class="flex flex-wrap items-center gap-4">
+                        <div class="pl-sel-figures">
                             <div>
-                                <div class="text-[10px] text-ink-muted">Sélection</div>
-                                <div class="font-bold text-bronze">{{ $sel['selection_label'] ?? '—' }}</div>
+                                <span>Sélection</span>
+                                <strong class="lab-ochre">{{ $sel['selection_label'] ?? '—' }}</strong>
                             </div>
-                            <div class="mono">
-                                <div class="text-[10px] text-ink-muted">Probabilité modèle</div>
-                                <div class="font-semibold text-ink">{{ $sel['model_prob_pct'] ?? '—' }}%</div>
+                            <div>
+                                <span>Probabilité modèle</span>
+                                <strong>{{ $sel['model_prob_pct'] ?? '—' }}%</strong>
                             </div>
-                            <div class="mono">
-                                <div class="text-[10px] text-ink-muted">{{ ($sel['price_basis'] ?? 'bookmaker') === 'model_fair' ? 'Cote juste modèle' : 'Cote marché' }}</div>
-                                <div class="font-bold text-ink">{{ isset($sel['odds']) ? number_format($sel['odds'], 2) : '—' }}</div>
+                            <div>
+                                <span>{{ ($sel['price_basis'] ?? 'bookmaker') === 'model_fair' ? 'Cote juste modèle' : 'Cote marché' }}</span>
+                                <strong>{{ isset($sel['odds']) ? number_format($sel['odds'], 2) : '—' }}</strong>
                                 @if(!empty($sel['odds_updated_at']))
-                                    <div class="text-[10px] text-ink-muted">relevée {{ \Carbon\Carbon::parse($sel['odds_updated_at'])->timezone('Africa/Douala')->format('d/m H:i') }}</div>
+                                    <small>relevée {{ \Carbon\Carbon::parse($sel['odds_updated_at'])->timezone('Africa/Douala')->format('d/m H:i') }}</small>
                                 @endif
                             </div>
                         </div>
-                    </div>
+                    </li>
                 @endforeach
-            </div>
-        </div>
+            </ul>
+        </section>
 
         @if(!empty($parlay->ai_analysis))
-            <div class="p-3.5 rounded bg-panel border border-line space-y-2">
-                <div class="text-xs font-semibold text-bronze">Analyse du risque — {{ $parlay->ai_model_used }}</div>
-                <div class="text-xs text-ink leading-relaxed whitespace-pre-line">{{ $parlay->ai_analysis }}</div>
-            </div>
+            <section class="lab-panel pl-ai" style="margin:0">
+                <strong>Analyse du risque — {{ $parlay->ai_model_used }}</strong>
+                <p>{{ $parlay->ai_analysis }}</p>
+            </section>
         @endif
+
+        <p class="lab-note">
+            <strong>À retenir</strong>
+            <span>Les scénarios de marchés alternatifs utilisent les probabilités du modèle ; leurs cotes sont théoriques. Aucune issue n’est garantie.</span>
+        </p>
     </div>
 </x-app-layout>

@@ -46,6 +46,12 @@ class SyncApiFootballCommand extends Command
                 $result = $service->syncFixtures($from, $to);
             }
 
+            if (($result['paused'] ?? false) === true) {
+                $this->warn($service->pauseMessage());
+
+                return self::SUCCESS;
+            }
+
             $result['evaluations'] = app(PredictionSettlementService::class)->settleFinishedPredictions();
             SystemAlert::resolve('provider.api-football.unavailable');
             $this->info(sprintf(

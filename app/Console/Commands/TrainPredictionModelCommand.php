@@ -30,12 +30,20 @@ class TrainPredictionModelCommand extends Command
             ->limit(max(5, min(50000, (int) $this->option('limit'))))
             ->get();
 
-        // L'historique 2020-25 des coupes (Copa del Rey, Coppa Italia) est
-        // plus ancien que la fenêtre des matchs récents : il est toujours
-        // ajouté pour que les coupes enrichissent réellement l'entraînement.
+        // L'historique des coupes (Copa del Rey, Coppa Italia, Coupe de France)
+        // est plus ancien que la fenêtre des matchs récents : il est toujours
+        // ajouté pour que les coupes enrichissent réellement l'entraînement,
+        // y compris pour les clubs amateurs sans historique de championnat.
         $historicalCups = $finished()
-            ->where('data_source', 'openfootball-world')
-            ->whereHas('league', fn ($query) => $query->whereIn('code', ['CDR', 'CI']))
+            ->where(function ($query) {
+                $query->where(function ($inner) {
+                    $inner->where('data_source', 'openfootball-world')
+                        ->whereHas('league', fn ($league) => $league->whereIn('code', ['CDR', 'CI']));
+                })->orWhere(function ($inner) {
+                    $inner->where('data_source', 'espn')
+                        ->whereHas('league', fn ($league) => $league->where('code', 'CDF'));
+                });
+            })
             ->get();
 
         $matches = $recent

@@ -376,9 +376,9 @@ return [
 
     /*
     | ESPN scoreboard public (sans clé) : coupes nationales absentes des
-    | autres sources (Taça de Portugal). Les alias ramènent les noms ESPN
-    | vers l'équipe interne qui possède l'historique de résultats, afin que
-    | le modèle travaille sur un club déjà connu (pas un doublon vide).
+    | autres sources (Taça de Portugal, Coupe de France). Les alias ramènent
+    | les noms ESPN vers l'équipe interne qui possède l'historique de résultats,
+    | afin que le modèle travaille sur un club déjà connu (pas un doublon vide).
     */
     'espn_cups' => [
         'enabled' => filter_var(env('ESPN_CUPS_ENABLED', true), FILTER_VALIDATE_BOOL),
@@ -393,6 +393,116 @@ return [
                     'FC Porto' => 'FC Porto',
                     'Benfica' => 'Sport Lisboa e Benfica',
                     'Tondela' => 'CD Tondela',
+                ],
+            ],
+            'UECL' => [
+                'slug' => 'uefa.europa.conf',
+                'name' => 'UEFA Conference League',
+                'country' => 'Europe',
+                'aliases' => [
+                    // Noms publiés par ESPN => équipe interne qui porte
+                    // l'historique et la ligne créée par The Odds API.
+                    'Ajax Amsterdam' => 'Ajax',
+                    'Getafe' => 'Getafe CF',
+                    'AS Monaco' => 'AS Monaco FC',
+                    'Lincoln Red Imps' => 'Lincoln Red Imps FC',
+                    'Atalanta' => 'Atalanta BC',
+                    'Mjällby AIF' => 'Mjällby AIF',
+                    'Borac Banja Luka' => 'FK Borac Banja Luka',
+                    'Braga' => 'Sporting Clube de Braga',
+                    'Egnatia' => 'KF Egnatia',
+                    'CSKA Sofia' => 'PFC CSKA Sofia',
+                    'Sint-Truidense' => 'Sint-Truidense VV',
+                    'FC Nordsjælland' => 'FC Nordsjaelland',
+                    'FC Twente' => "FC Twente '65",
+                    'Kairat Almaty' => 'FC Kairat',
+                    "Inter D'Escaldes" => "Inter Club d'Escaldes",
+                    'AGF' => 'AGF Aarhus',
+                    'Jablonec' => 'FK Jablonec',
+                    'Iberia 1999' => 'FC Iberia 1999',
+                    'KAA Gent' => 'Gent',
+                    'Kauno Zalgiris' => 'FK Kauno Žalgiris',
+                    'Pafos' => 'Pafos FC',
+                    'Heart of Midlothian' => 'Hearts',
+                    'Brighton & Hove Albion' => 'Brighton & Hove Albion FC',
+                    'F.C. København' => 'FC Copenhagen',
+                ],
+            ],
+            'CDF' => [
+                'slug' => 'fra.coupe_de_france',
+                'name' => 'Coupe de France',
+                'country' => 'France',
+                'aliases' => [
+                    // Clubs déjà présents en Ligue 1 / Ligue 2 : le modèle
+                    // réutilise leur historique de championnat.
+                    'Lyon' => 'Olympique Lyonnais',
+                    'Marseille' => 'Olympique de Marseille',
+                    'Paris Saint-Germain' => 'Paris Saint-Germain FC',
+                    'Lille' => 'Lille OSC',
+                    'AS Monaco' => 'AS Monaco FC',
+                    'Nice' => 'OGC Nice',
+                    'Strasbourg' => 'RC Strasbourg Alsace',
+                    'Stade Rennais' => 'Stade Rennais FC 1901',
+                    'Lens' => 'Racing Club de Lens',
+                    'Brest' => 'Stade Brestois 29',
+                    'Toulouse' => 'Toulouse FC',
+                    'Lorient' => 'FC Lorient',
+                    'Angers' => 'Angers SCO',
+                    'Stade de Reims' => 'Reims',
+                    'Clermont Foot' => 'Clermont',
+                    'Saint-Étienne' => 'St Etienne',
+                    'Troyes' => 'ES Troyes AC',
+                    'Le Mans' => 'Le Mans FC',
+                    'Red Star FC 93' => 'Red Star',
+                    'AS Nancy Lorraine' => 'Nancy',
+                    'Rodez Aveyron' => 'Rodez',
+                    'Pau' => 'Pau FC',
+                    'SC Amiens' => 'Amiens',
+                    'Stade Laval' => 'Laval',
+                    'Dijon FCO' => 'Dijon',
+                    'Chamois Niortais FC' => 'Niort',
+                    // Clubs de divisions inférieures : noms harmonisés avec
+                    // The Odds API pour éviter deux fiches pour un même club.
+                    'Chateaubriant' => 'Châteaubriant',
+                    'Versailles 78' => 'FC Versailles',
+                    'Pontarlier' => 'CA Pontarlier',
+                    'Castanet' => 'US Castanet',
+                    'Epinal' => 'SAS Épinal',
+                    'FC Chambly' => 'FC Chambly Oise',
+                    'Pays de Saint-Omer' => 'US Saint-Omer',
+                    'Saint-Omer' => 'US Saint-Omer',
+                    'Saint-Pierre Milizac' => 'La Saint-Pierre Milizac',
+                    'Saint-Pryvé Saint Hilaire' => 'Saint-Pryvé Saint-Hilaire',
+                    "St-Ouen L'Aumone" => "Saint-Ouen-l'Aumône",
+                    'Racing Besancon' => 'Racing Besançon',
+                    'Saint-Brieuc' => 'Stade Briochin',
+                    'Chambéry SF' => 'Chambéry Savoie',
+                    'Lyon-la-Duchere' => 'Lyon-Duchère',
+                ],
+                // Journées déjà jouées relevées sur l'API ESPN (32es de finale
+                // à la finale des saisons 2022-23 à 2025-26, plus les tours
+                // antérieurs de 2026-27). Import ponctuel avec --include-history.
+                'history_dates' => [
+                    '2023-01-06', '2023-01-07', '2023-01-08', '2023-01-14',
+                    '2023-01-20', '2023-01-21', '2023-01-22', '2023-02-08',
+                    '2023-02-09', '2023-02-28', '2023-03-01', '2023-04-05',
+                    '2023-04-06', '2023-04-29',
+                    '2024-01-05', '2024-01-06', '2024-01-07', '2024-01-19',
+                    '2024-01-20', '2024-01-21', '2024-01-24', '2024-02-06',
+                    '2024-02-07', '2024-02-08', '2024-02-27', '2024-02-28',
+                    '2024-02-29', '2024-03-13', '2024-04-02', '2024-04-03',
+                    '2024-05-25',
+                    '2024-12-20', '2024-12-21', '2024-12-22', '2025-01-14',
+                    '2025-01-15', '2025-01-22', '2025-02-04', '2025-02-05',
+                    '2025-02-06', '2025-02-25', '2025-02-26', '2025-04-01',
+                    '2025-04-02', '2025-05-24',
+                    '2025-12-19', '2025-12-20', '2025-12-21', '2026-01-10',
+                    '2026-01-11', '2026-01-13', '2026-02-03', '2026-02-04',
+                    '2026-02-05', '2026-03-03', '2026-03-04', '2026-03-05',
+                    '2026-04-21', '2026-04-22', '2026-05-22',
+                    '2026-11-04', '2026-11-06', '2026-11-12', '2026-11-13',
+                    '2026-11-14', '2026-11-15', '2026-11-27', '2026-11-28',
+                    '2026-11-29',
                 ],
             ],
         ],

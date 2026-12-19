@@ -64,6 +64,17 @@ class MontanteTicketService
             ->where('signature', $signature)
             ->first();
 
+        // Un nouveau coupon du jour remplace l'ancien : une seule proposition
+        // quotidienne doit rester marquée comme telle (notamment si l'ancienne
+        // ne respecte plus le plancher de cote).
+        if ($isDaily) {
+            MontanteTicket::query()
+                ->whereDate('date_for', $date->toDateString())
+                ->where('is_daily', true)
+                ->when($existing !== null, fn ($query) => $query->whereKeyNot($existing->id))
+                ->update(['is_daily' => false]);
+        }
+
         $dailyExists = MontanteTicket::query()
             ->whereDate('date_for', $date->toDateString())
             ->where('is_daily', true)
@@ -90,6 +101,7 @@ class MontanteTicketService
         return MontanteTicket::query()
             ->whereDate('date_for', $date->toDateString())
             ->where('is_daily', true)
+            ->where('combined_odds', '>=', MontanteProposalService::MIN_COMBINED_ODDS)
             ->orderByDesc('id')
             ->first();
     }

@@ -1,0 +1,782 @@
+/* ==========================================================================
+   Page Montante — direction « Carnet de match » (comme Accueil, Matchs, Résultats).
+   Réutilise les variables et l'en-tête de body.matchday (home.css).
+   ========================================================================== */
+
+body.montante-page main.montante-main {
+    background-color: var(--hm-paper);
+    color: var(--hm-ink);
+    padding: 0 clamp(20px, 4.4vw, 64px) 56px;
+    display: block;
+}
+
+body.montante-page main.montante-main > * {
+    width: 100%;
+    max-width: 1320px;
+    margin-left: auto;
+    margin-right: auto;
+}
+
+body.montante-page .mt-page {
+    min-width: 0;
+}
+
+/* ---------- Masthead ---------- */
+
+body.montante-page .mt-masthead {
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) minmax(240px, .6fr);
+    gap: clamp(28px, 4vw, 64px);
+    align-items: end;
+    padding: clamp(34px, 4.8vw, 60px) 0 clamp(24px, 3vw, 36px);
+    border-bottom: 1px solid var(--hm-rule);
+}
+
+body.montante-page .mt-masthead-copy {
+    min-width: 0;
+}
+
+body.montante-page .mt-masthead h1 {
+    margin: 14px 0 16px;
+    font-family: 'Archivo', sans-serif;
+    font-size: clamp(2.6rem, 4.8vw, 4.6rem);
+    font-weight: 800;
+    line-height: .95;
+    letter-spacing: -0.055em;
+    color: var(--hm-ink);
+    text-wrap: balance;
+}
+
+body.montante-page .mt-serif {
+    display: block;
+    margin-top: 8px;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: .44em;
+    font-weight: 500;
+    line-height: 1.08;
+    letter-spacing: -0.02em;
+    color: var(--hm-ink-soft);
+}
+
+body.montante-page .mt-deck {
+    margin: 0;
+    max-width: 62ch;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 16px;
+    line-height: 1.5;
+    letter-spacing: 0;
+    color: var(--hm-ink-soft);
+}
+
+body.montante-page .mt-no-odds {
+    margin-top: 14px;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 13.5px;
+    line-height: 1.45;
+    color: var(--hm-ink-faint);
+}
+
+body.montante-page .mt-meta-list {
+    margin: 0;
+    padding-top: 12px;
+    border-top: 3px solid var(--hm-ink);
+}
+
+body.montante-page .mt-meta-list > div {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--hm-rule-soft);
+}
+
+body.montante-page .mt-meta-list dt {
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 14px;
+    color: var(--hm-ink-soft);
+}
+
+body.montante-page .mt-meta-list dd {
+    margin: 0;
+    text-align: right;
+    color: var(--hm-ink);
+}
+
+body.montante-page .mt-meta-date {
+    font-family: 'Archivo', sans-serif;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    text-transform: capitalize;
+}
+
+body.montante-page .mt-meta-small {
+    font-family: 'Archivo', sans-serif;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--hm-ink-soft);
+}
+
+/* ---------- Onglets de journée ---------- */
+
+body.montante-page .mt-days {
+    display: flex;
+    gap: 26px;
+    padding: 0;
+    border-bottom: 1px solid var(--hm-rule);
+}
+
+body.montante-page .mt-day {
+    display: inline-flex;
+    align-items: center;
+    padding: 14px 0 12px;
+    border-bottom: 2px solid transparent;
+    margin-bottom: -1px;
+    font-family: 'Archivo', sans-serif;
+    font-size: 12.5px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    text-decoration: none;
+    color: var(--hm-ink-faint);
+    transition: color .16s ease, border-color .16s ease;
+}
+
+body.montante-page .mt-day:hover {
+    color: var(--hm-ink);
+}
+
+body.montante-page .mt-day.is-active {
+    color: var(--hm-ink);
+    border-bottom-color: var(--hm-brick);
+}
+
+/* ---------- Encarts d'avertissement ---------- */
+
+body.montante-page .mt-callout {
+    display: grid;
+    grid-template-columns: minmax(0, 240px) minmax(0, 1fr);
+    gap: 8px 32px;
+    align-items: baseline;
+    margin-top: 22px;
+    padding: 16px 20px;
+    border-left: 3px solid var(--hm-ochre);
+    background-color: var(--hm-paper-2);
+}
+
+body.montante-page .mt-callout strong {
+    font-family: 'Archivo', sans-serif;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    color: var(--hm-ochre-ink);
+}
+
+body.montante-page .mt-callout p {
+    margin: 0;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 15px;
+    line-height: 1.45;
+    color: var(--hm-ink-soft);
+}
+
+/* ---------- Coupon : bande vert forêt ---------- */
+
+body.montante-page .mt-ticket {
+    position: relative;
+    margin-top: clamp(28px, 3.4vw, 44px);
+    padding: clamp(26px, 3.4vw, 42px) clamp(22px, 4vw, 46px) clamp(22px, 3vw, 34px);
+    background-color: var(--hm-band);
+    color: var(--hm-cream);
+}
+
+body.montante-page .mt-section-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px 36px;
+    flex-wrap: wrap;
+    padding-bottom: 18px;
+    border-bottom: 1px solid var(--hm-cream-rule);
+}
+
+body.montante-page .mt-section-heading {
+    max-width: 760px;
+    min-width: 0;
+}
+
+body.montante-page .mt-ticket .hm-kicker,
+body.montante-page .mt-history .hm-kicker,
+body.montante-page .mt-empty .hm-kicker {
+    color: var(--hm-ochre-bright);
+}
+
+body.montante-page .mt-section-head h2 {
+    margin: 10px 0 0;
+    font-family: 'Archivo', sans-serif;
+    font-size: clamp(1.7rem, 2.8vw, 2.4rem);
+    font-weight: 800;
+    line-height: 1.04;
+    letter-spacing: -0.045em;
+    color: var(--hm-cream);
+}
+
+body.montante-page .mt-section-deck {
+    margin: 12px 0 0;
+    max-width: 66ch;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 15px;
+    line-height: 1.5;
+    color: var(--hm-cream-soft);
+}
+
+body.montante-page .mt-ticket-prob {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+    text-align: right;
+    white-space: nowrap;
+}
+
+body.montante-page .mt-ticket-prob span {
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 13px;
+    color: var(--hm-cream-soft);
+}
+
+body.montante-page .mt-ticket-prob strong {
+    font-family: 'Archivo', sans-serif;
+    font-size: clamp(1.5rem, 2.4vw, 2rem);
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.03em;
+    color: var(--hm-ochre-bright);
+}
+
+/* Bouton de régénération */
+
+body.montante-page .mt-regenerate {
+    margin: 18px 0 0;
+}
+
+body.montante-page .mt-regen-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 14px;
+    border: 1px solid var(--hm-cream-rule);
+    border-radius: 2px;
+    background-color: transparent;
+    color: var(--hm-cream);
+    font-family: 'Archivo', sans-serif;
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    cursor: pointer;
+    transition: border-color .16s ease, background-color .16s ease, color .16s ease;
+}
+
+body.montante-page .mt-regen-btn span {
+    font-size: 13px;
+    line-height: 1;
+}
+
+body.montante-page .mt-regen-btn:hover {
+    border-color: var(--hm-ochre-bright);
+    background-color: rgba(245, 240, 227, .07);
+    color: var(--hm-ochre-bright);
+}
+
+body.montante-page .mt-regen-btn:focus-visible {
+    outline: 2px solid var(--hm-ochre-bright);
+    outline-offset: 2px;
+}
+
+/* Sélections du coupon */
+
+body.montante-page .mt-selections {
+    list-style: none;
+    margin: 10px 0 0;
+    padding: 0;
+}
+
+body.montante-page .mt-selection {
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 10px 20px;
+    padding: 16px 0;
+    border-bottom: 1px solid rgba(245, 240, 227, .12);
+}
+
+body.montante-page .mt-selection:last-child {
+    border-bottom: 0;
+    padding-bottom: 2px;
+}
+
+body.montante-page .mt-selection-rank {
+    font-family: 'Archivo', sans-serif;
+    font-size: 12px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.04em;
+    color: var(--hm-ochre-bright);
+}
+
+body.montante-page .mt-selection-main {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+}
+
+body.montante-page .mt-selection-match {
+    font-family: 'Archivo', sans-serif;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--hm-cream);
+}
+
+body.montante-page .mt-selection-pick {
+    font-family: 'Archivo', sans-serif;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--hm-cream-soft);
+    overflow-wrap: anywhere;
+}
+
+body.montante-page .mt-selection-meta {
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 12.5px;
+    line-height: 1.35;
+    color: rgba(245, 240, 227, .55);
+}
+
+body.montante-page .mt-selection-prob {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+    text-align: right;
+    white-space: nowrap;
+}
+
+body.montante-page .mt-selection-prob strong {
+    font-family: 'Archivo', sans-serif;
+    font-size: 18px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.025em;
+    color: var(--hm-cream);
+}
+
+body.montante-page .mt-selection-prob span {
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 11.5px;
+    color: var(--hm-cream-soft);
+}
+
+/* ---------- État vide ---------- */
+
+body.montante-page .mt-empty {
+    margin-top: clamp(28px, 3.4vw, 44px);
+    padding: clamp(28px, 3.6vw, 44px) clamp(22px, 4vw, 46px);
+    border: 1px solid var(--hm-rule);
+    background-color: var(--hm-paper-2);
+}
+
+body.montante-page .mt-empty h2 {
+    margin: 12px 0 14px;
+    font-family: 'Archivo', sans-serif;
+    font-size: clamp(1.5rem, 2.4vw, 2rem);
+    font-weight: 800;
+    line-height: 1.06;
+    letter-spacing: -0.04em;
+    color: var(--hm-ink);
+}
+
+body.montante-page .mt-empty p {
+    margin: 0 0 10px;
+    max-width: 66ch;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 15px;
+    line-height: 1.5;
+    color: var(--hm-ink-soft);
+}
+
+body.montante-page .mt-empty .mt-empty-note {
+    padding: 8px 12px;
+    border-left: 3px solid var(--hm-ochre);
+    background-color: color-mix(in srgb, var(--hm-ochre) 10%, transparent);
+    color: var(--hm-ochre-ink);
+    font-size: 14px;
+}
+
+body.montante-page .mt-empty-line {
+    padding: 28px 0;
+    border-bottom: 1px solid var(--hm-rule);
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 14.5px;
+    color: var(--hm-ink-soft);
+}
+
+/* ---------- Historique des coupons ---------- */
+
+body.montante-page .mt-history {
+    margin-top: clamp(36px, 4.5vw, 58px);
+}
+
+body.montante-page .mt-history .mt-section-head {
+    border-bottom-color: var(--hm-rule);
+    padding-bottom: 16px;
+}
+
+body.montante-page .mt-history .mt-section-head h2 {
+    color: var(--hm-ink);
+}
+
+body.montante-page .mt-history .mt-section-deck {
+    color: var(--hm-ink-soft);
+}
+
+body.montante-page .mt-tickets {
+    display: flex;
+    flex-direction: column;
+}
+
+body.montante-page .mt-ticket-row {
+    padding: 18px 0 16px;
+    border-bottom: 1px solid var(--hm-rule);
+}
+
+body.montante-page .mt-ticket-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 24px;
+    flex-wrap: wrap;
+}
+
+body.montante-page .mt-ticket-id {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+body.montante-page .mt-ticket-id strong {
+    font-family: 'Archivo', sans-serif;
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    color: var(--hm-ink);
+}
+
+body.montante-page .mt-ticket-id span {
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 12.5px;
+    color: var(--hm-ink-faint);
+}
+
+body.montante-page .mt-ticket-figures {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    font-family: 'Archivo', sans-serif;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+
+body.montante-page .mt-ticket-odds {
+    font-weight: 600;
+    color: var(--hm-ink-soft);
+}
+
+body.montante-page .mt-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 4px 8px;
+    border: 1px solid var(--hm-rule);
+    border-radius: 2px;
+    font-size: 10.5px;
+    font-weight: 700;
+    line-height: 1.2;
+    color: var(--hm-ink-soft);
+    white-space: nowrap;
+}
+
+body.montante-page .mt-badge.is-win {
+    border-color: color-mix(in srgb, var(--hm-pitch) 50%, transparent);
+    color: var(--hm-pitch-ink);
+}
+
+body.montante-page .mt-badge.is-loss {
+    border-color: color-mix(in srgb, var(--hm-brick) 55%, transparent);
+    color: var(--hm-brick-ink);
+}
+
+body.montante-page .mt-profit {
+    font-weight: 700;
+}
+
+body.montante-page .mt-profit.is-positive,
+body.montante-page .mt-mono.is-positive {
+    color: var(--hm-pitch-ink);
+}
+
+body.montante-page .mt-profit.is-negative,
+body.montante-page .mt-mono.is-negative {
+    color: var(--hm-brick-ink);
+}
+
+body.montante-page .mt-legs {
+    list-style: none;
+    margin: 10px 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+body.montante-page .mt-legs li {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px 20px;
+    font-family: 'Archivo', sans-serif;
+    font-size: 12.5px;
+}
+
+body.montante-page .mt-leg-label {
+    min-width: 0;
+    color: var(--hm-ink-soft);
+    overflow-wrap: anywhere;
+}
+
+body.montante-page .mt-leg-label small {
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 11.5px;
+    color: var(--hm-ink-faint);
+}
+
+body.montante-page .mt-leg-outcome {
+    flex: 0 0 auto;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    color: var(--hm-ink-faint);
+    white-space: nowrap;
+}
+
+body.montante-page .mt-leg-outcome.is-win {
+    color: var(--hm-pitch-ink);
+}
+
+body.montante-page .mt-leg-outcome.is-loss {
+    color: var(--hm-brick-ink);
+}
+
+/* ---------- Calibrage et performance ---------- */
+
+body.montante-page .mt-tables {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: clamp(24px, 3.4vw, 48px);
+    margin-top: clamp(36px, 4.5vw, 58px);
+}
+
+body.montante-page .mt-table-block {
+    min-width: 0;
+}
+
+body.montante-page .mt-table-block > .hm-kicker {
+    color: var(--hm-ochre-ink);
+}
+
+body.montante-page .mt-table-block h2 {
+    margin: 10px 0 0;
+    font-family: 'Archivo', sans-serif;
+    font-size: clamp(1.25rem, 1.8vw, 1.55rem);
+    font-weight: 800;
+    line-height: 1.08;
+    letter-spacing: -0.035em;
+    color: var(--hm-ink);
+}
+
+body.montante-page .mt-table-block .mt-section-deck {
+    color: var(--hm-ink-soft);
+}
+
+body.montante-page .mt-table-wrap {
+    margin-top: 16px;
+    overflow-x: auto;
+    border-top: 2px solid var(--hm-ink);
+}
+
+body.montante-page .mt-table-wrap table {
+    width: 100%;
+    min-width: 460px;
+    border-collapse: collapse;
+    font-family: 'Archivo', sans-serif;
+    font-size: 12.5px;
+}
+
+body.montante-page .mt-table-wrap th {
+    padding: 9px 12px 8px 0;
+    text-align: left;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--hm-ink-faint);
+    border-bottom: 1px solid var(--hm-rule);
+    white-space: nowrap;
+}
+
+body.montante-page .mt-table-wrap td {
+    padding: 10px 12px 10px 0;
+    vertical-align: top;
+    border-bottom: 1px solid var(--hm-rule-soft);
+    color: var(--hm-ink);
+}
+
+body.montante-page .mt-strong {
+    font-weight: 700;
+    letter-spacing: -0.01em;
+}
+
+body.montante-page .mt-mono {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+body.montante-page .mt-table-note {
+    margin: 12px 0 0;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 13.5px;
+    line-height: 1.45;
+    color: var(--hm-ink-faint);
+}
+
+/* ---------- Note de responsabilité ---------- */
+
+body.montante-page .mt-responsible {
+    display: flex;
+    gap: 10px 18px;
+    flex-wrap: wrap;
+    align-items: baseline;
+    margin-top: clamp(32px, 4vw, 48px);
+    padding: 16px 0 0;
+    border-top: 1px solid var(--hm-rule);
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--hm-ink-faint);
+}
+
+body.montante-page .mt-responsible strong {
+    font-family: 'Archivo', sans-serif;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--hm-ink-soft);
+    white-space: nowrap;
+}
+
+/* ---------- Responsive ---------- */
+
+@media (max-width: 1000px) {
+    body.montante-page .mt-masthead {
+        grid-template-columns: 1fr;
+        gap: 26px;
+        align-items: start;
+    }
+
+    body.montante-page .mt-meta-list {
+        max-width: 420px;
+    }
+
+    body.montante-page .mt-tables {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 700px) {
+    body.montante-page main.montante-main {
+        padding-left: 18px;
+        padding-right: 18px;
+        padding-bottom: 40px;
+    }
+
+    body.montante-page .mt-masthead {
+        padding-top: 28px;
+        padding-bottom: 24px;
+    }
+
+    body.montante-page .mt-deck {
+        font-size: 15.5px;
+    }
+
+    body.montante-page .mt-callout {
+        grid-template-columns: 1fr;
+        padding: 14px 16px;
+    }
+
+    body.montante-page .mt-ticket {
+        margin-left: -18px;
+        margin-right: -18px;
+        padding: 26px 18px 24px;
+    }
+
+    body.montante-page .mt-ticket-prob {
+        align-items: flex-start;
+        text-align: left;
+    }
+
+    body.montante-page .mt-selection {
+        grid-template-columns: 28px minmax(0, 1fr);
+        row-gap: 8px;
+    }
+
+    body.montante-page .mt-selection-prob {
+        grid-column: 2;
+        align-items: flex-start;
+        flex-direction: row;
+        gap: 8px;
+        text-align: left;
+    }
+
+    body.montante-page .mt-selection-prob strong {
+        font-size: 15px;
+    }
+
+    body.montante-page .mt-ticket-top {
+        align-items: flex-start;
+    }
+
+    body.montante-page .mt-legs li {
+        flex-direction: column;
+        gap: 2px;
+    }
+
+    body.montante-page footer.site-footer {
+        padding: 14px 18px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    body.montante-page *,
+    body.montante-page *::before,
+    body.montante-page *::after {
+        transition-duration: .01ms !important;
+        animation-duration: .01ms !important;
+    }
+}

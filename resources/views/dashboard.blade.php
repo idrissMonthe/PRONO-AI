@@ -228,5 +228,7 @@
     @endif
 
     <!-- Inclusion du Modal d'Analyse (4 Onglets) -->
-    @include('partials.match-modal')
+    @push('modals')
+        @include('partials.match-modal')
+    @endpush
 </x-app-layout>

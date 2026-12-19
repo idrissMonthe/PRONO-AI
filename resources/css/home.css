@@ -1,0 +1,2305 @@
+/* ==========================================================================
+   Page d'accueil — direction « Carnet de match »
+   Papier chaud, encre vert forêt, brique pour les alertes, ocre pour les cotes.
+   Archivo pour les titres et les chiffres, Newsreader pour les textes.
+   Tous les styles sont limités à body.matchday pour ne pas toucher aux
+   autres écrans de l'application.
+   ========================================================================== */
+
+body.matchday {
+    --hm-paper: #F2EDE2;
+    --hm-paper-2: #E9E2D3;
+    --hm-ink: #14251D;
+    --hm-ink-soft: #4F6055;
+    --hm-ink-faint: #77857B;
+    --hm-rule: #C8BFAE;
+    --hm-rule-soft: #DAD2C3;
+    --hm-forest: #132B21;
+    --hm-band: #132B21;
+    --hm-cream: #F5F0E3;
+    --hm-cream-soft: rgba(245, 240, 227, .68);
+    --hm-cream-rule: rgba(245, 240, 227, .16);
+    --hm-ochre: #B5832F;
+    --hm-ochre-bright: #D8AC58;
+    --hm-ochre-ink: #7D5418;
+    --hm-brick: #B44B30;
+    --hm-brick-ink: #A23E27;
+    --hm-pitch: #2B6B4F;
+    --hm-pitch-ink: #1F5A41;
+    --hm-danger: #A23E27;
+    --hm-btn-bg: #14251D;
+    --hm-btn-fg: #F2EDE2;
+    --hm-btn-hover: #2C4B3B;
+
+    background-color: var(--hm-paper);
+    color: var(--hm-ink);
+    font-family: 'Archivo', 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    letter-spacing: -0.012em;
+}
+
+html.dark body.matchday {
+    --hm-paper: #0F1914;
+    --hm-paper-2: #16241C;
+    --hm-ink: #F0EADB;
+    --hm-ink-soft: #A9B5AA;
+    --hm-ink-faint: #7E8D82;
+    --hm-rule: #2C3B32;
+    --hm-rule-soft: #223028;
+    --hm-forest: #0A130F;
+    --hm-band: #14251C;
+    --hm-cream: #F2ECDD;
+    --hm-cream-soft: rgba(242, 236, 221, .68);
+    --hm-cream-rule: rgba(242, 236, 221, .16);
+    --hm-ochre: #C99D4C;
+    --hm-ochre-bright: #D9AE5A;
+    --hm-ochre-ink: #D6AA57;
+    --hm-brick: #DD7A5F;
+    --hm-brick-ink: #E28A71;
+    --hm-pitch: #82B99C;
+    --hm-pitch-ink: #8CC3A6;
+    --hm-danger: #E28A71;
+    --hm-btn-bg: #F0EADB;
+    --hm-btn-fg: #0F1914;
+    --hm-btn-hover: #D9AE5A;
+}
+
+body.matchday #cursor-spotlight {
+    display: none;
+}
+
+/* ---------- En-tête et navigation : cadre vert forêt ---------- */
+
+body.matchday header.site-header {
+    height: 64px;
+    padding: 0 clamp(16px, 2.2vw, 28px);
+    background-color: var(--hm-forest);
+    border-bottom: 1px solid var(--hm-cream-rule);
+    color: var(--hm-cream);
+    gap: 16px;
+}
+
+body.matchday header.site-header .brand-lockup {
+    gap: 10px;
+}
+
+body.matchday header.site-header .brand-seal {
+    width: 34px;
+    height: 34px;
+    border-radius: 2px;
+    border: 1px solid color-mix(in srgb, var(--hm-ochre-bright) 72%, transparent);
+    background-color: transparent;
+    color: var(--hm-ochre-bright);
+    font-family: 'Archivo', sans-serif;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 0;
+}
+
+body.matchday header.site-header .brand-name {
+    font-family: 'Archivo', sans-serif;
+    font-size: 18px;
+    font-weight: 800;
+    letter-spacing: -0.04em;
+    color: var(--hm-cream);
+}
+
+body.matchday header.site-header .brand-ia {
+    color: var(--hm-ochre-bright);
+}
+
+body.matchday header.site-header .header-date {
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 13.5px;
+    font-weight: 400;
+    letter-spacing: 0;
+    color: var(--hm-cream-soft);
+}
+
+body.matchday header.site-header #mobile-menu-toggle,
+body.matchday header.site-header #theme-toggle,
+body.matchday header.site-header a[title="Réglages"],
+body.matchday header.site-header a[title="Mon coupon"] {
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border-radius: 2px;
+    border: 1px solid var(--hm-cream-rule);
+    background-color: transparent;
+    color: var(--hm-cream-soft);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+body.matchday header.site-header #theme-toggle:hover,
+body.matchday header.site-header a[title="Réglages"]:hover,
+body.matchday header.site-header a[title="Mon coupon"]:hover,
+body.matchday header.site-header #mobile-menu-toggle:hover {
+    background-color: rgba(245, 240, 227, .08);
+    border-color: rgba(245, 240, 227, .32);
+    color: var(--hm-cream);
+}
+
+@media (min-width: 1024px) {
+    body.matchday header.site-header #mobile-menu-toggle {
+        display: none;
+    }
+}
+
+body.matchday header.site-header .coupon-nav-badge {
+    position: absolute;
+    top: -6px;
+    right: -6px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 2px;
+    border: 0;
+    background-color: var(--hm-ochre-bright);
+    color: var(--hm-forest);
+    font-family: 'Archivo', sans-serif;
+    font-size: 9px;
+    font-weight: 800;
+    line-height: 1;
+}
+
+body.matchday header.site-header .coupon-nav-badge.is-empty {
+    background-color: transparent;
+    border: 1px solid var(--hm-cream-rule);
+    color: var(--hm-cream-soft);
+}
+
+body.matchday header.site-header a[href*="admin"],
+body.matchday header.site-header form button {
+    font-family: 'Archivo', sans-serif;
+    font-size: 11px;
+    color: var(--hm-cream-soft);
+    border-color: var(--hm-cream-rule);
+    border-radius: 2px;
+    background: transparent;
+}
+
+body.matchday aside.site-nav {
+    width: 224px;
+    padding: 24px 14px 28px;
+    background-color: var(--hm-forest);
+    border-right: 1px solid var(--hm-cream-rule);
+    color: var(--hm-cream);
+}
+
+body.matchday aside.site-nav nav {
+    gap: 2px;
+}
+
+body.matchday aside.site-nav nav a,
+body.matchday #mobile-drawer nav a {
+    border-radius: 2px;
+    border: 0 !important;
+    padding: 11px 12px !important;
+    background-color: transparent !important;
+    color: var(--hm-cream-soft) !important;
+    font-family: 'Archivo', sans-serif;
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: -0.005em;
+    box-shadow: none;
+}
+
+body.matchday aside.site-nav nav a:hover,
+body.matchday #mobile-drawer nav a:hover {
+    background-color: rgba(245, 240, 227, .07) !important;
+    color: var(--hm-cream) !important;
+}
+
+body.matchday aside.site-nav nav a.bg-element,
+body.matchday #mobile-drawer nav a.bg-element {
+    background-color: rgba(245, 240, 227, .10) !important;
+    color: var(--hm-cream) !important;
+    box-shadow: inset 3px 0 0 var(--hm-ochre-bright);
+}
+
+body.matchday aside.site-nav nav a svg,
+body.matchday #mobile-drawer nav a svg {
+    color: var(--hm-ochre-bright);
+    opacity: .85;
+}
+
+body.matchday aside.site-nav nav a.bg-element svg,
+body.matchday #mobile-drawer nav a.bg-element svg {
+    opacity: 1;
+}
+
+body.matchday aside.site-nav .coupon-nav-badge {
+    min-width: 22px;
+    height: 18px;
+    border-radius: 2px;
+    border: 1px solid var(--hm-cream-rule);
+    background-color: transparent;
+    color: var(--hm-cream-soft);
+    font-family: 'Archivo', sans-serif;
+    font-size: 10px;
+    font-weight: 700;
+}
+
+body.matchday aside.site-nav .coupon-nav-badge:not(.is-empty) {
+    border-color: color-mix(in srgb, var(--hm-ochre-bright) 65%, transparent);
+    color: var(--hm-ochre-bright);
+}
+
+body.matchday #mobile-drawer {
+    background-color: var(--hm-forest);
+    border-right: 1px solid var(--hm-cream-rule);
+    border-radius: 0;
+    color: var(--hm-cream);
+    padding: 18px 14px;
+    box-shadow: none;
+}
+
+body.matchday #mobile-drawer nav {
+    gap: 2px;
+}
+
+body.matchday #mobile-drawer .border-line,
+body.matchday #mobile-drawer .border-b {
+    border-color: var(--hm-cream-rule) !important;
+}
+
+body.matchday #mobile-drawer .drawer-seal {
+    border-radius: 2px;
+    border-color: color-mix(in srgb, var(--hm-ochre-bright) 72%, transparent);
+    background-color: transparent;
+    color: var(--hm-ochre-bright);
+    font-family: 'Archivo', sans-serif;
+}
+
+body.matchday #mobile-drawer .drawer-title {
+    color: var(--hm-cream);
+    font-family: 'Archivo', sans-serif;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+}
+
+body.matchday #mobile-drawer .drawer-notice {
+    border-radius: 2px;
+    border-color: var(--hm-cream-rule);
+    background-color: rgba(245, 240, 227, .06);
+    color: var(--hm-cream-soft);
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 12px;
+}
+
+body.matchday #mobile-drawer .drawer-notice .text-ink {
+    color: var(--hm-cream) !important;
+}
+
+body.matchday #mobile-drawer .drawer-notice .bg-success\/20 {
+    border-radius: 2px;
+    background-color: rgba(169, 205, 184, .14);
+    color: #A9CDB8;
+}
+
+body.matchday #mobile-drawer-close {
+    border-radius: 2px;
+    color: var(--hm-cream-soft);
+}
+
+body.matchday #mobile-drawer-close:hover {
+    background-color: rgba(245, 240, 227, .08);
+    color: var(--hm-cream);
+}
+
+/* ---------- Zone principale ---------- */
+
+body.matchday main.home-main {
+    background-color: var(--hm-paper);
+    color: var(--hm-ink);
+    padding: 0 clamp(20px, 4.4vw, 64px) 56px;
+    display: block;
+}
+
+body.matchday main.home-main > * {
+    width: 100%;
+    max-width: 1320px;
+    margin-left: auto;
+    margin-right: auto;
+}
+
+body.matchday main.home-main > .hm-modal-host {
+    max-width: none;
+}
+
+body.matchday main.home-main .bg-success\/15,
+body.matchday main.home-main .bg-danger\/15 {
+    border-radius: 2px;
+}
+
+/* ---------- Typographie et titres de rubrique ---------- */
+
+body.matchday .hm-kicker {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0;
+    font-family: 'Archivo', sans-serif;
+    font-size: 11px;
+    line-height: 1;
+    font-weight: 700;
+    letter-spacing: 0.015em;
+    color: var(--hm-brick-ink);
+}
+
+body.matchday .hm-kicker::before {
+    content: "";
+    width: 20px;
+    height: 2px;
+    background-color: currentColor;
+    flex: 0 0 auto;
+}
+
+body.matchday .hm-section {
+    padding-top: clamp(44px, 5vw, 68px);
+}
+
+body.matchday .hm-section-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 20px 40px;
+    flex-wrap: wrap;
+    padding-bottom: 20px;
+    border-bottom: 1px solid var(--hm-rule);
+}
+
+body.matchday .hm-section-heading {
+    max-width: 780px;
+    min-width: 0;
+}
+
+body.matchday .hm-section-head h2 {
+    margin: 10px 0 0;
+    font-family: 'Archivo', sans-serif;
+    font-size: clamp(1.9rem, 3.2vw, 2.75rem);
+    font-weight: 800;
+    line-height: 1.02;
+    letter-spacing: -0.045em;
+    color: var(--hm-ink);
+}
+
+body.matchday .hm-section-deck {
+    margin: 12px 0 0;
+    max-width: 66ch;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 16.5px;
+    font-weight: 400;
+    line-height: 1.5;
+    letter-spacing: 0;
+    color: var(--hm-ink-soft);
+}
+
+body.matchday .hm-section-aside {
+    display: flex;
+    align-items: center;
+    gap: 14px 20px;
+    flex-wrap: wrap;
+    padding-bottom: 2px;
+}
+
+body.matchday .hm-count {
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 14px;
+    line-height: 1.3;
+    letter-spacing: 0;
+    color: var(--hm-ink-soft);
+    padding: 7px 0;
+    border-top: 1px solid var(--hm-rule);
+    border-bottom: 1px solid var(--hm-rule);
+    white-space: nowrap;
+}
+
+body.matchday .hm-text-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding-bottom: 2px;
+    border-bottom: 1px solid var(--hm-ink);
+    color: var(--hm-ink);
+    font-family: 'Archivo', sans-serif;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1.3;
+    letter-spacing: 0;
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+body.matchday .hm-text-link span {
+    display: inline-block;
+    transition: transform .18s ease;
+}
+
+body.matchday .hm-text-link:hover {
+    color: var(--hm-brick-ink);
+    border-color: var(--hm-brick-ink);
+}
+
+body.matchday .hm-text-link:hover span {
+    transform: translateX(3px);
+}
+
+body.matchday .hm-empty {
+    margin-top: 24px;
+    padding: 28px 24px;
+    border-top: 1px solid var(--hm-rule);
+    border-bottom: 1px solid var(--hm-rule);
+    text-align: center;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 15.5px;
+    line-height: 1.5;
+    color: var(--hm-ink-soft);
+}
+
+body.matchday .hm-empty h3 {
+    margin: 0 0 4px;
+    font-family: 'Archivo', sans-serif;
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--hm-ink);
+}
+
+body.matchday .hm-empty p {
+    margin: 0 auto;
+    max-width: 56ch;
+}
+
+body.matchday .hm-empty .hm-text-link {
+    margin-top: 14px;
+}
+
+/* ---------- Hero éditorial + tableau de bord ---------- */
+
+body.matchday .hm-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(290px, .78fr);
+    gap: clamp(32px, 5vw, 72px);
+    align-items: end;
+    padding: clamp(34px, 4.8vw, 64px) 0 clamp(28px, 3.8vw, 46px);
+}
+
+body.matchday .hm-hero-copy {
+    min-width: 0;
+}
+
+body.matchday .hm-hero h1 {
+    margin: 16px 0 20px;
+    font-family: 'Archivo', sans-serif;
+    font-size: clamp(2.8rem, 5.2vw, 5.2rem);
+    font-weight: 800;
+    line-height: .93;
+    letter-spacing: -0.055em;
+    color: var(--hm-ink);
+    text-wrap: balance;
+}
+
+body.matchday .hm-hero-serif {
+    display: block;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: .95em;
+    font-weight: 500;
+    line-height: 1.02;
+    letter-spacing: -0.035em;
+    color: var(--hm-ink-soft);
+}
+
+body.matchday .hm-hero-deck {
+    margin: 0;
+    max-width: 55ch;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 17.5px;
+    line-height: 1.52;
+    letter-spacing: 0;
+    color: var(--hm-ink-soft);
+}
+
+body.matchday .hm-hero-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 14px 24px;
+    margin-top: 26px;
+}
+
+body.matchday .hm-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 13px 18px;
+    border: 1px solid var(--hm-btn-bg);
+    border-radius: 2px;
+    background-color: var(--hm-btn-bg);
+    color: var(--hm-btn-fg);
+    font-family: 'Archivo', sans-serif;
+    font-size: 12.5px;
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: .005em;
+    text-decoration: none;
+    transition: background-color .18s ease, border-color .18s ease, color .18s ease;
+}
+
+body.matchday .hm-btn:hover {
+    background-color: var(--hm-btn-hover);
+    border-color: var(--hm-btn-hover);
+    color: var(--hm-btn-fg);
+}
+
+body.matchday .hm-btn span {
+    display: inline-block;
+    transition: transform .18s ease;
+}
+
+body.matchday .hm-btn:hover span {
+    transform: translateY(2px);
+}
+
+body.matchday .hm-link-quiet {
+    display: inline-flex;
+    align-items: center;
+    padding-bottom: 3px;
+    border-bottom: 1px solid var(--hm-rule);
+    color: var(--hm-ink-soft);
+    font-family: 'Archivo', sans-serif;
+    font-size: 12px;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+body.matchday .hm-link-quiet:hover {
+    color: var(--hm-ink);
+    border-color: var(--hm-ink);
+}
+
+body.matchday .hm-board {
+    min-width: 0;
+    padding-top: 13px;
+    border-top: 3px solid var(--hm-ink);
+}
+
+body.matchday .hm-board-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--hm-rule);
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 13px;
+    color: var(--hm-ink-soft);
+}
+
+body.matchday .hm-board-head span:first-child::first-letter {
+    text-transform: uppercase;
+}
+
+body.matchday .hm-board-top {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 16px 0 14px;
+    border-bottom: 1px solid var(--hm-rule);
+}
+
+body.matchday .hm-board-label {
+    max-width: 9rem;
+    font-family: 'Archivo', sans-serif;
+    font-size: 11.5px;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--hm-ink-soft);
+}
+
+body.matchday .hm-board-top strong {
+    font-family: 'Archivo', sans-serif;
+    font-size: clamp(3.4rem, 5vw, 4.5rem);
+    font-weight: 800;
+    line-height: .78;
+    letter-spacing: -0.06em;
+    font-variant-numeric: tabular-nums;
+    color: var(--hm-ink);
+}
+
+body.matchday .hm-board-list {
+    margin: 0;
+}
+
+body.matchday .hm-board-list div {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--hm-rule-soft);
+}
+
+body.matchday .hm-board-list dt {
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 14px;
+    color: var(--hm-ink-soft);
+}
+
+body.matchday .hm-board-list dd {
+    margin: 0;
+    font-family: 'Archivo', sans-serif;
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+    color: var(--hm-ink);
+}
+
+body.matchday .hm-board-meta {
+    display: grid;
+    gap: 5px;
+    margin: 14px 0 0;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 12.5px;
+    line-height: 1.35;
+    color: var(--hm-ink-soft);
+}
+
+body.matchday .hm-board-meta p {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    margin: 0;
+}
+
+body.matchday .hm-board-meta strong {
+    font-family: 'Archivo', sans-serif;
+    font-size: 11.5px;
+    font-weight: 600;
+    text-align: right;
+    color: var(--hm-ink);
+}
+
+/* ---------- Alertes et trêve ---------- */
+
+body.matchday .hm-callout {
+    margin-top: 26px;
+    padding: 14px 0 14px 18px;
+    border-left: 2px solid var(--hm-ochre-ink);
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 14.5px;
+    line-height: 1.5;
+    color: var(--hm-ink-soft);
+}
+
+body.matchday .hm-callout strong {
+    font-family: 'Archivo', sans-serif;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--hm-ink);
+}
+
+body.matchday .hm-callout a {
+    display: inline-block;
+    margin-left: 6px;
+    color: var(--hm-ink);
+    font-family: 'Archivo', sans-serif;
+    font-size: 12px;
+    font-weight: 700;
+    text-decoration: none;
+    border-bottom: 1px solid currentColor;
+}
+
+body.matchday .hm-callout--alert {
+    border-color: var(--hm-brick-ink);
+}
+
+body.matchday .hm-alerts {
+    display: grid;
+    gap: 8px;
+    margin-top: 26px;
+}
+
+body.matchday .hm-alerts .hm-callout {
+    margin-top: 0;
+}
+
+/* ---------- Matchs du jour : registre de rencontres ---------- */
+
+body.matchday .hm-fixtures {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 42px;
+}
+
+body.matchday .hm-fixture {
+    display: grid;
+    grid-template-columns: 72px minmax(0, 1fr) 122px;
+    column-gap: 16px;
+    align-items: start;
+    padding: 15px 0 14px;
+    border-bottom: 1px solid var(--hm-rule);
+    cursor: pointer;
+    transition: border-color .16s ease;
+}
+
+body.matchday .hm-fixture--plain {
+    grid-template-columns: 72px minmax(0, 1fr);
+}
+
+body.matchday .hm-fixture:hover {
+    border-bottom-color: var(--hm-ink);
+}
+
+body.matchday .hm-fixture:hover .hm-fixture-time {
+    color: var(--hm-brick-ink);
+}
+
+body.matchday .hm-fixture-time {
+    display: block;
+    font-family: 'Archivo', sans-serif;
+    font-size: 20px;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: -0.03em;
+    font-variant-numeric: tabular-nums;
+    color: var(--hm-ink);
+    transition: color .16s ease;
+}
+
+body.matchday .hm-fixture-league {
+    display: block;
+    margin-top: 6px;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 11.5px;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+    color: var(--hm-ink-soft);
+}
+
+body.matchday .hm-fixture-main {
+    min-width: 0;
+}
+
+body.matchday .hm-fixture-teams {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 3px 7px;
+    margin: 0;
+    font-family: 'Archivo', sans-serif;
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 1.25;
+    letter-spacing: -0.018em;
+    color: var(--hm-ink);
+}
+
+body.matchday .hm-fixture-teams i {
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 12px;
+    font-weight: 400;
+    font-style: normal;
+    color: var(--hm-ink-faint);
+}
+
+body.matchday .hm-fixture-status {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 8px;
+    margin-top: 9px;
+}
+
+body.matchday .hm-fixture-market {
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 12.5px;
+    line-height: 1.3;
+    color: var(--hm-ink-soft);
+}
+
+body.matchday .hm-fixture-pick {
+    font-family: 'Archivo', sans-serif;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.3;
+    letter-spacing: -0.01em;
+    color: var(--hm-pitch-ink);
+}
+
+body.matchday .hm-fixture-flag {
+    flex: 1 0 100%;
+    margin: 0;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 12px;
+    color: var(--hm-ink-soft);
+}
+
+body.matchday .hm-fixture-flag--live {
+    color: var(--hm-brick-ink);
+    font-weight: 600;
+}
+
+body.matchday .hm-one-two {
+    display: flex;
+    gap: 12px;
+    font-family: 'Archivo', sans-serif;
+    font-size: 11.5px;
+    line-height: 1.3;
+    color: var(--hm-ink-soft);
+    font-variant-numeric: tabular-nums;
+}
+
+body.matchday .hm-one-two b {
+    font-weight: 700;
+    color: var(--hm-ink);
+}
+
+body.matchday .hm-fixture-note {
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 12.5px;
+    line-height: 1.35;
+    color: var(--hm-ink-soft);
+}
+
+body.matchday .hm-fixture-side {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 5px;
+    text-align: right;
+    min-width: 0;
+}
+
+body.matchday .hm-prob {
+    font-family: 'Archivo', sans-serif;
+    font-size: 22px;
+    font-weight: 800;
+    line-height: 1;
+    letter-spacing: -0.04em;
+    font-variant-numeric: tabular-nums;
+    color: var(--hm-pitch-ink);
+}
+
+body.matchday .hm-prob small {
+    display: block;
+    margin-top: 4px;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 11px;
+    font-weight: 400;
+    letter-spacing: 0;
+    color: var(--hm-ink-soft);
+}
+
+body.matchday .hm-odds {
+    font-family: 'Archivo', sans-serif;
+    font-size: 11.5px;
+    font-weight: 700;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+    color: var(--hm-ochre-ink);
+}
+
+body.matchday .hm-fixture .coupon-add-btn {
+    width: 100%;
+    margin-top: 2px;
+    padding: 6px 5px;
+    font-size: 10.5px;
+    line-height: 1.15;
+}
+
+/* ---------- Bouton « Ajouter au coupon » sur l'accueil ---------- */
+
+body.matchday .coupon-add-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: 100%;
+    margin-top: 10px;
+    padding: 8px 10px;
+    border: 1px solid var(--hm-ink);
+    border-radius: 2px;
+    background-color: transparent;
+    color: var(--hm-ink);
+    font-family: 'Archivo', sans-serif;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: 0;
+    text-transform: none;
+    cursor: pointer;
+    transition: background-color .16s ease, color .16s ease, border-color .16s ease;
+}
+
+body.matchday .coupon-add-btn:hover {
+    background-color: var(--hm-ink);
+    border-color: var(--hm-ink);
+    color: var(--hm-paper);
+}
+
+body.matchday .coupon-add-btn:active {
+    transform: scale(.985);
+}
+
+body.matchday .coupon-add-btn.is-compact {
+    width: 100%;
+    padding: 8px 10px;
+    font-size: 11px;
+}
+
+body.matchday .coupon-add-btn.is-in-coupon {
+    background-color: transparent;
+    border-color: var(--hm-pitch);
+    color: var(--hm-pitch-ink);
+    cursor: default;
+}
+
+body.matchday .coupon-add-btn:disabled {
+    opacity: .9;
+}
+
+/* ---------- Combinés du jour : bande vert forêt ---------- */
+
+body.matchday .hm-parlays {
+    margin-top: clamp(44px, 5vw, 68px);
+    padding: clamp(30px, 4vw, 50px) clamp(22px, 4vw, 52px) clamp(28px, 3.5vw, 42px);
+    background-color: var(--hm-band);
+    color: var(--hm-cream);
+}
+
+body.matchday .hm-parlays .hm-section-head {
+    border-bottom-color: var(--hm-cream-rule);
+}
+
+body.matchday .hm-parlays .hm-kicker {
+    color: var(--hm-ochre-bright);
+}
+
+body.matchday .hm-parlays .hm-section-head h2 {
+    color: var(--hm-cream);
+}
+
+body.matchday .hm-parlays .hm-section-deck {
+    color: var(--hm-cream-soft);
+}
+
+body.matchday .hm-parlays .hm-text-link {
+    color: var(--hm-cream);
+    border-color: var(--hm-ochre-bright);
+}
+
+body.matchday .hm-parlays .hm-text-link:hover {
+    color: var(--hm-ochre-bright);
+}
+
+body.matchday .hm-parlays [role="note"] {
+    margin: 14px 0 0;
+    padding: 2px 0 2px 14px;
+    max-width: 64ch;
+    border: 0;
+    border-left: 2px solid var(--hm-ochre-bright);
+    border-radius: 0;
+    background: transparent;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--hm-cream-soft);
+}
+
+body.matchday .hm-parlay-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0;
+    margin-top: 26px;
+}
+
+body.matchday .hm-parlay {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding: 2px 28px 4px;
+    border-left: 1px solid var(--hm-cream-rule);
+}
+
+body.matchday .hm-parlay:first-child {
+    padding-left: 0;
+    border-left: 0;
+}
+
+body.matchday .hm-parlay:last-child {
+    padding-right: 0;
+}
+
+body.matchday .hm-parlay-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    font-family: 'Archivo', sans-serif;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.3;
+}
+
+body.matchday .hm-parlay-risk.is-calm {
+    color: #A9CDB8;
+}
+
+body.matchday .hm-parlay-risk.is-balanced {
+    color: var(--hm-ochre-bright);
+}
+
+body.matchday .hm-parlay-risk.is-bold {
+    color: #E3927B;
+}
+
+body.matchday .hm-parlay-odds-label {
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 12.5px;
+    font-weight: 400;
+    letter-spacing: 0;
+    color: var(--hm-cream-soft);
+}
+
+body.matchday .hm-parlay-odds {
+    margin: 10px 0 6px;
+    font-family: 'Archivo', sans-serif;
+    font-size: clamp(2.6rem, 4vw, 3.6rem);
+    font-weight: 800;
+    line-height: .95;
+    letter-spacing: -0.055em;
+    font-variant-numeric: tabular-nums;
+    color: var(--hm-ochre-bright);
+}
+
+body.matchday .hm-parlay h3 {
+    margin: 0 0 14px;
+    min-height: 2.5em;
+    font-family: 'Archivo', sans-serif;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.25;
+    letter-spacing: -0.015em;
+    color: var(--hm-cream);
+}
+
+body.matchday .hm-parlay-metrics {
+    display: flex;
+    gap: 28px;
+    margin: 0 0 14px;
+    padding: 11px 0;
+    border-top: 1px solid var(--hm-cream-rule);
+    border-bottom: 1px solid var(--hm-cream-rule);
+}
+
+body.matchday .hm-parlay-metrics div {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+body.matchday .hm-parlay-metrics dt {
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 12px;
+    color: var(--hm-cream-soft);
+}
+
+body.matchday .hm-parlay-metrics dd {
+    margin: 0;
+    font-family: 'Archivo', sans-serif;
+    font-size: 15px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--hm-cream);
+}
+
+body.matchday .hm-parlay-selections {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    flex: 1;
+}
+
+body.matchday .hm-parlay-selections li {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 9px 0;
+    border-top: 1px solid rgba(245, 240, 227, .10);
+}
+
+body.matchday .hm-parlay-selections li:first-child {
+    border-top: 0;
+    padding-top: 2px;
+}
+
+body.matchday .hm-parlay-selections .sel-match {
+    display: block;
+    font-family: 'Archivo', sans-serif;
+    font-size: 11.5px;
+    line-height: 1.3;
+    color: var(--hm-cream-soft);
+}
+
+body.matchday .hm-parlay-selections .sel-pick {
+    display: block;
+    margin-top: 2px;
+    font-family: 'Archivo', sans-serif;
+    font-size: 12.5px;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--hm-cream);
+}
+
+body.matchday .hm-parlay-selections .sel-num {
+    flex: 0 0 auto;
+    text-align: right;
+    font-family: 'Archivo', sans-serif;
+    font-variant-numeric: tabular-nums;
+}
+
+body.matchday .hm-parlay-selections .sel-odds {
+    display: block;
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.2;
+    color: var(--hm-ochre-bright);
+}
+
+body.matchday .hm-parlay-selections .sel-prob {
+    display: block;
+    margin-top: 3px;
+    font-size: 10.5px;
+    line-height: 1.2;
+    color: var(--hm-cream-soft);
+}
+
+body.matchday .hm-parlay-more {
+    margin: 4px 0 0;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 12.5px;
+    color: var(--hm-cream-soft);
+}
+
+body.matchday .hm-parlay-link {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    margin-top: 18px;
+    padding-top: 14px;
+    border-top: 1px solid var(--hm-cream-rule);
+    color: var(--hm-cream);
+    font-family: 'Archivo', sans-serif;
+    font-size: 12px;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+body.matchday .hm-parlay-link span {
+    color: var(--hm-ochre-bright);
+    transition: transform .18s ease;
+}
+
+body.matchday .hm-parlay-link:hover {
+    color: var(--hm-ochre-bright);
+}
+
+body.matchday .hm-parlay-link:hover span {
+    transform: translateX(4px);
+}
+
+body.matchday .hm-parlay-empty {
+    margin-top: 24px;
+    padding: 24px 0 4px;
+    border-top: 1px solid var(--hm-cream-rule);
+    text-align: center;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 15px;
+    color: var(--hm-cream-soft);
+}
+
+body.matchday .hm-parlay-empty h3 {
+    margin: 0 0 4px;
+    font-family: 'Archivo', sans-serif;
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--hm-cream);
+}
+
+body.matchday .hm-parlay-empty p {
+    margin: 0 auto 12px;
+    max-width: 56ch;
+}
+
+body.matchday .hm-parlay-empty .hm-text-link {
+    color: var(--hm-cream);
+    border-color: var(--hm-ochre-bright);
+}
+
+/* ---------- Écarts de valeur ---------- */
+
+body.matchday .hm-edges-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 0 32px;
+}
+
+body.matchday .hm-edge {
+    display: block;
+    width: 100%;
+    padding: 16px 0 15px;
+    border: 0;
+    border-bottom: 1px solid var(--hm-rule);
+    background: transparent;
+    color: var(--hm-ink);
+    text-align: left;
+    font-family: inherit;
+    cursor: pointer;
+}
+
+body.matchday .hm-edge:hover .hm-edge-title {
+    color: var(--hm-brick-ink);
+}
+
+body.matchday .hm-edge-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+body.matchday .hm-edge-title {
+    font-family: 'Archivo', sans-serif;
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    line-height: 1.3;
+    color: var(--hm-ink);
+    transition: color .16s ease;
+}
+
+body.matchday .hm-edge-class {
+    flex: 0 0 auto;
+    font-family: 'Archivo', sans-serif;
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--hm-pitch-ink);
+}
+
+body.matchday .hm-edge-class.is-balanced {
+    color: var(--hm-ochre-ink);
+}
+
+body.matchday .hm-edge-values {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+    margin-top: 8px;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 12.5px;
+    line-height: 1.35;
+    color: var(--hm-ink-soft);
+}
+
+body.matchday .hm-edge-values strong {
+    font-family: 'Archivo', sans-serif;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--hm-ink);
+    font-variant-numeric: tabular-nums;
+}
+
+body.matchday .hm-edge-values .is-ev {
+    font-family: 'Archivo', sans-serif;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--hm-pitch-ink);
+}
+
+body.matchday .hm-edge-match {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 9px 0 0;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 12.5px;
+    line-height: 1.35;
+    color: var(--hm-ink-soft);
+}
+
+body.matchday .hm-edge-match span:last-child {
+    flex: 0 0 auto;
+    font-family: 'Archivo', sans-serif;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--hm-brick-ink);
+}
+
+/* ---------- Matchs à surveiller : colonnes par niveau de risque ---------- */
+
+body.matchday .hm-watch-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+    gap: 0 36px;
+}
+
+body.matchday .hm-watch-col {
+    min-width: 0;
+    padding-top: 16px;
+    border-top: 2px solid var(--hm-pitch);
+}
+
+body.matchday .hm-watch-col.pick-tier-equilibre {
+    border-top-color: var(--hm-ochre-ink);
+}
+
+body.matchday .hm-watch-col.pick-tier-audacieux {
+    border-top-color: var(--hm-brick-ink);
+}
+
+body.matchday .hm-watch-head {
+    padding-bottom: 14px;
+}
+
+body.matchday .hm-watch-head-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+body.matchday .hm-watch-head h3 {
+    margin: 0;
+    font-family: 'Archivo', sans-serif;
+    font-size: 18px;
+    font-weight: 800;
+    line-height: 1.1;
+    letter-spacing: -0.03em;
+    color: var(--hm-ink);
+}
+
+body.matchday .hm-watch-head span {
+    flex: 0 0 auto;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 12.5px;
+    color: var(--hm-ink-soft);
+    white-space: nowrap;
+}
+
+body.matchday .hm-watch-head p {
+    margin: 5px 0 0;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 13px;
+    line-height: 1.4;
+    color: var(--hm-ink-soft);
+}
+
+body.matchday .hm-watch-item {
+    padding: 15px 0 16px;
+    border-top: 1px solid var(--hm-rule);
+    cursor: pointer;
+}
+
+body.matchday .hm-watch-item:hover .hm-watch-teams strong {
+    color: var(--hm-brick-ink);
+}
+
+body.matchday .hm-watch-meta {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    font-family: 'Archivo', sans-serif;
+    font-size: 10.5px;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--hm-ink-soft);
+}
+
+body.matchday .hm-watch-meta span:first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+body.matchday .hm-watch-meta span:last-child {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+body.matchday .hm-watch-teams {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 3px 7px;
+    margin-top: 7px;
+    font-family: 'Archivo', sans-serif;
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+    color: var(--hm-ink);
+}
+
+body.matchday .hm-watch-teams strong {
+    font-weight: 700;
+    transition: color .16s ease;
+}
+
+body.matchday .hm-watch-teams i {
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 12px;
+    font-weight: 400;
+    font-style: normal;
+    color: var(--hm-ink-faint);
+}
+
+body.matchday .hm-watch-pick {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 11px;
+}
+
+body.matchday .hm-watch-market {
+    display: block;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 11.5px;
+    line-height: 1.25;
+    color: var(--hm-ink-soft);
+}
+
+body.matchday .hm-watch-label {
+    display: block;
+    margin-top: 2px;
+    font-family: 'Archivo', sans-serif;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.3;
+    letter-spacing: -0.01em;
+    color: var(--hm-pitch-ink);
+}
+
+body.matchday .hm-watch-figure {
+    flex: 0 0 auto;
+    text-align: right;
+    font-family: 'Archivo', sans-serif;
+    font-variant-numeric: tabular-nums;
+}
+
+body.matchday .hm-watch-figure strong {
+    display: block;
+    font-size: 21px;
+    font-weight: 800;
+    line-height: 1;
+    letter-spacing: -0.04em;
+    color: var(--hm-ink);
+}
+
+body.matchday .hm-watch-figure span {
+    display: block;
+    margin-top: 3px;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.2;
+    color: var(--hm-ochre-ink);
+}
+
+/* ---------- Calendrier ---------- */
+
+body.matchday .hm-calendar-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 42px;
+}
+
+body.matchday .hm-calendar-row {
+    display: grid;
+    grid-template-columns: 108px minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 14px;
+    padding: 13px 0;
+    border-bottom: 1px solid var(--hm-rule);
+    color: var(--hm-ink);
+    text-decoration: none;
+}
+
+body.matchday .hm-calendar-when {
+    font-family: 'Archivo', sans-serif;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.3;
+    font-variant-numeric: tabular-nums;
+    color: var(--hm-ink-soft);
+    white-space: nowrap;
+}
+
+body.matchday .hm-calendar-teams {
+    font-family: 'Archivo', sans-serif;
+    font-size: 13.5px;
+    font-weight: 600;
+    line-height: 1.3;
+    letter-spacing: -0.015em;
+    overflow-wrap: anywhere;
+    transition: color .16s ease;
+}
+
+body.matchday .hm-calendar-teams i {
+    margin: 0 4px;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 12px;
+    font-weight: 400;
+    font-style: normal;
+    color: var(--hm-ink-faint);
+}
+
+body.matchday .hm-calendar-row:hover .hm-calendar-teams {
+    color: var(--hm-brick-ink);
+}
+
+body.matchday .hm-calendar-league {
+    max-width: 14rem;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 11.5px;
+    line-height: 1.3;
+    text-align: right;
+    color: var(--hm-ink-soft);
+}
+
+/* ---------- En direct ---------- */
+
+body.matchday .hm-live .hm-section-head {
+    border-bottom-color: var(--hm-brick-ink);
+}
+
+body.matchday .hm-live-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 0 28px;
+}
+
+body.matchday .hm-live-item {
+    display: block;
+    padding: 16px 0 18px 14px;
+    border-left: 2px solid var(--hm-brick-ink);
+    margin-top: 18px;
+    color: var(--hm-ink);
+    text-decoration: none;
+}
+
+body.matchday .hm-live-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    font-family: 'Archivo', sans-serif;
+    font-size: 10.5px;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--hm-ink-soft);
+}
+
+body.matchday .hm-live-top span:last-child {
+    color: var(--hm-brick-ink);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+body.matchday .hm-live-score {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 8px;
+    font-family: 'Archivo', sans-serif;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+}
+
+body.matchday .hm-live-score span {
+    font-size: 17px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    color: var(--hm-brick-ink);
+}
+
+body.matchday .hm-live-pick {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 10px;
+}
+
+body.matchday .hm-live-pick strong {
+    font-family: 'Archivo', sans-serif;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--hm-pitch-ink);
+}
+
+body.matchday .hm-live-pick b {
+    flex: 0 0 auto;
+    font-family: 'Archivo', sans-serif;
+    font-size: 19px;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    font-variant-numeric: tabular-nums;
+    color: var(--hm-ink);
+}
+
+body.matchday .hm-live-meta {
+    margin: 8px 0 0;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--hm-ink-soft);
+}
+
+/* ---------- Gros combinés : tables de sélection ---------- */
+
+body.matchday .hm-big-tier {
+    margin-top: 28px;
+}
+
+body.matchday .hm-big-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px 32px;
+    flex-wrap: wrap;
+    padding-bottom: 12px;
+}
+
+body.matchday .hm-big-head h3 {
+    margin: 0;
+    font-family: 'Archivo', sans-serif;
+    font-size: 19px;
+    font-weight: 800;
+    line-height: 1.15;
+    letter-spacing: -0.03em;
+    color: var(--hm-ink);
+}
+
+body.matchday .hm-big-tier.pick-tier-prudent .hm-big-head h3::before,
+body.matchday .hm-big-tier.pick-tier-equilibre .hm-big-head h3::before,
+body.matchday .hm-big-tier.pick-tier-audacieux .hm-big-head h3::before {
+    content: "";
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: 9px;
+    vertical-align: .08em;
+    background-color: var(--hm-pitch);
+}
+
+body.matchday .hm-big-tier.pick-tier-equilibre .hm-big-head h3::before {
+    background-color: var(--hm-ochre-ink);
+}
+
+body.matchday .hm-big-tier.pick-tier-audacieux .hm-big-head h3::before {
+    background-color: var(--hm-brick-ink);
+}
+
+body.matchday .hm-big-sub {
+    margin: 5px 0 0;
+    max-width: 62ch;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 13.5px;
+    line-height: 1.4;
+    color: var(--hm-ink-soft);
+}
+
+body.matchday .hm-big-meta {
+    margin: 0;
+    font-family: 'Archivo', sans-serif;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.45;
+    text-align: right;
+    color: var(--hm-ink-soft);
+    font-variant-numeric: tabular-nums;
+}
+
+body.matchday .hm-big-table {
+    border-top: 2px solid var(--hm-pitch);
+}
+
+body.matchday .hm-big-tier.pick-tier-equilibre .hm-big-table {
+    border-top-color: var(--hm-ochre-ink);
+}
+
+body.matchday .hm-big-tier.pick-tier-audacieux .hm-big-table {
+    border-top-color: var(--hm-brick-ink);
+}
+
+body.matchday .hm-big-labels,
+body.matchday .hm-big-row {
+    display: grid;
+    grid-template-columns: 34px minmax(0, 1.35fr) minmax(0, 1fr) 70px;
+    gap: 16px;
+    align-items: center;
+}
+
+body.matchday .hm-big-labels {
+    padding: 8px 0;
+    border-bottom: 1px solid var(--hm-rule);
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 11.5px;
+    color: var(--hm-ink-soft);
+}
+
+body.matchday .hm-big-labels span:last-child {
+    text-align: right;
+}
+
+body.matchday .hm-big-row {
+    padding: 10px 0;
+    border-bottom: 1px solid var(--hm-rule);
+    color: var(--hm-ink);
+    text-decoration: none;
+    transition: background-color .15s ease;
+}
+
+body.matchday .hm-big-row:hover {
+    background-color: var(--hm-paper-2);
+}
+
+body.matchday .hm-big-rank {
+    font-family: 'Archivo', sans-serif;
+    font-size: 11px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--hm-ochre-ink);
+}
+
+body.matchday .hm-big-match small,
+body.matchday .hm-big-market small {
+    display: block;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 11px;
+    line-height: 1.3;
+    color: var(--hm-ink-soft);
+}
+
+body.matchday .hm-big-match strong,
+body.matchday .hm-big-market strong {
+    display: block;
+    margin-top: 2px;
+    font-family: 'Archivo', sans-serif;
+    font-size: 12.5px;
+    font-weight: 600;
+    line-height: 1.3;
+    letter-spacing: -0.012em;
+    color: var(--hm-ink);
+}
+
+body.matchday .hm-big-match i {
+    margin: 0 3px;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 12px;
+    font-weight: 400;
+    font-style: normal;
+    color: var(--hm-ink-faint);
+}
+
+body.matchday .hm-big-market strong {
+    color: var(--hm-pitch-ink);
+}
+
+body.matchday .hm-big-prob {
+    text-align: right;
+    font-family: 'Archivo', sans-serif;
+    font-size: 16px;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    font-variant-numeric: tabular-nums;
+    color: var(--hm-ink);
+}
+
+body.matchday .hm-big-note {
+    margin: 9px 0 0;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 12.5px;
+    line-height: 1.45;
+    color: var(--hm-ink-soft);
+}
+
+body.matchday .hm-big-empty {
+    margin-top: 0;
+    padding: 18px 0;
+    border-top: 1px solid var(--hm-rule);
+    border-bottom: 1px solid var(--hm-rule);
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 14px;
+    line-height: 1.45;
+    text-align: left;
+    color: var(--hm-ink-soft);
+}
+
+/* ---------- Méthode : cahier sur papier plus soutenu ---------- */
+
+body.matchday .hm-method {
+    display: grid;
+    grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr);
+    gap: clamp(28px, 5vw, 76px);
+    align-items: start;
+    margin-top: clamp(48px, 5.5vw, 76px);
+    padding: clamp(28px, 4vw, 52px);
+    background-color: var(--hm-paper-2);
+}
+
+body.matchday .hm-method-intro h2 {
+    margin: 12px 0 0;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: clamp(2.1rem, 3.8vw, 3.4rem);
+    font-weight: 500;
+    line-height: 1.03;
+    letter-spacing: -0.035em;
+    color: var(--hm-ink);
+}
+
+body.matchday .hm-method-intro h2 span {
+    display: block;
+    color: var(--hm-ink-soft);
+}
+
+body.matchday .hm-steps {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    border-top: 1px solid var(--hm-rule);
+}
+
+body.matchday .hm-steps li {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr);
+    gap: 12px;
+    padding: 16px 0;
+    border-bottom: 1px solid var(--hm-rule);
+}
+
+body.matchday .hm-step-index {
+    padding-top: 4px;
+    font-family: 'Archivo', sans-serif;
+    font-size: 11px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--hm-brick-ink);
+}
+
+body.matchday .hm-steps h3 {
+    margin: 0;
+    font-family: 'Archivo', sans-serif;
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--hm-ink);
+}
+
+body.matchday .hm-steps p {
+    margin: 5px 0 0;
+    max-width: 56ch;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 14.5px;
+    line-height: 1.5;
+    color: var(--hm-ink-soft);
+}
+
+/* ---------- Résultats ---------- */
+
+body.matchday .hm-results-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 42px;
+}
+
+body.matchday .hm-result-row {
+    display: grid;
+    grid-template-columns: 96px minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 14px;
+    padding: 13px 0;
+    border-bottom: 1px solid var(--hm-rule);
+    color: var(--hm-ink);
+    text-decoration: none;
+}
+
+body.matchday .hm-result-league {
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 11.5px;
+    line-height: 1.3;
+    color: var(--hm-ink-soft);
+}
+
+body.matchday .hm-result-score {
+    font-family: 'Archivo', sans-serif;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.35;
+    letter-spacing: -0.012em;
+}
+
+body.matchday .hm-result-score b {
+    display: inline-block;
+    margin: 0 6px;
+    padding: 1px 7px;
+    border-left: 1px solid var(--hm-rule);
+    border-right: 1px solid var(--hm-rule);
+    font-size: 17px;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    font-variant-numeric: tabular-nums;
+    color: var(--hm-ink);
+}
+
+body.matchday .hm-result-date {
+    font-family: 'Archivo', sans-serif;
+    font-size: 10.5px;
+    font-weight: 500;
+    line-height: 1.3;
+    font-variant-numeric: tabular-nums;
+    color: var(--hm-ink-faint);
+    white-space: nowrap;
+}
+
+body.matchday .hm-result-row:hover .hm-result-score {
+    color: var(--hm-brick-ink);
+}
+
+body.matchday .hm-result-row:hover .hm-result-score b {
+    color: var(--hm-brick-ink);
+    border-color: var(--hm-brick-ink);
+}
+
+/* ---------- Note de responsabilité ---------- */
+
+body.matchday .hm-responsible {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    margin-top: clamp(36px, 4vw, 52px);
+    padding-top: 20px;
+    border-top: 2px solid var(--hm-ink);
+}
+
+body.matchday .hm-responsible strong {
+    font-family: 'Archivo', sans-serif;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .01em;
+    color: var(--hm-brick-ink);
+}
+
+body.matchday .hm-responsible span {
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 15px;
+    line-height: 1.5;
+    color: var(--hm-ink-soft);
+}
+
+/* ---------- Pied de page et remontée ---------- */
+
+body.matchday footer.site-footer {
+    background-color: var(--hm-paper);
+    border-top: 1px solid var(--hm-rule);
+    padding: 15px clamp(20px, 4.4vw, 64px);
+    color: var(--hm-ink-soft);
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 12px;
+    letter-spacing: 0;
+}
+
+body.matchday footer.site-footer .text-bronze {
+    font-family: 'Archivo', sans-serif;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--hm-brick-ink);
+}
+
+body.matchday footer.site-footer a {
+    font-family: 'Archivo', sans-serif;
+    font-size: 11px;
+    color: var(--hm-ink-soft);
+}
+
+body.matchday footer.site-footer a:hover {
+    color: var(--hm-ink);
+}
+
+body.matchday #back-to-top {
+    z-index: 35;
+    border-radius: 2px;
+    border-color: var(--hm-ink);
+    background-color: var(--hm-paper);
+    color: var(--hm-ink);
+    box-shadow: none;
+    backdrop-filter: none;
+}
+
+body.matchday #back-to-top:hover {
+    border-color: var(--hm-brick-ink);
+    color: var(--hm-brick-ink);
+}
+
+/* ---------- Adaptations ---------- */
+
+@media (max-width: 1100px) {
+    body.matchday .hm-hero {
+        grid-template-columns: 1fr;
+        gap: 32px;
+        align-items: start;
+    }
+
+    body.matchday .hm-board {
+        max-width: 480px;
+    }
+
+    body.matchday .hm-method {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 900px) {
+    body.matchday aside.site-nav {
+        width: 200px;
+    }
+
+    body.matchday .hm-parlay-grid {
+        grid-template-columns: 1fr;
+        margin-top: 22px;
+    }
+
+    body.matchday .hm-parlay,
+    body.matchday .hm-parlay:first-child,
+    body.matchday .hm-parlay:last-child {
+        padding: 20px 0 16px;
+        border-left: 0;
+        border-top: 1px solid var(--hm-cream-rule);
+    }
+
+    body.matchday .hm-parlay:first-child {
+        padding-top: 0;
+        border-top: 0;
+    }
+
+    body.matchday .hm-parlay h3 {
+        min-height: 0;
+    }
+
+    body.matchday .hm-watch-grid {
+        grid-template-columns: 1fr;
+        gap: 26px;
+    }
+}
+
+@media (max-width: 820px) {
+    body.matchday .hm-fixtures,
+    body.matchday .hm-calendar-grid,
+    body.matchday .hm-results-grid {
+        grid-template-columns: 1fr;
+        column-gap: 0;
+    }
+
+    body.matchday .hm-calendar-league {
+        text-align: left;
+    }
+}
+
+@media (max-width: 700px) {
+    body.matchday header.site-header {
+        height: 58px;
+    }
+
+    body.matchday main.home-main {
+        padding-left: 18px;
+        padding-right: 18px;
+        padding-bottom: 40px;
+    }
+
+    body.matchday .hm-hero {
+        gap: 28px;
+        padding-top: 28px;
+        padding-bottom: 26px;
+    }
+
+    body.matchday .hm-hero h1 {
+        font-size: clamp(2.55rem, 11vw, 3.5rem);
+        margin: 14px 0 16px;
+    }
+
+    body.matchday .hm-hero-deck {
+        font-size: 16px;
+    }
+
+    body.matchday .hm-section {
+        padding-top: 40px;
+    }
+
+    body.matchday .hm-section-head {
+        gap: 14px;
+        padding-bottom: 16px;
+    }
+
+    body.matchday .hm-section-head h2 {
+        font-size: clamp(1.7rem, 7.5vw, 2.1rem);
+    }
+
+    body.matchday .hm-section-deck {
+        font-size: 15px;
+    }
+
+    body.matchday .hm-parlays {
+        margin-left: -18px;
+        margin-right: -18px;
+        padding-left: 18px;
+        padding-right: 18px;
+        padding-top: 30px;
+        padding-bottom: 28px;
+    }
+
+    body.matchday .hm-fixture,
+    body.matchday .hm-fixture--plain {
+        grid-template-columns: minmax(0, 1fr) 102px;
+        gap: 7px 12px;
+        padding: 14px 0 13px;
+    }
+
+    body.matchday .hm-fixture-when {
+        grid-column: 1;
+        grid-row: 1;
+        display: flex;
+        align-items: baseline;
+        gap: 10px;
+        min-width: 0;
+    }
+
+    body.matchday .hm-fixture-time {
+        font-size: 18px;
+        flex: 0 0 auto;
+    }
+
+    body.matchday .hm-fixture-league {
+        margin-top: 0;
+        font-size: 11px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    body.matchday .hm-fixture-main {
+        grid-column: 1;
+        grid-row: 2;
+    }
+
+    body.matchday .hm-fixture-side {
+        grid-column: 2;
+        grid-row: 1 / span 2;
+        align-self: start;
+    }
+
+    body.matchday .hm-fixture--plain .hm-fixture-main {
+        grid-column: 1 / -1;
+    }
+
+    body.matchday .hm-fixture-teams {
+        font-size: 14px;
+    }
+
+    body.matchday .hm-calendar-row {
+        grid-template-columns: 1fr;
+        gap: 3px;
+        padding: 12px 0;
+    }
+
+    body.matchday .hm-big-labels {
+        display: none;
+    }
+
+    body.matchday .hm-big-row {
+        grid-template-columns: 26px minmax(0, 1fr) 54px;
+        row-gap: 4px;
+        padding: 12px 0;
+    }
+
+    body.matchday .hm-big-rank {
+        grid-column: 1;
+        grid-row: 1 / span 2;
+        align-self: start;
+        padding-top: 2px;
+    }
+
+    body.matchday .hm-big-match {
+        grid-column: 2;
+    }
+
+    body.matchday .hm-big-market {
+        grid-column: 2;
+    }
+
+    body.matchday .hm-big-prob {
+        grid-column: 3;
+        grid-row: 1 / span 2;
+        align-self: center;
+        font-size: 15px;
+    }
+
+    body.matchday .hm-big-meta {
+        text-align: left;
+    }
+
+    body.matchday .hm-method {
+        margin-left: -18px;
+        margin-right: -18px;
+        padding: 28px 18px;
+    }
+
+    body.matchday .hm-result-row {
+        grid-template-columns: 1fr auto;
+        gap: 4px 10px;
+    }
+
+    body.matchday .hm-result-league {
+        grid-column: 1 / -1;
+    }
+
+    body.matchday .hm-result-score {
+        grid-column: 1;
+    }
+
+    body.matchday .hm-result-date {
+        grid-column: 2;
+        align-self: baseline;
+    }
+
+    body.matchday .hm-responsible {
+        gap: 6px 12px;
+    }
+
+    body.matchday footer.site-footer {
+        padding: 14px 18px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    body.matchday *,
+    body.matchday *::before,
+    body.matchday *::after {
+        transition-duration: .01ms !important;
+        animation-duration: .01ms !important;
+    }
+}

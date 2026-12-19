@@ -111,6 +111,9 @@ return [
         // compétitions configurées restent toujours prioritaires.
         'discover' => filter_var(env('API_FOOTBALL_DISCOVER', true), FILTER_VALIDATE_BOOL),
         'catalog_cache_minutes' => max(5, (int) env('API_FOOTBALL_CATALOG_CACHE_MINUTES', 1440)),
+        // Un catalogue vide (plan gratuit sans accès aux saisons) met le
+        // fournisseur en pause pour éviter un appel /leagues toutes les 30 min.
+        'empty_catalog_pause_hours' => max(1, (int) env('API_FOOTBALL_EMPTY_CATALOG_PAUSE_HOURS', 24)),
         'max_competitions_per_sync' => max(1, (int) env('API_FOOTBALL_MAX_COMPETITIONS', 12)),
         'max_pages_per_sync' => max(1, (int) env('API_FOOTBALL_MAX_PAGES', 2)),
         'days_ahead' => max(1, (int) env('API_FOOTBALL_DAYS_AHEAD', 14)),
@@ -164,17 +167,23 @@ return [
             // renvoie 422 INVALID_MARKET et ferait échouer la synchronisation.
             explode(',', env('THE_ODDS_API_MARKETS', 'h2h,totals,spreads'))
         ))),
+        // onexbet et marathonbet publient les marchés par événement
+        // (double_chance, btts, team_totals) que pinnacle/bet365/unibet ne
+        // fournissent pas toujours. 5 bookmakers restent dans le même groupe
+        // de facturation (1 à 10 bookmakers = 1 région).
         'bookmakers' => array_values(array_filter(array_map(
             'trim',
-            explode(',', env('THE_ODDS_API_BOOKMAKERS', 'pinnacle,bet365,unibet'))
+            explode(',', env('THE_ODDS_API_BOOKMAKERS', 'pinnacle,bet365,unibet,onexbet,marathonbet'))
         ))),
         // Marchés uniquement disponibles par événement (l'endpoint /odds les refuse).
         // `totals_h1` et `h2h_h1` couvrent les pronostics de mi-temps publiés.
         'event_markets' => env('THE_ODDS_API_EVENT_MARKETS', 'btts,team_totals,double_chance,totals_h1,h2h_h1'),
         // Chaque marché demandé coûte un crédit : on borne le lot.
         'event_market_max_events' => (int) env('THE_ODDS_API_EVENT_MARKET_MAX_EVENTS', 8),
-        // Un run consomme jusqu'à ~73 crédits : en dessous de ce seuil, le sync
-        // est ignoré et une alerte est créée au lieu d'appeler l'API.
+        // Un run complet consomme jusqu'à 91 crédits (51 pour 17 sports × 3
+        // marchés + 40 pour 8 événements × 5 marchés). Le garde-fou exige
+        // `min_remaining_credits + coût estimé du passage` avant tout appel
+        // payant : la réserve de 100 crédits n'est jamais entamée.
         'min_remaining_credits' => (int) env('THE_ODDS_API_MIN_CREDITS', 100),
         'sports' => [
             'PL' => 'soccer_epl',
@@ -201,12 +210,53 @@ return [
             'CDR' => 'soccer_spain_copa_del_rey',
             'DFBP' => 'soccer_germany_dfb_pokal',
             'CI' => 'soccer_italy_coppa_italia',
+            // Coupe de France : clé vérifiée via GET /v4/sports le 17/12/2026
+            // (25 affiches rapprochées, 7 affiches ESPN sans cote).
+            'CDF' => 'soccer_france_coupe_de_france',
         ],
         // Noms publiés par The Odds API => nom interne de l'équipe, par code
         // de ligue. Les noms internes Football-Data.co.uk sont souvent
         // abrégés (« Burton », « Reims ») et le rapprochement automatique
         // refusait ces variantes : les événements restaient sans cote.
         'team_aliases' => [
+            // Coupe de France : noms publiés par The Odds API => équipe
+            // interne (les clubs amateurs sont créés par l'import ESPN sous
+            // leur nom harmonisé ; VSJB FC est le nom fournisseur du Riviera
+            // FC, club né de la fusion Villefranche / Saint-Jean-Beaulieu).
+            'CDF' => [
+                'Nîmes Olympique' => 'Nimes',
+                'Cannes' => 'AS Cannes',
+                'Nice' => 'OGC Nice',
+                'Toulouse' => 'Toulouse FC',
+                'Stade de Reims' => 'Reims',
+                'FC Rouen' => 'Rouen',
+                'Aviron Bayonnais FC' => 'Bayonne',
+                'Angers' => 'Angers SCO',
+                'Lorient' => 'FC Lorient',
+                'US Oberlauterbach' => 'Oberlauterbach',
+                'Strasbourg' => 'RC Strasbourg Alsace',
+                'Saint Etienne' => 'St Etienne',
+                'Annecy FC' => 'Annecy',
+                'Thaon' => 'ES Thaon',
+                'US Quevilly-Rouen' => 'US Quevilly',
+                'Cosne UCS' => 'Union Cosnoise',
+                'Auxerre' => 'AJ Auxerre',
+                'Brest' => 'Stade Brestois 29',
+                'Le Havre' => 'Le Havre AC',
+                'Paris Saint Germain' => 'Paris Saint-Germain FC',
+                'Lille' => 'Lille OSC',
+                'Lyon' => 'Olympique Lyonnais',
+                'Marseille' => 'Olympique de Marseille',
+                'VSJB FC' => 'Riviera',
+            ],
+            // Conference League : noms publiés par The Odds API => équipe
+            // interne qui possède l'historique de résultats (évite un doublon
+            // sans passé lors de la création d'un match).
+            'UECL' => [
+                'FC Twente Enschede' => "FC Twente '65",
+                'Sint Truiden' => 'Sint-Truidense VV',
+                'SC Braga' => 'Sporting Clube de Braga',
+            ],
             'EL1' => [
                 'Barnsley' => 'Barnsley FC',
                 'Blackpool' => 'Blackpool FC',
@@ -294,6 +344,18 @@ return [
             'soccer_italy_coppa_italia' => ['code' => 'CI', 'name' => 'Coppa Italia', 'country' => 'Italy'],
             'soccer_uefa_europa_conference_league' => ['code' => 'UECL', 'name' => 'UEFA Conference League', 'country' => 'Europe'],
         ],
+    ],
+
+    // Scores en direct gratuits (SportScore) : mis en cache côté serveur pour
+    // rester sous la limite publique (~10 000 requêtes / 24 h / IP).
+    'sportscore' => [
+        'enabled' => filter_var(env('SPORTSCORE_ENABLED', true), FILTER_VALIDATE_BOOL),
+        'base_url' => env('SPORTSCORE_BASE_URL', 'https://sportscore.com'),
+        'cache_key' => env('SPORTSCORE_CACHE_KEY', 'sportscore:live:football'),
+        'cache_seconds' => max(10, (int) env('SPORTSCORE_CACHE_SECONDS', 30)),
+        'timeout' => max(3, (int) env('SPORTSCORE_TIMEOUT', 8)),
+        'limit' => min(50, max(1, (int) env('SPORTSCORE_LIMIT', 50))),
+        'src' => env('SPORTSCORE_SRC', 'pronoia'),
     ],
 
     'ai_service' => [

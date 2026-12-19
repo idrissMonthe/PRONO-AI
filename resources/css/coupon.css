@@ -1,0 +1,990 @@
+/* ==========================================================================
+   Pages Créer un coupon et Mon coupon — direction « Carnet de match ».
+   Réutilise les variables et l'en-tête de body.matchday (home.css).
+   ========================================================================== */
+
+body.coupon-builder-page main.coupon-builder-main,
+body.coupon-page main.coupon-main {
+    background-color: var(--hm-paper);
+    color: var(--hm-ink);
+    padding: 0 clamp(20px, 4.4vw, 64px) 56px;
+    display: block;
+}
+
+body.coupon-builder-page main.coupon-builder-main > *,
+body.coupon-page main.coupon-main > * {
+    width: 100%;
+    max-width: 1320px;
+    margin-left: auto;
+    margin-right: auto;
+}
+
+body.coupon-builder-page .cb-page,
+body.coupon-page .cp-page {
+    min-width: 0;
+}
+
+/* ---------- Masthead commun ---------- */
+
+body.coupon-builder-page .cb-masthead,
+body.coupon-page .cp-masthead {
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) minmax(240px, .6fr);
+    gap: clamp(28px, 4vw, 64px);
+    align-items: end;
+    padding: clamp(34px, 4.8vw, 60px) 0 clamp(24px, 3vw, 36px);
+    border-bottom: 1px solid var(--hm-rule);
+}
+
+body.coupon-builder-page .cb-masthead-copy,
+body.coupon-page .cp-masthead-copy {
+    min-width: 0;
+}
+
+body.coupon-builder-page .cb-masthead h1,
+body.coupon-page .cp-masthead h1 {
+    margin: 14px 0 16px;
+    font-family: 'Archivo', sans-serif;
+    font-size: clamp(2.6rem, 4.8vw, 4.6rem);
+    font-weight: 800;
+    line-height: .95;
+    letter-spacing: -0.055em;
+    color: var(--hm-ink);
+    text-wrap: balance;
+}
+
+body.coupon-builder-page .cb-serif,
+body.coupon-page .cp-serif {
+    display: block;
+    margin-top: 8px;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: .44em;
+    font-weight: 500;
+    line-height: 1.08;
+    letter-spacing: -0.02em;
+    color: var(--hm-ink-soft);
+}
+
+body.coupon-builder-page .cb-deck,
+body.coupon-page .cp-deck {
+    margin: 0;
+    max-width: 62ch;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 16px;
+    line-height: 1.5;
+    letter-spacing: 0;
+    color: var(--hm-ink-soft);
+}
+
+body.coupon-builder-page .cb-no-odds {
+    margin-top: 14px;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 13.5px;
+    line-height: 1.45;
+    color: var(--hm-ink-faint);
+}
+
+body.coupon-builder-page .cb-meta-list {
+    margin: 0;
+    padding-top: 12px;
+    border-top: 3px solid var(--hm-ink);
+}
+
+body.coupon-builder-page .cb-meta-list > div {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--hm-rule-soft);
+}
+
+body.coupon-builder-page .cb-meta-list dt {
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 14px;
+    color: var(--hm-ink-soft);
+}
+
+body.coupon-builder-page .cb-meta-list dd {
+    margin: 0;
+    text-align: right;
+    color: var(--hm-ink);
+}
+
+body.coupon-builder-page .cb-meta-date {
+    font-family: 'Archivo', sans-serif;
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    text-transform: capitalize;
+}
+
+body.coupon-builder-page .cb-meta-strong {
+    font-family: 'Archivo', sans-serif;
+    font-size: 20px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.03em;
+}
+
+body.coupon-builder-page .cb-meta-small {
+    font-family: 'Archivo', sans-serif;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--hm-ink-soft);
+}
+
+body.coupon-page .cp-masthead-meta {
+    padding-top: 12px;
+    border-top: 3px solid var(--hm-ink);
+}
+
+body.coupon-page .cp-back-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-family: 'Archivo', sans-serif;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    text-decoration: none;
+    color: var(--hm-ink);
+    border-bottom: 1px solid var(--hm-rule);
+    padding-bottom: 4px;
+}
+
+body.coupon-page .cp-back-link:hover {
+    border-bottom-color: var(--hm-brick-ink);
+    color: var(--hm-brick-ink);
+}
+
+/* ---------- Créer un coupon : formulaire ---------- */
+
+body.coupon-builder-page .cb-form-section {
+    margin-top: clamp(28px, 3.4vw, 44px);
+}
+
+body.coupon-builder-page .cb-form-section > .hm-kicker {
+    color: var(--hm-ochre-ink);
+}
+
+body.coupon-builder-page .cb-form-section h2,
+body.coupon-builder-page .cb-empty-result h2 {
+    margin: 10px 0 0;
+    font-family: 'Archivo', sans-serif;
+    font-size: clamp(1.5rem, 2.4vw, 2rem);
+    font-weight: 800;
+    line-height: 1.06;
+    letter-spacing: -0.04em;
+    color: var(--hm-ink);
+}
+
+body.coupon-builder-page .cb-form {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+    gap: 18px 22px;
+    align-items: end;
+    margin-top: 18px;
+    padding: 22px 0 0;
+    border-top: 1px solid var(--hm-rule);
+}
+
+body.coupon-builder-page .cb-field {
+    min-width: 0;
+}
+
+body.coupon-builder-page .cb-field label {
+    display: block;
+    margin-bottom: 6px;
+    font-family: 'Archivo', sans-serif;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--hm-ink-faint);
+}
+
+body.coupon-builder-page .cb-field input,
+body.coupon-builder-page .cb-field select {
+    width: 100%;
+    min-width: 0;
+    padding: 10px 8px;
+    border: 0;
+    border-bottom: 1px solid var(--hm-rule);
+    border-radius: 0;
+    background-color: transparent;
+    color: var(--hm-ink);
+    font-family: 'Archivo', sans-serif;
+    font-size: 16px;
+    font-weight: 600;
+    outline: none;
+    transition: border-color .16s ease, background-color .16s ease;
+}
+
+body.coupon-builder-page .cb-field input:focus,
+body.coupon-builder-page .cb-field select:focus {
+    border-bottom-color: var(--hm-ink);
+    background-color: var(--hm-paper-2);
+}
+
+body.coupon-builder-page .cb-help {
+    margin: 8px 0 0;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 13px;
+    line-height: 1.4;
+    color: var(--hm-ink-faint);
+}
+
+body.coupon-builder-page .cb-submit {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 12px 20px;
+    border: 1px solid var(--hm-btn-bg);
+    border-radius: 2px;
+    background-color: var(--hm-btn-bg);
+    color: var(--hm-btn-fg);
+    font-family: 'Archivo', sans-serif;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color .16s ease, border-color .16s ease, color .16s ease;
+}
+
+body.coupon-builder-page .cb-submit:hover {
+    background-color: var(--hm-btn-hover);
+    border-color: var(--hm-btn-hover);
+}
+
+body.coupon-builder-page .cb-errors {
+    margin-top: 20px;
+    padding: 14px 18px;
+    border-left: 3px solid var(--hm-brick);
+    background-color: color-mix(in srgb, var(--hm-brick) 9%, transparent);
+    color: var(--hm-ink);
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 14px;
+    line-height: 1.45;
+}
+
+body.coupon-builder-page .cb-errors p {
+    margin: 0;
+    font-family: 'Archivo', sans-serif;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--hm-brick-ink);
+}
+
+body.coupon-builder-page .cb-errors ul {
+    margin: 8px 0 0;
+    padding-left: 18px;
+}
+
+/* ---------- Créer un coupon : coupon proposé ---------- */
+
+body.coupon-builder-page .cb-ticket {
+    margin-top: clamp(28px, 3.4vw, 44px);
+    padding: clamp(26px, 3.4vw, 42px) clamp(22px, 4vw, 46px) clamp(22px, 3vw, 34px);
+    background-color: var(--hm-band);
+    color: var(--hm-cream);
+}
+
+body.coupon-builder-page .cb-section-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px 36px;
+    flex-wrap: wrap;
+    padding-bottom: 18px;
+    border-bottom: 1px solid var(--hm-cream-rule);
+}
+
+body.coupon-builder-page .cb-section-heading {
+    max-width: 760px;
+    min-width: 0;
+}
+
+body.coupon-builder-page .cb-ticket .hm-kicker {
+    color: var(--hm-ochre-bright);
+}
+
+body.coupon-builder-page .cb-section-head h2 {
+    margin: 10px 0 0;
+    font-family: 'Archivo', sans-serif;
+    font-size: clamp(1.7rem, 2.8vw, 2.4rem);
+    font-weight: 800;
+    line-height: 1.04;
+    letter-spacing: -0.045em;
+    color: var(--hm-cream);
+}
+
+body.coupon-builder-page .cb-section-deck {
+    margin: 12px 0 0;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 14.5px;
+    color: var(--hm-cream-soft);
+}
+
+body.coupon-builder-page .cb-ticket-prob {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+    text-align: right;
+    white-space: nowrap;
+}
+
+body.coupon-builder-page .cb-ticket-prob span {
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 13px;
+    color: var(--hm-cream-soft);
+}
+
+body.coupon-builder-page .cb-ticket-prob strong {
+    font-family: 'Archivo', sans-serif;
+    font-size: clamp(1.5rem, 2.4vw, 2rem);
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.03em;
+    color: var(--hm-ochre-bright);
+}
+
+body.coupon-builder-page .cb-selections {
+    list-style: none;
+    margin: 10px 0 0;
+    padding: 0;
+}
+
+body.coupon-builder-page .cb-selection {
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 10px 24px;
+    padding: 16px 0;
+    border-bottom: 1px solid rgba(245, 240, 227, .12);
+}
+
+body.coupon-builder-page .cb-selection-rank {
+    font-family: 'Archivo', sans-serif;
+    font-size: 12px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.04em;
+    color: var(--hm-ochre-bright);
+}
+
+body.coupon-builder-page .cb-selection-main {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+}
+
+body.coupon-builder-page .cb-selection-match {
+    font-family: 'Archivo', sans-serif;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--hm-cream);
+}
+
+body.coupon-builder-page .cb-selection-pick {
+    font-family: 'Archivo', sans-serif;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--hm-cream-soft);
+    overflow-wrap: anywhere;
+}
+
+body.coupon-builder-page .cb-selection-meta {
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 12.5px;
+    color: rgba(245, 240, 227, .55);
+}
+
+body.coupon-builder-page .cb-selection-figures {
+    display: flex;
+    gap: 26px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+body.coupon-builder-page .cb-selection-figures > div {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+body.coupon-builder-page .cb-selection-figures span {
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 11.5px;
+    color: var(--hm-cream-soft);
+}
+
+body.coupon-builder-page .cb-selection-figures strong {
+    font-family: 'Archivo', sans-serif;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--hm-cream);
+    white-space: nowrap;
+}
+
+body.coupon-builder-page .cb-selection-figures strong.cb-odds {
+    color: var(--hm-ochre-bright);
+}
+
+body.coupon-builder-page .cb-selection-figures small {
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 11px;
+    color: rgba(245, 240, 227, .5);
+}
+
+body.coupon-builder-page .cb-ticket-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px 30px;
+    flex-wrap: wrap;
+    padding-top: 18px;
+}
+
+body.coupon-builder-page .cb-ticket-foot p {
+    margin: 0;
+    max-width: 62ch;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--hm-cream-soft);
+}
+
+body.coupon-builder-page .cb-regen-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 14px;
+    border: 1px solid var(--hm-cream-rule);
+    border-radius: 2px;
+    background-color: transparent;
+    color: var(--hm-cream);
+    font-family: 'Archivo', sans-serif;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: border-color .16s ease, background-color .16s ease, color .16s ease;
+}
+
+body.coupon-builder-page .cb-regen-btn:hover {
+    border-color: var(--hm-ochre-bright);
+    background-color: rgba(245, 240, 227, .07);
+    color: var(--hm-ochre-bright);
+}
+
+/* ---------- Créer un coupon : état sans résultat ---------- */
+
+body.coupon-builder-page .cb-empty-result {
+    margin-top: clamp(28px, 3.4vw, 44px);
+    padding: clamp(28px, 3.6vw, 44px) clamp(22px, 4vw, 46px);
+    border: 1px solid var(--hm-rule);
+    background-color: var(--hm-paper-2);
+}
+
+body.coupon-builder-page .cb-empty-result > .hm-kicker {
+    color: var(--hm-ochre-ink);
+}
+
+body.coupon-builder-page .cb-empty-result p {
+    margin: 12px 0 0;
+    max-width: 66ch;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 15px;
+    line-height: 1.5;
+    color: var(--hm-ink-soft);
+}
+
+body.coupon-builder-page .cb-retry {
+    margin-top: 20px;
+    padding-top: 16px;
+    border-top: 1px solid var(--hm-rule);
+}
+
+body.coupon-builder-page .cb-retry p {
+    margin: 0 0 12px;
+    font-size: 14px;
+}
+
+body.coupon-builder-page .cb-retry .cb-regen-btn {
+    border-color: var(--hm-rule);
+    color: var(--hm-ink);
+}
+
+body.coupon-builder-page .cb-retry .cb-regen-btn:hover {
+    border-color: var(--hm-ink);
+    background-color: transparent;
+    color: var(--hm-ink);
+}
+
+body.coupon-builder-page .cb-empty-note {
+    margin-top: 16px !important;
+    font-size: 13px !important;
+    color: var(--hm-ink-faint) !important;
+}
+
+/* ---------- Footer de responsabilité partagé ---------- */
+
+body.coupon-builder-page .cb-responsible,
+body.coupon-page .cp-note,
+body.settings-page .st-responsible {
+    display: flex;
+    gap: 10px 18px;
+    flex-wrap: wrap;
+    align-items: baseline;
+    margin-top: clamp(32px, 4vw, 48px);
+    padding: 16px 0 0;
+    border-top: 1px solid var(--hm-rule);
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--hm-ink-faint);
+}
+
+body.coupon-builder-page .cb-responsible strong,
+body.settings-page .st-responsible strong {
+    font-family: 'Archivo', sans-serif;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--hm-ink-soft);
+    white-space: nowrap;
+}
+
+/* ---------- Mon coupon ---------- */
+
+body.coupon-page .cp-empty {
+    margin-top: clamp(28px, 3.4vw, 44px);
+    padding: clamp(28px, 3.6vw, 44px) clamp(22px, 4vw, 46px);
+    border: 1px solid var(--hm-rule);
+    border-radius: 0;
+    background-color: var(--hm-paper-2);
+}
+
+body.coupon-page .cp-empty h2 {
+    margin: 10px 0 8px;
+    font-family: 'Archivo', sans-serif;
+    font-size: clamp(1.4rem, 2.2vw, 1.8rem);
+    font-weight: 800;
+    letter-spacing: -0.035em;
+    color: var(--hm-ink);
+}
+
+body.coupon-page .cp-empty p {
+    max-width: 58ch;
+    margin: 0 auto;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 15px;
+    line-height: 1.5;
+    color: var(--hm-ink-soft);
+}
+
+body.coupon-page .coupon-empty-icon {
+    width: 46px;
+    height: 46px;
+    border-radius: 2px;
+    border-color: var(--hm-rule);
+    background-color: transparent;
+    color: var(--hm-ochre-ink);
+}
+
+body.coupon-page .cp-primary-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 18px;
+    padding: 11px 16px;
+    border: 1px solid var(--hm-btn-bg);
+    border-radius: 2px;
+    background-color: var(--hm-btn-bg);
+    color: var(--hm-btn-fg);
+    font-family: 'Archivo', sans-serif;
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    text-decoration: none;
+}
+
+body.coupon-page .cp-primary-link:hover {
+    background-color: var(--hm-btn-hover);
+}
+
+body.coupon-page .cp-content {
+    margin-top: clamp(28px, 3.4vw, 44px);
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+}
+
+body.coupon-page .cp-content[hidden] {
+    display: none;
+}
+
+body.coupon-page .cp-summary {
+    padding: clamp(22px, 3vw, 34px) clamp(20px, 3.4vw, 38px);
+    border: 0;
+    border-radius: 0;
+    background-color: var(--hm-band);
+    color: var(--hm-cream);
+    gap: 20px;
+}
+
+body.coupon-page .cp-summary .coupon-summary-label {
+    font-family: 'Archivo', sans-serif;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    color: var(--hm-cream-soft);
+}
+
+body.coupon-page .cp-summary .coupon-summary-value {
+    display: block;
+    margin-top: 6px;
+    font-family: 'Archivo', sans-serif;
+    font-size: clamp(2rem, 3vw, 2.8rem);
+    font-weight: 800;
+    line-height: 1;
+    letter-spacing: -0.04em;
+    font-variant-numeric: tabular-nums;
+    color: var(--hm-cream);
+}
+
+body.coupon-page .cp-summary .coupon-cumulative {
+    display: block;
+    margin-top: 6px;
+    font-family: 'Archivo', sans-serif;
+    font-size: clamp(1.7rem, 2.6vw, 2.3rem);
+    font-weight: 800;
+    line-height: 1;
+    letter-spacing: -0.035em;
+    font-variant-numeric: tabular-nums;
+    color: var(--hm-ochre-bright);
+}
+
+body.coupon-page .cp-summary .coupon-cumulative.is-unavailable {
+    font-size: 1.2rem;
+    color: var(--hm-cream-soft);
+}
+
+body.coupon-page .cp-summary .coupon-cumulative-note {
+    margin: 8px 0 0;
+    max-width: 30rem;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 12.5px;
+    color: var(--hm-ochre-bright);
+}
+
+body.coupon-page .cp-summary .coupon-valid-count {
+    margin: 6px 0 0;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 12.5px;
+    color: var(--hm-cream-soft);
+}
+
+body.coupon-page .cp-summary-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+body.coupon-page .cp-action-btn {
+    padding: 9px 14px;
+    border-radius: 2px;
+    border: 1px solid var(--hm-cream-rule);
+    background-color: transparent;
+    color: var(--hm-cream);
+    font-family: 'Archivo', sans-serif;
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    text-decoration: none;
+}
+
+body.coupon-page .cp-action-btn:hover {
+    border-color: var(--hm-ochre-bright);
+    color: var(--hm-ochre-bright);
+}
+
+body.coupon-page .cp-action-btn.is-danger {
+    border-color: rgba(227, 146, 123, .45);
+    background-color: transparent;
+    color: #E3927B;
+}
+
+body.coupon-page .cp-action-btn.is-danger:hover {
+    border-color: #E3927B;
+    background-color: rgba(227, 146, 123, .10);
+}
+
+body.coupon-page .coupon-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    gap: 0;
+}
+
+body.coupon-page .coupon-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 16px 0;
+    border: 0;
+    border-bottom: 1px solid var(--hm-rule);
+    border-radius: 0;
+    background-color: transparent;
+    animation: none;
+}
+
+body.coupon-page .coupon-row-main {
+    gap: 4px;
+}
+
+body.coupon-page .coupon-row-teams {
+    font-family: 'Archivo', sans-serif;
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    color: var(--hm-ink);
+}
+
+body.coupon-page .coupon-row-meta {
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 12px;
+    color: var(--hm-ink-faint);
+}
+
+body.coupon-page .coupon-row-label {
+    font-family: 'Archivo', sans-serif;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--hm-pitch-ink);
+}
+
+body.coupon-page .coupon-row-prob {
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 12px;
+    color: var(--hm-ink-soft);
+}
+
+body.coupon-page .coupon-row-odd {
+    padding: 4px 8px;
+    border-radius: 2px;
+    border: 1px solid var(--hm-rule);
+    background-color: transparent;
+    color: var(--hm-ochre-ink);
+    font-family: 'Archivo', sans-serif;
+    font-size: 13px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+body.coupon-page .coupon-row-odd.is-missing {
+    border-color: var(--hm-rule);
+    background-color: transparent;
+    color: var(--hm-ink-faint);
+    font-size: 11px;
+    font-weight: 600;
+}
+
+body.coupon-page .coupon-row-remove {
+    width: 30px;
+    height: 30px;
+    border-radius: 2px;
+    border: 1px solid var(--hm-rule);
+    background-color: transparent;
+    color: var(--hm-ink-faint);
+    font-size: 16px;
+}
+
+body.coupon-page .coupon-row-remove:hover {
+    border-color: var(--hm-brick);
+    color: var(--hm-brick-ink);
+    background-color: color-mix(in srgb, var(--hm-brick) 8%, transparent);
+}
+
+body.coupon-page .cp-note {
+    margin-top: 0;
+}
+
+body.coupon-page .cp-dialog-card {
+    padding: 24px 22px 20px;
+    border-radius: 2px;
+    border: 1px solid var(--hm-rule);
+    background-color: var(--hm-paper);
+    color: var(--hm-ink);
+}
+
+body.coupon-page .cp-dialog-card .hm-kicker {
+    color: var(--hm-brick-ink);
+}
+
+body.coupon-page .cp-dialog-card h2 {
+    margin: 10px 0 8px;
+    font-family: 'Archivo', sans-serif;
+    font-size: 1.3rem;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    color: var(--hm-ink);
+}
+
+body.coupon-page .cp-dialog-text {
+    margin: 0;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 14.5px;
+    line-height: 1.5;
+    color: var(--hm-ink-soft);
+}
+
+body.coupon-page .cp-dialog-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 18px;
+    flex-wrap: wrap;
+}
+
+body.coupon-page .cp-dialog-actions .cp-action-btn {
+    border-color: var(--hm-rule);
+    color: var(--hm-ink);
+}
+
+body.coupon-page .cp-dialog-actions .cp-action-btn:hover {
+    border-color: var(--hm-ink);
+    color: var(--hm-ink);
+}
+
+body.coupon-page .cp-dialog-actions .cp-action-btn.is-danger {
+    border-color: color-mix(in srgb, var(--hm-brick) 55%, transparent);
+    color: var(--hm-brick-ink);
+}
+
+body.coupon-page .cp-dialog-actions .cp-action-btn.is-danger:hover {
+    border-color: var(--hm-brick);
+    background-color: color-mix(in srgb, var(--hm-brick) 10%, transparent);
+}
+
+/* ---------- Responsive ---------- */
+
+@media (max-width: 1000px) {
+    body.coupon-builder-page .cb-masthead,
+    body.coupon-page .cp-masthead {
+        grid-template-columns: 1fr;
+        gap: 26px;
+        align-items: start;
+    }
+
+    body.coupon-builder-page .cb-meta-list {
+        max-width: 420px;
+    }
+
+    body.coupon-builder-page .cb-form {
+        grid-template-columns: 1fr 1fr;
+    }
+
+    body.coupon-builder-page .cb-submit {
+        grid-column: 1 / -1;
+        justify-self: start;
+    }
+}
+
+@media (max-width: 700px) {
+    body.coupon-builder-page main.coupon-builder-main,
+    body.coupon-page main.coupon-main {
+        padding-left: 18px;
+        padding-right: 18px;
+        padding-bottom: 40px;
+    }
+
+    body.coupon-builder-page .cb-masthead,
+    body.coupon-page .cp-masthead {
+        padding-top: 28px;
+        padding-bottom: 24px;
+    }
+
+    body.coupon-builder-page .cb-deck,
+    body.coupon-page .cp-deck {
+        font-size: 15.5px;
+    }
+
+    body.coupon-builder-page .cb-form {
+        grid-template-columns: 1fr;
+        padding-top: 18px;
+    }
+
+    body.coupon-builder-page .cb-ticket {
+        margin-left: -18px;
+        margin-right: -18px;
+        padding: 26px 18px 24px;
+    }
+
+    body.coupon-builder-page .cb-ticket-prob {
+        align-items: flex-start;
+        text-align: left;
+    }
+
+    body.coupon-builder-page .cb-selection {
+        grid-template-columns: 28px minmax(0, 1fr);
+        row-gap: 10px;
+    }
+
+    body.coupon-builder-page .cb-selection-figures {
+        grid-column: 2;
+        text-align: left;
+        gap: 20px;
+    }
+
+    body.coupon-page .cp-summary {
+        margin-left: -18px;
+        margin-right: -18px;
+        padding: 24px 18px;
+    }
+
+    body.coupon-page .coupon-summary-odds {
+        text-align: left;
+        margin-left: 0;
+    }
+
+    body.coupon-page .coupon-row {
+        align-items: flex-start;
+    }
+
+    body.coupon-page .coupon-row-side {
+        flex-direction: column;
+        align-items: flex-end;
+    }
+
+    body.coupon-page .coupon-row-remove {
+        width: 34px;
+        height: 34px;
+    }
+
+    body.coupon-builder-page footer.site-footer,
+    body.coupon-page footer.site-footer {
+        padding: 14px 18px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    body.coupon-builder-page *,
+    body.coupon-builder-page *::before,
+    body.coupon-builder-page *::after,
+    body.coupon-page *,
+    body.coupon-page *::before,
+    body.coupon-page *::after {
+        transition-duration: .01ms !important;
+        animation-duration: .01ms !important;
+    }
+}

@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\FootballMatch;
 use App\Models\MontanteTicket;
+use App\Services\Montante\MontanteProposalService;
 use App\Services\Montante\MontanteTicketService;
 use Carbon\Carbon;
 use Database\Seeders\DatabaseSeeder;
@@ -56,13 +57,13 @@ class MontanteTicketTest extends TestCase
         $repli = MontanteTicket::where('tier', 'repli')->first();
 
         $this->assertSame('WON', $strict->status);
-        $this->assertSame(0.5, (float) $strict->profit_units);
+        $this->assertSame(1.1, (float) $strict->profit_units);
         $this->assertSame('LOST', $repli->status);
         $this->assertSame(-1.0, (float) $repli->profit_units);
 
         $performance = $service->performanceByTier();
         $this->assertSame(1.0, $performance['strict']['hit_rate']);
-        $this->assertSame(0.5, $performance['strict']['profit_per_unit']);
+        $this->assertSame(1.1, $performance['strict']['profit_per_unit']);
         $this->assertSame(0.0, $performance['repli']['hit_rate']);
         $this->assertSame(-1.0, $performance['repli']['profit_per_unit']);
     }
@@ -79,6 +80,27 @@ class MontanteTicketTest extends TestCase
         $this->assertTrue($first->fresh()->is_daily);
         $this->assertFalse($second->fresh()->is_daily);
         $this->assertSame('sig-first', $service->dailyFor($date)?->signature);
+    }
+
+    public function test_fallback_tiers_keep_a_two_odds_floor_and_legacy_ticket_is_ignored(): void
+    {
+        foreach (MontanteProposalService::TIERS as $tier) {
+            $this->assertGreaterThanOrEqual(2.0, $tier['min_odds']);
+        }
+
+        $service = app(MontanteTicketService::class);
+        $date = Carbon::now('Africa/Douala');
+        $match = $this->finishedMatch(2, 0);
+        $legacy = $this->ticket($match);
+        $legacy['combined_odds'] = 1.62;
+        $service->record($date, $legacy, 'repli', 'sig-legacy', true);
+
+        $this->assertNull($service->dailyFor($date));
+
+        $valid = $service->record($date, $this->ticket($match), 'repli', 'sig-valid', true);
+        $this->assertTrue($valid->is_daily);
+        $this->assertSame('sig-valid', $service->dailyFor($date)?->signature);
+        $this->assertSame(1, MontanteTicket::whereDate('date_for', $date->toDateString())->where('is_daily', true)->count());
     }
 
     public function test_recent_tickets_report_won_and_lost_verdicts(): void
@@ -226,9 +248,9 @@ class MontanteTicketTest extends TestCase
                 'match_id' => $match->id,
                 'market_group' => '1N2',
                 'selection' => 'HOME',
-                'odds' => 1.5,
+                'odds' => 2.1,
             ]],
-            'combined_odds' => 1.5,
+            'combined_odds' => 2.1,
             'combined_probability' => 0.6,
         ];
     }

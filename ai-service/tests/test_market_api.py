@@ -187,6 +187,36 @@ def test_a_candidate_worse_beyond_the_noise_tolerance_is_rejected(client, monkey
     assert prediction_api.champion_model.training_hash == champion_hash
 
 
+def test_a_paired_champion_regression_within_stderr_is_rejected(client, monkeypatch):
+    train(client)
+    champion_hash = prediction_api.champion_model.training_hash
+    monkeypatch.setattr(prediction_api, "served_model_log_loss", 1.00)
+    monkeypatch.setattr(prediction_api, "served_model_log_loss_samples", 40)
+    monkeypatch.setattr(prediction_api, "served_model_log_loss_std", 0.5)
+    report = _validation_report(0.99, 0.5)
+    report["aggregate"]["production_champion"] = {
+        "sample_size": 50, "one_x_two": {"log_loss": 1.20, "log_loss_std": 0.5},
+    }
+    report["production_champion_comparison"] = {
+        "available": True,
+        "candidate": {"sample_size": 50, "one_x_two": {"log_loss": 1.06}},
+        "production_champion": {"sample_size": 50, "one_x_two": {"log_loss": 1.05}},
+        "delta_log_loss": 0.01,
+        "delta_stderr": 0.5,
+    }
+    monkeypatch.setattr(
+        prediction_api, "walk_forward_validation", lambda *args, **kwargs: report
+    )
+
+    response = client.post("/v1/train", json={"matches": build_history(80)}, headers=HEADERS)
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["accepted"] is False
+    assert payload["decision_reason"] == "candidate_worse_than_champion"
+    assert prediction_api.champion_model.training_hash == champion_hash
+
+
 def test_a_candidate_better_than_the_served_model_is_promoted(client, monkeypatch):
     train(client)
     monkeypatch.setattr(prediction_api, "served_model_log_loss", 1.00)

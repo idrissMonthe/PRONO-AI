@@ -12,6 +12,7 @@ use App\Models\AuditEvent;
 use App\Models\Team;
 use App\Models\TeamAlias;
 use App\Services\FootballData\FootballDataService;
+use App\Services\Prediction\MarketNormalizationService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -31,7 +32,16 @@ class TheOddsApiService
         'h2h_h1' => 'half_time_result',
     ];
 
-    public function sync(?string $dateFrom = null, ?string $dateTo = null, bool $dryRun = false, ?array $only = null, bool $skipEventMarkets = false): array
+    public function sync(
+        ?string $dateFrom = null,
+        ?string $dateTo = null,
+        bool $dryRun = false,
+        ?array $only = null,
+        bool $skipEventMarkets = false,
+        bool $targetEventMarkets = false,
+        ?int $eventBudgetOverride = null,
+        ?int $eventHorizonHours = null
+    ): array
     {
         $apiKey = config('services.the_odds_api.api_key');
         if (! $apiKey) {
@@ -89,7 +99,15 @@ class TheOddsApiService
         // ils ne sont disponibles que par événement. On borne le nombre
         // d'appels pour maîtriser le quota du fournisseur.
         $eventMarkets = array_values(array_filter(array_map('trim', explode(',', (string) config('services.the_odds_api.event_markets', 'btts')))));
-        $eventBudget = $skipEventMarkets ? 0 : (int) config('services.the_odds_api.event_market_max_events', 15);
+        $eventBudget = $skipEventMarkets
+            ? 0
+            : max(0, $eventBudgetOverride ?? (int) config('services.the_odds_api.event_market_max_events', 15));
+        // En mode ciblé, chaque événement ne demande qu'un seul marché
+        // (celui du pronostic publié) : un appel = au plus 1 crédit.
+        $eventCreditsPerCall = $targetEventMarkets ? 1 : max(1, count($eventMarkets));
+        $eventFetchLimit = $eventHorizonHours !== null
+            ? now()->utc()->addHours(max(1, $eventHorizonHours))
+            : null;
 
         $stats = [
             'quota_blocked' => false, 'quota_remaining' => $remainingCredits,
@@ -106,6 +124,33 @@ class TheOddsApiService
                 $sports,
                 fn (string $sport): bool => in_array($sport, array_map('strval', $only), true)
             );
+        }
+
+        // Le quota doit garder la réserve de sécurité ET couvrir le coût
+        // maximal estimé de ce passage : un run ne doit jamais faire passer
+        // les crédits restants sous `min_remaining_credits`.
+        if ($remainingCredits !== null && ! $dryRun) {
+            $estimatedCredits = count($sports) * count($supportedMarkets)
+                + ($eventBudget * $eventCreditsPerCall);
+            $requiredCredits = $minimumCredits + $estimatedCredits;
+            if ($remainingCredits < $requiredCredits) {
+                Log::warning('The Odds API : crédits insuffisants pour couvrir le passage et la réserve.', [
+                    'remaining' => $remainingCredits,
+                    'required' => $requiredCredits,
+                    'estimated' => $estimatedCredits,
+                ]);
+
+                return [
+                    'quota_blocked' => true,
+                    'quota_remaining' => $remainingCredits,
+                    'quota_minimum' => $requiredCredits,
+                    'quota_estimated' => $estimatedCredits,
+                    'received' => 0, 'matched' => 0, 'snapshots' => 0, 'unmatched' => 0, 'failed' => 0,
+                    'created' => 0, 'creatable' => 0, 'sports' => [], 'errors' => [],
+                    'event_markets' => [], 'coverage' => [],
+                ];
+            }
+            $stats['quota_estimated'] = $estimatedCredits;
         }
 
         foreach ($sports as $leagueCode => $sport) {
@@ -182,8 +227,14 @@ class TheOddsApiService
 
                     $this->storeBestBookmaker($match, $event, $markets, $stats);
 
-                    if ($eventMarkets !== []) {
-                        $this->syncEventMarkets($match, $sport, $event, $markets, $eventMarkets, $stats, $eventBudget);
+                    if ($eventMarkets !== [] && $eventBudget > 0
+                        && ($eventFetchLimit === null || $commence->lte($eventFetchLimit))) {
+                        $wantedEventMarkets = $targetEventMarkets
+                            ? $this->targetedEventMarkets($match, $eventMarkets)
+                            : $eventMarkets;
+                        if ($wantedEventMarkets !== []) {
+                            $this->syncEventMarkets($match, $sport, $event, $markets, $wantedEventMarkets, $stats, $eventBudget);
+                        }
                     }
 
                     app(FootballDataService::class)->refreshQualityScore($match->fresh());
@@ -218,8 +269,14 @@ class TheOddsApiService
                 $stats['coverage'][$sport]['creatable']++;
                 $this->storeBestBookmaker($created, $event, $markets, $stats);
 
-                if ($eventMarkets !== []) {
-                    $this->syncEventMarkets($created, $sport, $event, $markets, $eventMarkets, $stats, $eventBudget);
+                if ($eventMarkets !== [] && $eventBudget > 0
+                    && ($eventFetchLimit === null || $commence->lte($eventFetchLimit))) {
+                    $wantedEventMarkets = $targetEventMarkets
+                        ? $this->targetedEventMarkets($created, $eventMarkets)
+                        : $eventMarkets;
+                    if ($wantedEventMarkets !== []) {
+                        $this->syncEventMarkets($created, $sport, $event, $markets, $wantedEventMarkets, $stats, $eventBudget);
+                    }
                 }
 
                 app(FootballDataService::class)->refreshQualityScore($created->fresh());
@@ -263,6 +320,38 @@ class TheOddsApiService
         $header = $response->header('x-requests-remaining');
 
         return is_numeric($header) ? (int) $header : null;
+    }
+
+    /**
+     * Marchés par événement réellement nécessaires au pronostic publié.
+     * Les marchés déjà couverts par /odds (1N2, totaux, handicap) ne coûtent
+     * aucun appel supplémentaire.
+     */
+    private function targetedEventMarkets(FootballMatch $match, array $configured): array
+    {
+        if ($configured === []) {
+            return [];
+        }
+
+        $prediction = $match->officialPrediction()
+            ->where('is_abstained', false)
+            ->first();
+        if (! $prediction || blank($prediction->published_market)) {
+            return [];
+        }
+
+        $raw = strtolower(trim((string) $prediction->published_market));
+        $canonical = MarketNormalizationService::MARKET_ALIASES[$raw] ?? $raw;
+        $eventKey = match ($canonical) {
+            'double_chance' => 'double_chance',
+            'team_totals' => 'team_totals',
+            'btts' => 'btts',
+            'half_time_totals' => 'totals_h1',
+            'half_time_result' => 'h2h_h1',
+            default => null,
+        };
+
+        return $eventKey !== null && in_array($eventKey, $configured, true) ? [$eventKey] : [];
     }
 
     /**
@@ -469,8 +558,11 @@ class TheOddsApiService
                 null,
             ],
             'double_chance' => (function () use ($name, $home, $away): array {
-                $hasHome = $this->nameMatches($name, $home);
-                $hasAway = $this->nameMatches($name, $away);
+                // Les issues double chance combinent deux équipes dans un
+                // même libellé (« Ajax or Getafe ») : une équipe est citée
+                // dès que tous ses jetons distinctifs figurent dans le nom.
+                $hasHome = $this->nameMatches($name, $home) || $this->teamMentionedIn($name, $home);
+                $hasAway = $this->nameMatches($name, $away) || $this->teamMentionedIn($name, $away);
                 $hasDraw = str_contains($name, 'draw') || str_contains($name, 'nul');
 
                 $selection = match (true) {
@@ -484,6 +576,15 @@ class TheOddsApiService
             })(),
             default => [null, null],
         };
+    }
+
+    private function teamMentionedIn(string $candidate, string $team): bool
+    {
+        $ignore = ['over', 'under', 'yes', 'no', 'draw', 'nul', 'home', 'away', 'plus', 'moins', 'or', 'ou'];
+        $candidateTokens = $this->distinctiveTokens($candidate, $ignore);
+        $teamTokens = $this->distinctiveTokens($team, $ignore);
+
+        return $teamTokens !== [] && array_diff($teamTokens, $candidateTokens) === [];
     }
 
     private function nameMatches(string $candidate, string $team): bool
@@ -656,6 +757,13 @@ class TheOddsApiService
         if ($homeName === '' || $awayName === '') {
             return null;
         }
+
+        // Alias de la compétition : le nom du fournisseur est ramené au nom
+        // de l'équipe interne qui possède l'historique avant résolution. Sans
+        // cela, « SC Braga » créait un nouveau club sans aucun match passé.
+        $aliases = (array) config('services.the_odds_api.team_aliases.'.$competition['code'], []);
+        $homeName = (string) ($aliases[$homeName] ?? $homeName);
+        $awayName = (string) ($aliases[$awayName] ?? $awayName);
 
         $home = $service->resolveTeam($homeName, $league, true);
         $away = $service->resolveTeam($awayName, $league, true);

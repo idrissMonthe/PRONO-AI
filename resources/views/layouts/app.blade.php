@@ -30,8 +30,40 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    @if(request()->routeIs('dashboard', 'matches.index', 'matches.show', 'results', 'montante.index', 'coupon-builder.index', 'coupon.index', 'settings.index', 'comparator.*', 'performance.*', 'odds.*', 'parlays.*'))
+        <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800;900&family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&display=swap" rel="stylesheet">
+    @endif
 </head>
-<body class="bg-canvas text-ink min-h-screen flex flex-col font-sans antialiased selection:bg-bronze/30 selection:text-ink overflow-x-hidden">
+@php
+    $bodyThemeClass = match (true) {
+        request()->routeIs('dashboard') => 'matchday home-page',
+        request()->routeIs('matches.index') => 'matchday matches-page',
+        request()->routeIs('matches.show') => 'matchday match-show-page',
+        request()->routeIs('results') => 'matchday results-page',
+        request()->routeIs('montante.index') => 'matchday montante-page',
+        request()->routeIs('coupon-builder.index') => 'matchday coupon-builder-page',
+        request()->routeIs('coupon.*') => 'matchday coupon-page',
+        request()->routeIs('settings.index') => 'matchday settings-page',
+        request()->routeIs('comparator.*') => 'matchday comparator-page',
+        request()->routeIs('performance.*') => 'matchday performance-page',
+        request()->routeIs('odds.*') => 'matchday odds-page',
+        request()->routeIs('parlays.*') => 'matchday parlays-page',
+        default => '',
+    };
+    $mainThemeClass = match (true) {
+        request()->routeIs('dashboard') => 'home-main',
+        request()->routeIs('matches.index') => 'matches-main',
+        request()->routeIs('results') => 'results-main',
+        request()->routeIs('montante.index') => 'montante-main',
+        request()->routeIs('coupon-builder.index') => 'coupon-builder-main',
+        request()->routeIs('coupon.*') => 'coupon-main',
+        request()->routeIs('settings.index') => 'settings-main',
+        request()->routeIs('matches.show', 'comparator.*', 'performance.*', 'odds.*', 'parlays.*') => 'lab-main',
+        default => 'space-y-5',
+    };
+    $homeNavRoutes = ['dashboard', 'matches.index', 'matches.show', 'results', 'montante.index', 'coupon-builder.index', 'coupon.index', 'settings.index', 'comparator.index', 'performance.index', 'odds.index', 'parlays.index', 'parlays.show'];
+@endphp
+<body class="bg-canvas text-ink min-h-screen flex flex-col font-sans antialiased selection:bg-bronze/30 selection:text-ink overflow-x-hidden {{ $bodyThemeClass }}">
 
     <!-- Halo décoratif qui suit le curseur (masqué si mouvement réduit). -->
     <div id="cursor-spotlight" aria-hidden="true"></div>
@@ -46,20 +78,20 @@
                 </svg>
             </button>
 
-            <a href="{{ route('dashboard') }}" class="flex items-center space-x-3 group">
-                <div class="w-8 h-8 rounded bg-bronze/15 border border-bronze/40 flex items-center justify-center text-bronze font-bold tracking-wider mono text-sm shrink-0">
+            <a href="{{ route('dashboard') }}" class="brand-lockup flex items-center space-x-3 group">
+                <div class="brand-seal w-8 h-8 rounded bg-bronze/15 border border-bronze/40 flex items-center justify-center text-bronze font-bold tracking-wider mono text-sm shrink-0">
                     Ω
                 </div>
                 <div>
-                    <div class="text-base font-extrabold tracking-tight text-ink flex items-center gap-1.5 sm:gap-2">
-                        <span>Prono AI</span>
+                    <div class="brand-name text-base font-extrabold tracking-tight text-ink flex items-center gap-1.5 sm:gap-2">
+                        <span>Prono<span class="brand-ia">IA</span></span>
                     </div>
                 </div>
             </a>
         </div>
 
         <div class="flex items-center space-x-3 text-xs">
-            <div class="hidden sm:block text-ink-muted mono">
+            <div class="header-date hidden sm:block text-ink-muted mono">
                 <span>{{ now('Africa/Douala')->translatedFormat('d M Y') }}</span>
             </div>
 
@@ -94,10 +126,10 @@
             <!-- Header du tiroir -->
             <div class="flex items-center justify-between pb-3 mb-3 border-b border-line">
                 <div class="flex items-center space-x-2">
-                    <div class="w-7 h-7 rounded bg-bronze/15 border border-bronze/40 flex items-center justify-center text-bronze font-bold mono text-xs">
+                    <div class="drawer-seal w-7 h-7 rounded bg-bronze/15 border border-bronze/40 flex items-center justify-center text-bronze font-bold mono text-xs">
                         Ω
                     </div>
-                    <span class="font-extrabold text-sm text-ink">Navigation</span>
+                    <span class="drawer-title font-extrabold text-sm text-ink">Navigation</span>
                 </div>
                 <button id="mobile-drawer-close" type="button" class="p-1.5 rounded-md text-ink-muted hover:text-ink hover:bg-panel transition-colors" aria-label="Fermer le menu">
                     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -158,7 +190,7 @@
         </div>
 
         <!-- Mode & Éthique Notice (Mobile) -->
-        <div class="p-3 rounded bg-panel border border-line text-[11px] text-ink-muted space-y-1.5 mt-4">
+        <div class="drawer-notice p-3 rounded bg-panel border border-line text-[11px] text-ink-muted space-y-1.5 mt-4">
             <div class="flex items-center justify-between font-semibold text-ink">
                 <span>Cadre Analytique</span>
                 <span class="text-[9px] px-1.5 py-0.5 rounded bg-success/20 text-success">SANS ENJEU</span>
@@ -171,7 +203,7 @@
 
     <div class="relative z-10 flex flex-1 min-w-0">
         <!-- Navigation Latérale Bureau (CDC Section 3.7) -->
-        <aside class="site-nav hidden lg:flex w-56 border-r border-line bg-card flex-col p-3 shrink-0">
+        <aside class="site-nav hidden lg:flex w-56 border-r border-line bg-card flex-col p-3 shrink-0 {{ request()->routeIs($homeNavRoutes) ? 'home-nav' : '' }}">
             <nav class="space-y-1">
                 <a href="{{ route('dashboard') }}" class="flex items-center space-x-3 px-3 py-2.5 rounded-md text-sm font-medium transition-colors {{ request()->routeIs('dashboard') ? 'bg-element text-bronze border border-line' : 'text-ink-muted hover:text-ink hover:bg-panel' }}">
                     <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"></path></svg>
@@ -224,7 +256,7 @@
         </aside>
 
         <!-- Zone de Contenu Principal (min-w-0 évite les débordements flex) -->
-        <main class="flex-1 min-w-0 overflow-y-auto p-4 sm:p-5 lg:p-6 space-y-5">
+        <main class="flex-1 min-w-0 overflow-y-auto p-4 sm:p-5 lg:p-6 {{ $mainThemeClass }}">
             @if(session('success'))
                 <div class="p-4 rounded-md bg-success/15 border border-success/40 text-success text-sm flex items-center justify-between">
                     <span>{{ session('success') }}</span>
@@ -240,6 +272,9 @@
             {{ $slot }}
         </main>
     </div>
+
+    {{-- Modales : rendues hors de la zone de contenu pour couvrir tout l'écran --}}
+    @stack('modals')
 
     <!-- Bannière Éthique & Jeu Responsable Obligatoire (CDC 28.2) -->
     <footer class="site-footer relative z-10 border-t border-line bg-card px-4 sm:px-6 py-2.5 text-[10px] text-ink-muted flex items-center justify-center sm:justify-between gap-2 text-center sm:text-left">

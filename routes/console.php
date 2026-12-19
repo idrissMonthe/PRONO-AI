@@ -103,8 +103,9 @@ $task(Schedule::command(SyncMatchesCommand::class)
     ->appendOutputTo(storage_path('logs/oracle-sync.log'));
 
 // The Odds API : un passage par semaine (lundi 08:00). Un run coûte jusqu'à
-// ~85 crédits (15 compétitions × 3 marchés + 8 événements × 5 marchés par
-// événement), dont les quatre championnats ajoutés (EL1, EL2, SB, FL2).
+// 88 crédits (16 sports × 3 marchés + 8 événements × 5 marchés par
+// événement), dont les quatre championnats ajoutés (EL1, EL2, SB, FL2),
+// UECL et les coupes nationales.
 // Le plan gratuit (500 crédits/mois, 381 restants mesurés le 16/12/2026) ne
 // supporte pas plus d'un passage par semaine. Les cotes sont ensuite
 // utilisées par une nouvelle génération des pronostics : sans elle, les
@@ -119,9 +120,18 @@ $task(Schedule::command(SyncOddsCommand::class)
     ->appendOutputTo(storage_path('logs/oracle-odds.log'));
 
 // Ligue Conférence UEFA : cotes réelles (h2h, totals, spreads) une fois par
-// jour pour garder des prix frais sans consommer les crédits des marchés par
-// événement. Les pronostics sont régénérés ensuite si les cotes ont changé.
-$task(Schedule::command(SyncOddsCommand::class, ['--sport' => ['soccer_uefa_europa_conference_league'], '--basic'])
+// jour, et marchés par événement ciblés pour les pronostics publiés
+// (double chance, buts par équipe, BTTS, mi-temps) uniquement pour les matchs
+// qui commencent dans les 24 h. Budget plafonné à 18 événements × 1 marché =
+// 18 crédits, plus 3 crédits pour /odds, soit 21 crédits par passage de
+// journée de compétition. La réserve de 100 crédits reste protégée par le
+// garde-fou du service (minimum + coût estimé du passage).
+$task(Schedule::command(SyncOddsCommand::class,     [
+        '--sport' => ['soccer_uefa_europa_conference_league'],
+        '--targeted-event-markets',
+        '--event-budget' => 18,
+        '--event-horizon-hours' => 24,
+    ])
     ->dailyAt('11:00')
     ->timezone('Africa/Douala')
     ->when(fn (): bool => (bool) config('services.the_odds_api.enabled', false))
@@ -129,9 +139,10 @@ $task(Schedule::command(SyncOddsCommand::class, ['--sport' => ['soccer_uefa_euro
     ->then($generatePredictionsAfterImport)
     ->appendOutputTo(storage_path('logs/oracle-odds-uecl.log'));
 
-// Taça de Portugal : calendrier publié par l'API ESPN (absente de
-// football-data.org, du plan gratuit API-Football et de The Odds API).
-$task(Schedule::command(ImportEspnCupsCommand::class, ['--cup' => ['TDP']])
+// Taça de Portugal, Coupe de France et Conference League : calendrier et
+// résultats publiés par l'API ESPN (sans clé). L'UECL n'est couverte par
+// aucune autre source de scores (The Odds API ne fournit que les cotes).
+$task(Schedule::command(ImportEspnCupsCommand::class, ['--cup' => ['TDP', 'CDF', 'UECL']])
     ->dailyAt('05:50')
     ->timezone('Africa/Douala')
     ->when(fn (): bool => (bool) config('imports.espn_cups.enabled', true))
@@ -288,6 +299,7 @@ $task(Schedule::command(SyncApiFootballCommand::class, ['--live'])
     // Sans clé API le fournisseur ne peut rien renvoyer : ne pas l'appeler
     // évite une alerte critique toutes les 30 minutes.
     ->when(fn (): bool => filled(config('services.api_football.api_key')))
+    ->when(fn (): bool => ! app(\App\Services\FootballData\ApiFootballService::class)->isPaused())
     ->withoutOverlapping(20))
     ->appendOutputTo(storage_path('logs/oracle-api-football-live.log'));
 
@@ -298,6 +310,7 @@ $task(Schedule::command(SyncApiFootballCommand::class)
     ->dailyAt('06:30')
     ->timezone('Africa/Douala')
     ->when(fn (): bool => filled(config('services.api_football.api_key')))
+    ->when(fn (): bool => ! app(\App\Services\FootballData\ApiFootballService::class)->isPaused())
     ->withoutOverlapping())
     ->appendOutputTo(storage_path('logs/oracle-api-football.log'));
 

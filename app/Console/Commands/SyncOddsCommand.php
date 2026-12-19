@@ -14,7 +14,10 @@ class SyncOddsCommand extends Command
                                 {--date-to= : Date de fin Y-m-d}
                                 {--dry-run : Mesure la couverture sans écrire en base}
                                 {--sport=* : Clé(s) de sport The Odds API à synchroniser (défaut : toutes)}
-                                {--basic : Cotes globales uniquement (h2h, totals, spreads), sans les marchés par événement}';
+                                {--basic : Cotes globales uniquement (h2h, totals, spreads), sans les marchés par événement}
+                                {--targeted-event-markets : Demande seulement le marché par événement nécessaire au pronostic publié (1 crédit par événement au plus)}
+                                {--event-budget= : Nombre maximum de demandes de marchés par événement pour ce passage}
+                                {--event-horizon-hours= : Ne demande les marchés par événement que pour les matchs qui commencent dans N heures}';
     protected $description = 'Synchronise les cotes 1N2 réelles depuis The Odds API.';
 
     public function handle(TheOddsApiService $service): int
@@ -32,11 +35,24 @@ class SyncOddsCommand extends Command
 
         try {
             $only = array_values(array_filter((array) $this->option('sport')));
-            $result = $service->sync($this->option('date-from'), $this->option('date-to'), $dryRun, $only ?: null, (bool) $this->option('basic'));
+            $eventBudgetOption = $this->option('event-budget');
+            $eventBudget = is_numeric($eventBudgetOption) ? max(0, (int) $eventBudgetOption) : null;
+            $horizonOption = $this->option('event-horizon-hours');
+            $eventHorizon = is_numeric($horizonOption) ? max(1, (int) $horizonOption) : null;
+            $result = $service->sync(
+                $this->option('date-from'),
+                $this->option('date-to'),
+                $dryRun,
+                $only ?: null,
+                (bool) $this->option('basic'),
+                (bool) $this->option('targeted-event-markets'),
+                $eventBudget,
+                $eventHorizon
+            );
 
             if (($result['quota_blocked'] ?? false) === true) {
                 $message = sprintf(
-                    'The Odds API : quota trop bas (%d crédits restants, minimum %d). Synchronisation ignorée.',
+                    'The Odds API : quota trop bas (%d crédits restants, minimum %d pour préserver la réserve). Synchronisation ignorée.',
                     (int) $result['quota_remaining'],
                     (int) $result['quota_minimum']
                 );

@@ -67,6 +67,7 @@ class TheSportsDbCupsImportTest extends TestCase
             'date' => '2026-12-15T20:00:00Z',
             'status' => 'SCHEDULED',
         ], 'the-odds-api');
+        $liveKickoff = now('UTC')->subMinutes(30);
         $existingLive = $footballData->ingestMatchRecord([
             'external_id' => 'the-odds-api:existing-live-cdr',
             'league_code' => 'CDR',
@@ -77,7 +78,7 @@ class TheSportsDbCupsImportTest extends TestCase
             'season_year_end' => 2027,
             'home_team' => 'Antequera',
             'away_team' => 'Villarreal',
-            'date' => '2026-12-15T20:00:00Z',
+            'date' => $liveKickoff->toIso8601String(),
             'status' => 'FINISHED',
             'home_score' => 0,
             'away_score' => 2,
@@ -127,8 +128,8 @@ class TheSportsDbCupsImportTest extends TestCase
                         'strAwayTeam' => 'Villarreal',
                         'idHomeTeam' => '103',
                         'idAwayTeam' => '203',
-                        'strTimestamp' => '2026-12-15T20:00:00',
-                        'dateEvent' => '2026-12-15',
+                        'strTimestamp' => $liveKickoff->format('Y-m-d\TH:i:s'),
+                        'dateEvent' => $liveKickoff->format('Y-m-d'),
                         'intRound' => '32',
                         'strStatus' => '2nd Half',
                         'intHomeScore' => '0',
@@ -173,6 +174,55 @@ class TheSportsDbCupsImportTest extends TestCase
         $this->artisan('oracle:import-thesportsdb-cups', ['--league' => ['CDR']])
             ->assertExitCode(0);
         $this->assertSame(4, FootballMatch::count(), 'Une seconde exécution ne doit pas dupliquer les matchs.');
+    }
+
+    public function test_stale_extra_time_or_penalty_status_is_marked_finished(): void
+    {
+        $kickoff = now('UTC')->subHours(6);
+
+        Http::fake([
+            'www.thesportsdb.com/api/v1/json/123/eventsround.php*' => Http::response([
+                'events' => [
+                    [
+                        'idEvent' => 'stale-et',
+                        'strHomeTeam' => 'Cádiz',
+                        'strAwayTeam' => 'Sporting de Gijón',
+                        'idHomeTeam' => '300',
+                        'idAwayTeam' => '400',
+                        'strTimestamp' => $kickoff->format('Y-m-d\TH:i:s'),
+                        'dateEvent' => $kickoff->format('Y-m-d'),
+                        'intRound' => '32',
+                        'strStatus' => 'ET',
+                        'intHomeScore' => '2',
+                        'intAwayScore' => '4',
+                    ],
+                    [
+                        'idEvent' => 'stale-p',
+                        'strHomeTeam' => 'FC Andorra',
+                        'strAwayTeam' => 'Tenerife',
+                        'idHomeTeam' => '301',
+                        'idAwayTeam' => '401',
+                        'strTimestamp' => $kickoff->format('Y-m-d\TH:i:s'),
+                        'dateEvent' => $kickoff->format('Y-m-d'),
+                        'intRound' => '32',
+                        'strStatus' => 'P',
+                        'intHomeScore' => '1',
+                        'intAwayScore' => '1',
+                    ],
+                ],
+            ]),
+        ]);
+
+        $this->artisan('oracle:import-thesportsdb-cups', ['--league' => ['CDR']])
+            ->assertExitCode(0);
+
+        $extraTime = FootballMatch::where('external_id', 'thesportsdb:stale-et')->firstOrFail();
+        $this->assertSame('FINISHED', $extraTime->status);
+        $this->assertSame([2, 4], [$extraTime->home_score, $extraTime->away_score]);
+
+        $penalties = FootballMatch::where('external_id', 'thesportsdb:stale-p')->firstOrFail();
+        $this->assertSame('FINISHED', $penalties->status);
+        $this->assertSame([1, 1], [$penalties->home_score, $penalties->away_score]);
     }
 
     public function test_live_cup_match_gets_its_final_status_and_score(): void

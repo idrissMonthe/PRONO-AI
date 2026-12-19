@@ -6,6 +6,7 @@ use App\Models\FootballMatch;
 use App\Models\League;
 use App\Models\OddsSnapshot;
 use App\Models\Prediction;
+use App\Services\FootballData\SportScoreService;
 use App\Services\Odds\OddsService;
 use App\Services\Prediction\MarketNormalizationService;
 use App\Services\Prediction\PredictionClient;
@@ -179,11 +180,16 @@ class MatchController extends Controller
 
     /**
      * État court des matchs récents et à venir pour le rafraîchissement live.
-     * Les scores viennent de la dernière synchronisation football-data.org.
+     * Les scores viennent de football-data.org, complétés par le flux gratuit
+     * SportScore (mis en cache côté serveur) quand une rencontre correspond.
      */
-    public function liveScores(): JsonResponse
+    public function liveScores(SportScoreService $sportScore): JsonResponse
     {
         $now = Carbon::now('Africa/Douala');
+        $feed = $sportScore->feed();
+
+        $feedMatches = $feed['matches'] ?? [];
+        $matchedLive = 0;
 
         $matches = FootballMatch::with(['homeTeam:id,name', 'awayTeam:id,name'])
             ->whereBetween('match_date_utc', [
@@ -193,18 +199,78 @@ class MatchController extends Controller
             ->whereIn('status', ['SCHEDULED', 'TIMED', 'LIVE', 'IN_PLAY', 'PAUSED', 'FINISHED', 'POSTPONED', 'CANCELLED'])
             ->orderBy('match_date_utc')
             ->get()
-            ->map(function (FootballMatch $match) use ($now): array {
-                $isLive = in_array($match->status, ['LIVE', 'IN_PLAY', 'PAUSED'], true);
+            ->map(function (FootballMatch $match) use ($now, $feedMatches, $sportScore, &$matchedLive): array {
+                $status = $match->status;
+                $homeScore = $match->home_score;
+                $awayScore = $match->away_score;
                 $minute = null;
-                if (in_array($match->status, ['LIVE', 'IN_PLAY'], true)) {
+                $scoreSource = $match->data_source ?? 'football-data.org';
+
+                // Les résultats déjà réglés (FINISHED avec score) restent
+                // ceux de la source officielle : SportScore ne les écrase pas.
+                $canOverlay = ! ($match->status === 'FINISHED' && $match->home_score !== null && $match->away_score !== null);
+
+                if ($canOverlay && $feedMatches !== []) {
+                    $homeKey = $sportScore->normalizeTeam((string) ($match->homeTeam->name ?? ''));
+                    $awayKey = $sportScore->normalizeTeam((string) ($match->awayTeam->name ?? ''));
+
+                    $best = null;
+                    $bestDelta = null;
+                    foreach ($feedMatches as $candidate) {
+                        if (empty($candidate['kickoff_utc'])) {
+                            continue;
+                        }
+                        if (! $sportScore->teamsMatch($homeKey, (string) ($candidate['home_key'] ?? ''))
+                            || ! $sportScore->teamsMatch($awayKey, (string) ($candidate['away_key'] ?? ''))) {
+                            continue;
+                        }
+                        $delta = abs($match->match_date_utc->timestamp - Carbon::parse($candidate['kickoff_utc'])->timestamp);
+                        if ($delta > 6 * 3600) {
+                            continue;
+                        }
+                        if ($bestDelta === null || $delta < $bestDelta) {
+                            $best = $candidate;
+                            $bestDelta = $delta;
+                        }
+                    }
+
+                    if ($best !== null) {
+                        $candidateStatus = (string) ($best['status'] ?? '');
+                        $isCandidateLive = SportScoreService::isLiveStatus($candidateStatus);
+                        $isCandidateFinished = SportScoreService::isFinishedStatus($candidateStatus);
+
+                        if ($isCandidateLive || $isCandidateFinished) {
+                            if ($isCandidateLive) {
+                                $status = SportScoreService::isHalfTimeStatus($candidateStatus) ? 'PAUSED' : 'LIVE';
+                                $matchedLive++;
+                            } else {
+                                $status = 'FINISHED';
+                            }
+
+                            if ($best['home_score'] !== null && $best['away_score'] !== null) {
+                                $homeScore = $best['home_score'];
+                                $awayScore = $best['away_score'];
+                            }
+
+                            if ($isCandidateLive && $best['minute'] !== null) {
+                                $minute = max(1, min(120, (int) $best['minute']));
+                            }
+
+                            $scoreSource = SportScoreService::SOURCE;
+                        }
+                    }
+                }
+
+                $isLive = in_array($status, ['LIVE', 'IN_PLAY', 'PAUSED'], true);
+                if ($isLive && $minute === null && in_array($status, ['LIVE', 'IN_PLAY'], true)) {
                     $elapsedSeconds = max(0, $now->timestamp - $match->match_date_utc->timestamp);
                     $minute = max(1, min(120, (int) floor($elapsedSeconds / 60)));
                 }
 
                 return [
                     'id' => $match->id,
-                    'status' => $match->status,
-                    'status_label' => match ($match->status) {
+                    'status' => $status,
+                    'status_label' => match ($status) {
                         'LIVE', 'IN_PLAY' => 'DIRECT',
                         'PAUSED' => 'MI-TEMPS',
                         'FINISHED' => 'TERMINE',
@@ -212,17 +278,30 @@ class MatchController extends Controller
                         'CANCELLED' => 'ANNULÉ',
                         default => 'À VENIR',
                     },
-                    'home_score' => $match->home_score,
-                    'away_score' => $match->away_score,
+                    'home_score' => $homeScore,
+                    'away_score' => $awayScore,
                     'minute' => $minute,
                     'is_live' => $isLive,
+                    'score_source' => $scoreSource,
                     'updated_at' => $match->last_synced_at?->timezone('Africa/Douala')?->toIso8601String(),
                 ];
             });
 
         return response()->json([
             'data' => $matches,
-            'source' => 'football-data.org',
+            'source' => $feed['available'] ? 'football-data.org + SportScore' : 'football-data.org',
+            'live_source' => [
+                'name' => SportScoreService::SOURCE,
+                'available' => (bool) ($feed['available'] ?? false),
+                'cached' => (bool) ($feed['cached'] ?? false),
+                'updated_at' => $feed['updated_at'] ?? null,
+                'matched_live' => $matchedLive,
+                'cache_seconds' => max(10, (int) config('services.sportscore.cache_seconds', 30)),
+            ],
+            'attribution' => [
+                'label' => 'Powered by SportScore',
+                'url' => SportScoreService::ATTRIBUTION_URL,
+            ],
             'checked_at' => $now->toIso8601String(),
         ])->header('Cache-Control', 'no-store, no-cache, must-revalidate');
     }

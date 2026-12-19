@@ -552,15 +552,29 @@ def train(req: TrainRequest):
                 )
                 rejection_reason = "walk_forward_rejected"
                 incumbent_comparison = validation_report["production_champion_comparison"]
+                paired_champion_available = (
+                    incumbent_comparison["available"]
+                    and isinstance(incumbent_comparison.get("candidate"), dict)
+                    and isinstance(incumbent_comparison.get("production_champion"), dict)
+                )
                 if accepted and incumbent_comparison["available"]:
                     incumbent_loss = aggregate["production_champion"]["one_x_two"]["log_loss"]
-                    accepted = holdout_loss <= incumbent_loss
+                    candidate_reference_loss = holdout_loss
+                    if paired_champion_available:
+                        # Comparaison sur les mêmes plis uniquement : l'historique
+                        # du champion ne couvre pas toujours les plis anciens.
+                        candidate_reference_loss = incumbent_comparison["candidate"]["one_x_two"]["log_loss"]
+                        incumbent_loss = incumbent_comparison["production_champion"]["one_x_two"]["log_loss"]
+                    # Critère strict : aucun recul par rapport au champion, même
+                    # dans l'erreur-type appariée.
+                    accepted = candidate_reference_loss <= incumbent_loss
                     if not accepted:
                         rejection_reason = "candidate_worse_than_champion"
                 championship = validation_report.get("competition_comparisons", {}).get("ELC")
                 if accepted and isinstance(championship, dict) and championship.get("sample_size", 0) >= 30:
                     championship_loss = championship["candidate"]["one_x_two"]["log_loss"]
                     pooled_championship_loss = championship["candidate_pooled"]["one_x_two"]["log_loss"]
+                    # Critère strict : aucun recul, même dans l'erreur-type appariée.
                     if championship_loss > pooled_championship_loss:
                         accepted = False
                         rejection_reason = "candidate_regresses_championship"
@@ -578,7 +592,26 @@ def train(req: TrainRequest):
                         served_model_log_loss_std,
                         served_model_log_loss_samples,
                     )
-                if (
+                # Si l'échantillon de validation a changé (nouvelles compétitions,
+                # historique enrichi), les deux moyennes ne mesurent pas les mêmes
+                # rencontres : le verrou s'applique alors sur les mêmes plis via
+                # le champion réentraîné sur son historique antérieur au cutoff.
+                validation_sample_changed = (
+                    served_model_log_loss_samples is not None
+                    and holdout_samples is not None
+                    and int(served_model_log_loss_samples) != int(holdout_samples)
+                )
+                if accepted and validation_sample_changed:
+                    if paired_champion_available:
+                        paired_candidate_loss = incumbent_comparison["candidate"]["one_x_two"]["log_loss"]
+                        paired_champion_loss = incumbent_comparison["production_champion"]["one_x_two"]["log_loss"]
+                        if paired_candidate_loss > paired_champion_loss:
+                            accepted = False
+                            rejection_reason = "candidate_worse_than_served_model"
+                    elif holdout_loss > served_model_log_loss:
+                        accepted = False
+                        rejection_reason = "candidate_worse_than_served_model"
+                elif (
                     accepted
                     and served_model_log_loss is not None
                     and np.isfinite(served_model_log_loss)
@@ -596,7 +629,23 @@ def train(req: TrainRequest):
                     "served_model_holdout_matches": served_model_log_loss_samples,
                     "candidate_log_loss": holdout_loss,
                     "noise_tolerance": served_loss_tolerance,
-                    "promotion_rule": "candidate_log_loss_must_not_exceed_served_log_loss",
+                    "validation_sample_changed": validation_sample_changed,
+                    "paired_champion_comparison_used": bool(
+                        validation_sample_changed and paired_champion_available
+                    ),
+                    "paired_candidate_log_loss": (
+                        incumbent_comparison["candidate"]["one_x_two"]["log_loss"]
+                        if paired_champion_available else None
+                    ),
+                    "paired_champion_log_loss": (
+                        incumbent_comparison["production_champion"]["one_x_two"]["log_loss"]
+                        if paired_champion_available else None
+                    ),
+                    "promotion_rule": (
+                        "paired_same_folds_candidate_log_loss_must_not_exceed_champion"
+                        if validation_sample_changed and paired_champion_available
+                        else "candidate_log_loss_must_not_exceed_served_log_loss"
+                    ),
                     "kept_served_model": not accepted,
                 }
         if holdout_loss is None and validation_report.get("available"):

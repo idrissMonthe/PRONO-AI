@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\AppSetting;
 use App\Models\AuditEvent;
 use App\Models\PredictionHashChain;
+use App\Services\FootballData\ApiFootballService;
 use App\Services\Integrity\HashChainService;
 use App\Services\Prediction\PredictionClient;
 use Illuminate\Http\Request;
@@ -38,6 +39,9 @@ class SettingsController extends Controller
             ->first();
         $oddsApiAlert = $oddsApiFailure && $oddsApiFailure->occurred_at_utc->gt(now()->utc()->subHours(2));
 
+        $apiFootballService = app(ApiFootballService::class);
+        $apiFootballPause = $apiFootballService->pauseInfo();
+
         // Provider configs (presence only, no secret displayed per CDC 15.2)
         $providers = [
             'football_data_org' => [
@@ -51,6 +55,14 @@ class SettingsController extends Controller
                 'status' => $oddsApiAlert
                     ? 'Alerte : dernière synchronisation en échec'
                     : (!empty(config('services.the_odds_api.api_key')) ? 'Actif · snapshots conservés' : 'Non configuré'),
+            ],
+            'api_football' => [
+                'name' => 'API-Football',
+                'configured' => !empty(config('services.api_football.api_key')),
+                'paused' => $apiFootballPause !== null,
+                'status' => $apiFootballPause !== null
+                    ? 'En pause · plan gratuit sans catalogue'
+                    : (!empty(config('services.api_football.api_key')) ? 'Actif · quotas suivis' : 'Non configuré'),
             ],
             'ai_service_local' => [
                 'name' => 'FastAPI Moteur IA Local (127.0.0.1:8001)',
@@ -70,6 +82,7 @@ class SettingsController extends Controller
             'aiServiceOnline',
             'aiModelLoaded',
             'oddsApiAlert',
+            'apiFootballPause',
             'providers',
             'auditLogs'
         ));

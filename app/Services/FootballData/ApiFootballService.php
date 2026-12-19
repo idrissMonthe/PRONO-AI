@@ -5,6 +5,7 @@ namespace App\Services\FootballData;
 use App\Models\ApiCallLog;
 use App\Models\ProviderEntityMap;
 use App\Models\ProviderQuota;
+use App\Models\SystemAlert;
 use Carbon\Carbon;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Cache;
@@ -16,6 +17,8 @@ class ApiFootballService
 {
     private const SOURCE = 'api-football';
     private const PROVIDER = 'api-football';
+    private const PAUSE_CACHE_KEY = 'api-football.plan-paused';
+    private const PLAN_RESTRICTED_ALERT = 'provider.api-football.plan-restricted';
 
     public function __construct(
         private readonly FootballDataService $footballDataService,
@@ -34,7 +37,16 @@ class ApiFootballService
         $dateFrom ??= $now->copy()->subDays(3)->toDateString();
         $dateTo ??= $now->copy()->addDays((int) config('services.api_football.days_ahead', 14))->toDateString();
 
+        if ($this->isPaused()) {
+            return $this->pausedStats('fixtures', $dateFrom, $dateTo);
+        }
+
         $plan = $this->competitionPlan();
+
+        // Le catalogue vide a pu déclencher la pause pendant competitionPlan().
+        if ($this->isPaused()) {
+            return $this->pausedStats('fixtures', $dateFrom, $dateTo);
+        }
 
         // Rotation des compétitions découvertes : sans elle, un quota atteint
         // en cours de route affamerait toujours les mêmes compétitions.
@@ -134,7 +146,19 @@ class ApiFootballService
     public function syncLive(): array
     {
         $this->ensureConfigured();
+
+        if ($this->isPaused()) {
+            return $this->pausedStats('live', null, null);
+        }
+
         $configured = array_map('intval', array_column($this->competitionPlan(), 'id'));
+
+        // Un catalogue vide détecté ici met le fournisseur en pause : ne pas
+        // envoyer la requête live qui consommerait encore du quota.
+        if ($this->isPaused()) {
+            return $this->pausedStats('live', null, null);
+        }
+
         $stats = $this->emptyStats('live', null, null);
         $stats['competitions'] = $configured;
 
@@ -179,58 +203,171 @@ class ApiFootballService
         // un catalogue périmé.
         $cacheKey = 'api-football.catalog.v2.'.hash('sha256', (string) config('services.api_football.api_key').'|'.implode(',', $this->seasonsFor()));
         if ($refresh) {
+            // Redécouverte explicite : on efface la pause pour retester une
+            // fois le fournisseur.
             Cache::forget($cacheKey);
+            Cache::forget(self::PAUSE_CACHE_KEY);
+            $this->clearPlanRestriction();
+        }
+
+        if ($this->isPaused()) {
+            return [];
         }
 
         $cached = Cache::get($cacheKey);
         if (is_array($cached) && array_key_exists('items', $cached)) {
-            return $cached['items'];
+            if ($cached['items'] !== []) {
+                $this->clearPlanRestriction();
+
+                return $cached['items'];
+            }
+
+            // Ancien cache vide sans pause (ou pose expirée) : on retente une
+            // fois pour détecter la restriction au lieu de répéter le cache.
+            Cache::forget($cacheKey);
         }
 
-        $catalog = (function (): array {
-                $catalog = [];
+        $catalog = [];
+        $successfulResponses = 0;
+        $errors = [];
 
-                foreach ($this->seasonsFor() as $season) {
-                    if (! $this->quotaAvailable()) {
-                        break;
-                    }
+        foreach ($this->seasonsFor() as $season) {
+            if (! $this->quotaAvailable()) {
+                break;
+            }
 
-                    try {
-                        $rows = $this->allPages('/leagues', ['season' => $season], 1);
-                    } catch (RuntimeException $exception) {
-                        Log::warning('API-Football catalogue unavailable.', ['error' => $exception->getMessage()]);
-                        continue;
-                    }
+            try {
+                $rows = $this->allPages('/leagues', ['season' => $season], 1);
+                $successfulResponses++;
+            } catch (RuntimeException $exception) {
+                $errors[] = $exception->getMessage();
+                Log::warning('API-Football catalogue unavailable.', ['error' => $exception->getMessage()]);
+                continue;
+            }
 
-                    foreach ($rows as $row) {
-                        $id = (int) data_get($row, 'league.id', 0);
-                        if ($id <= 0) {
-                            continue;
-                        }
-
-                        $catalog[$id] = [
-                            'id' => $id,
-                            'name' => (string) data_get($row, 'league.name', ''),
-                            'type' => strtolower((string) data_get($row, 'league.type', '')),
-                            'country' => (string) data_get($row, 'country.name', ''),
-                            'current' => (bool) data_get($row, 'current', false),
-                            'seasons' => array_map('intval', (array) data_get($row, 'seasons', [])),
-                        ];
-                    }
+            foreach ($rows as $row) {
+                $id = (int) data_get($row, 'league.id', 0);
+                if ($id <= 0) {
+                    continue;
                 }
 
-                return $this->filterCatalog(array_values($catalog));
-        })();
+                $catalog[$id] = [
+                    'id' => $id,
+                    'name' => (string) data_get($row, 'league.name', ''),
+                    'type' => strtolower((string) data_get($row, 'league.type', '')),
+                    'country' => (string) data_get($row, 'country.name', ''),
+                    'current' => (bool) data_get($row, 'current', false),
+                    'seasons' => array_map('intval', (array) data_get($row, 'seasons', [])),
+                ];
+            }
+        }
 
-        // Un catalogue vide (plan restreint, incident) ne bloque pas la
-        // découverte pendant 24 h.
+        // Un catalogue vide renvoyé par le fournisseur (offre gratuite sans
+        // accès aux saisons) ou des erreurs de plan sur toutes les saisons :
+        // inutile de rappeler /leagues toutes les 30 minutes.
+        $emptyFromProvider = $catalog === [] && $successfulResponses > 0;
+        $allPlanErrors = $catalog === [] && $errors !== []
+            && collect($errors)->every(fn (string $error): bool => $this->isPlanRestrictionMessage($error));
+
+        if ($emptyFromProvider || $allPlanErrors) {
+            $this->pauseForPlanRestriction($cacheKey);
+
+            return [];
+        }
+
+        $catalog = $this->filterCatalog(array_values($catalog));
+
+        // Catalogue vide après filtres locaux : court cache seulement, sans
+        // confondre un filtre avec une restriction du fournisseur.
         Cache::put(
             $cacheKey,
             ['items' => $catalog],
             $catalog === [] ? now()->addMinutes(15) : now()->addMinutes((int) config('services.api_football.catalog_cache_minutes', 1440))
         );
 
+        if ($catalog !== []) {
+            $this->clearPlanRestriction();
+        }
+
         return $catalog;
+    }
+
+    /**
+     * Le fournisseur est-il en pause (plan sans catalogue ou restriction) ?
+     */
+    public function isPaused(): bool
+    {
+        return Cache::has(self::PAUSE_CACHE_KEY);
+    }
+
+    /**
+     * @return array{until:string,reason:string,hours:int}|null
+     */
+    public function pauseInfo(): ?array
+    {
+        $info = Cache::get(self::PAUSE_CACHE_KEY);
+
+        return is_array($info) ? $info : null;
+    }
+
+    public function pauseMessage(): string
+    {
+        $info = $this->pauseInfo();
+        if ($info === null) {
+            return '';
+        }
+
+        $until = Carbon::parse($info['until'])->timezone('Africa/Douala')->format('d/m/Y à H:i');
+
+        return "API-Football : le plan actuel ne donne accès à aucune compétition (catalogue vide). "
+            ."Le fournisseur est en pause jusqu’au {$until} (Africa/Douala) pour économiser le quota. "
+            .'Les autres sources continuent d’alimenter le calendrier.';
+    }
+
+    private function pauseForPlanRestriction(string $cacheKey): void
+    {
+        $hours = max(1, (int) config('services.api_football.empty_catalog_pause_hours', 24));
+        $until = now()->addHours($hours);
+        $info = [
+            'until' => $until->toIso8601String(),
+            'reason' => 'empty_catalog',
+            'hours' => $hours,
+        ];
+
+        Cache::put(self::PAUSE_CACHE_KEY, $info, $until);
+        Cache::put($cacheKey, ['items' => []], $until);
+
+        $message = $this->pauseMessage();
+        SystemAlert::raise(
+            self::PLAN_RESTRICTED_ALERT,
+            $message,
+            'warning',
+            self::PROVIDER,
+            $info
+        );
+        Log::warning('API-Football catalogue empty: provider paused.', $info);
+    }
+
+    private function clearPlanRestriction(): void
+    {
+        SystemAlert::resolve(self::PLAN_RESTRICTED_ALERT);
+    }
+
+    private function pausedStats(string $mode, ?string $dateFrom, ?string $dateTo): array
+    {
+        $stats = $this->emptyStats($mode, $dateFrom, $dateTo);
+        $stats['paused'] = true;
+        $stats['paused_until'] = $this->pauseInfo()['until'] ?? null;
+
+        return $stats;
+    }
+
+    private function isPlanRestrictionMessage(string $message): bool
+    {
+        $lower = mb_strtolower($message);
+
+        return str_contains($lower, 'do not have access')
+            || (str_contains($lower, 'plan') && (str_contains($lower, 'access') || str_contains($lower, 'subscri') || str_contains($lower, 'season')));
     }
 
     /**
@@ -543,6 +680,7 @@ class ApiFootballService
             'failed' => 0,
             'succeeded' => 0,
             'quota_exhausted' => false,
+            'paused' => false,
             'errors' => [],
         ];
     }
@@ -562,7 +700,8 @@ class ApiFootballService
         $lower = strtolower($message);
 
         return str_contains($lower, 'do not have access')
-            || str_contains($lower, '"plan"');
+            || str_contains($lower, '"plan"')
+            || $this->isPlanRestrictionMessage($message);
     }
 
     private function ensureConfigured(): void

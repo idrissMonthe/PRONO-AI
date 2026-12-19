@@ -103,7 +103,7 @@ Corrections : les quatre clés de sport sont ajoutées dans
 complets de The Odds API (ex. `Burton Albion` → `Burton`, `Stade de Reims`
 → `Reims`). La tâche planifiée `oracle:sync-odds` enchaîne maintenant
 `oracle:generate-predictions`. La cadence reste hebdomadaire
-(plan gratuit : 500 crédits/mois, un passage coûte jusqu'à ~85 crédits).
+(plan gratuit : 500 crédits/mois, un passage complet coûte jusqu'à 91 crédits).
 Pour un relevé ciblé sans toucher aux autres ligues :
 `php artisan oracle:sync-odds --sport=soccer_england_league1
 --sport=soccer_england_league2 --sport=soccer_italy_serie_b
@@ -181,9 +181,16 @@ Corrections :
   facteur. Le modèle global continue son entraînement nocturne
   (`oracle:train-model`, 23:55).
 
+Plancher de cote (déc. 2026) : la cote totale minimale est de 2,00 pour tous
+les paliers (`strict` 2,02 ; `elargi` 2,00 ; `repli` 2,00). Un coupon du jour
+enregistré sous l'ancienne règle avec une cote inférieure à 2,00 est ignoré et
+remplacé par une nouvelle proposition valide (`dailyFor()` filtre le plancher,
+`record()` démarque l'ancien coupon quotidien).
+
 Migration : `2026_12_16_000001_add_is_daily_to_montante_tickets_table`.
 Tests : `tests/Feature/MontanteTicketTest.php` (coupon du jour, verdicts,
-facteur appris, commande qui ne remplace pas le coupon du jour).
+facteur appris, commande qui ne remplace pas le coupon du jour, plancher de
+cote).
 
 ### Matchs de coupe bloqués en direct (déc. 2026)
 
@@ -197,6 +204,10 @@ Corrections :
 dont un match est `LIVE`/`PAUSED` ou dont le coup d'envoi vient de passer
 (moins de 48 h), puis arrête les appels dès que le match est terminé ;
 - le statut TheSportsDB `AP` (après tirs au but) est reconnu comme terminé ;
+- un statut live encore bloqué (`ET`, `P`, `2H`…) plus de 5 h après le coup
+  d'envoi est classé `FINISHED` : TheSportsDB laisse parfois `ET`/`P` sans
+  jamais publier `AET`/`PEN`/`FT` (vérifié le 18/12/2026 sur
+  Andorra–Tenerife et Cadiz–Sporting Gijón, confirmés terminés par ESPN) ;
 - un score final remplace désormais un score live provisoire d'un autre
 fournisseur, au lieu d'être rejeté comme divergent ;
 - la commande
@@ -280,6 +291,36 @@ synchronisation quotidienne des fixtures afin de rester compatible avec le
 quota gratuit de 100 requêtes par jour. La CAN correspond au code 6 et la
 saison active doit être ajustée dans API_FOOTBALL_SEASONS lorsqu'une nouvelle
 saison est publiée.
+
+Si `/leagues` renvoie un catalogue vide (plan gratuit sans accès aux saisons)
+ou seulement des erreurs de plan, le fournisseur est mis en pause
+(`API_FOOTBALL_EMPTY_CATALOG_PAUSE_HOURS`, 24 h par défaut) : les tâches
+planifiées sautent leurs passages, aucune requête n’est envoyée pendant la
+pause et une alerte `provider.api-football.plan-restricted` est levée. Elle
+est affichée dans Réglages → Centre de diagnostic. `--refresh-catalogue`
+permet de retenter manuellement et de lever la pause si le catalogue revient.
+
+## Scores en direct gratuits (SportScore)
+
+L’endpoint `/api/matches/live` (interrogé par la page Matchs toutes les 30 s)
+complète les scores de football-data.org avec le flux public SportScore
+(`https://sportscore.com/api/widget/matches/?sport=football&limit=50&src=pronoia`).
+
+- Service : `app/Services/FootballData/SportScoreService.php`.
+- Cache serveur : 30 s par défaut (`SPORTSCORE_CACHE_SECONDS`), pour limiter
+  les appels et respecter la limite publique (~10 000 requêtes / 24 h / IP).
+- Rapprochement : noms d’équipes normalisés (accents, casse, suffixes de club)
+  et écart d’horaire maximal de 6 h. Un résultat déjà `FINISHED` avec score
+  officiel n’est jamais écrasé.
+- Une panne ou un quota SportScore ne bloque pas la page : les scores locaux
+  restent affichés et l’erreur est mise en cache brièvement.
+- Attribution obligatoire affichée sur la page Matchs : « Powered by SportScore »
+  avec lien `https://sportscore.com/`.
+- Variables : `SPORTSCORE_ENABLED`, `SPORTSCORE_BASE_URL`, `SPORTSCORE_LIMIT`,
+  `SPORTSCORE_TIMEOUT`, `SPORTSCORE_SRC`.
+- Limite connue : l’endpoint public renvoie au plus 50 matchs récents par appel,
+  sans filtre de date ni pagination ; les grands championnats du soir peuvent
+  donc ne pas être couverts. football-data.org reste la source principale.
 
 ## Commandes utiles
 
@@ -498,11 +539,18 @@ Montante refusait à juste titre d’inventer un prix.
 - Source `espn` ajoutée aux listes de sources prédictibles
   (`GeneratePredictionsCommand`, `FootballDataService`, `ReplayInputs`).
 - **Planification** (`routes/console.php`) :
-  - `oracle:sync-odds --sport=soccer_uefa_europa_conference_league --basic`
-    chaque jour à 11:00 (Africa/Douala), puis régénération des pronostics ;
-    l’option `--basic` limite l’appel à h2h/totals/spreads pour économiser
-    les crédits (les marchés par événement ne sont pris qu’au sync complet
-    du lundi).
+  - `oracle:sync-odds --sport=soccer_uefa_europa_conference_league
+    --targeted-event-markets --event-budget=18 --event-horizon-hours=24`
+    chaque jour à 11:00 (Africa/Douala), puis régénération des pronostics.
+    L’option `--basic` est retirée : les marchés par événement des
+    pronostics publiés (double chance, buts par équipe, BTTS, mi-temps)
+    sont demandés pour les matchs qui commencent dans les 24 h, un seul
+    marché par événement (1 crédit), plafonnés à 18 événements. Coût
+    maximal d’un passage : 3 crédits (`/odds`) + 18 = 21 crédits, au lieu
+    de 40 crédits si les 5 marchés étaient demandés. `onexbet` et
+    `marathonbet` sont ajoutés aux bookmakers (5 bookmakers = toujours 1
+    région facturée) car pinnacle/bet365/unibet ne publient pas
+    `double_chance` sur UECL.
   - `oracle:import-espn-cups --cup=TDP` chaque jour à 05:50, puis
     régénération des pronostics.
 
@@ -532,20 +580,150 @@ Montante refusait à juste titre d’inventer un prix.
 - `php artisan schedule:list` : les deux nouvelles tâches sont planifiées
   (UECL 11:00, ESPN 05:50 Africa/Douala).
 
+### Nettoyage des doublons d’équipes (17/12/2026)
+
+- Vérification des 28 équipes créées par les imports UECL (The Odds API) et
+  TDP (ESPN) : 3 seulement avaient une équipe existante avec de l’historique.
+- Reliées à l’équipe existante qui a le plus de matchs terminés :
+  - `FC Twente Enschede` (id 974) → `FC Twente '65` (id 548, 109 terminés)
+  - `Sint Truiden` (id 977) → `Sint-Truidense VV` (id 530, 91 terminés)
+  - `SC Braga` (id 990) → `Sporting Clube de Braga` (id 564, 108 terminés)
+- Les matchs concernés pointent maintenant vers l’équipe existante, les alias
+  sont conservés (`manual_dedupe`), les lignes dupliquées sont supprimées et
+  les pronostics des matchs concernés ont été régénérés.
+- Les 25 autres équipes créées n’avaient aucun équivalent existant (vérifié
+  par nom normalisé et jetons communs) : elles restent telles quelles, aucune
+  donnée n’est inventée. `Red Star Belgrade` n’est pas relié à `Red Star`
+  (club français de Ligue 2). `FC Porto`, `Sport Lisboa e Benfica` et
+  `CD Tondela` étaient déjà correctement reliés par les alias ESPN.
+- Prévention : alias UECL ajoutés dans `config/services.php` et appliqués
+  aussi lors de la création d’un match The Odds API.
+
 ### Limites
 
-- La Taça de Portugal n’a pas de cotes bookmaker dans The Odds API : les
-  pronostics sont générés et affichés, mais ces matchs n’entrent pas dans
-  la Montante (qui exige des cotes bookmaker récentes) ni dans les
-  combinés à cote réelle.
+- La Taça de Portugal n’a pas de cotes bookmaker dans The Odds API
+  (vérifié le 17/12/2026 : seule `soccer_portugal_primeira_liga` existe
+  pour le Portugal ; API-Football gratuit ne couvre pas la saison
+  courante) : les pronostics sont générés et affichés, mais ces matchs
+  n’entrent pas dans la Montante (qui exige des cotes bookmaker
+  récentes) ni dans les combinés à cote réelle. Aucun critère de qualité
+  n’est assoupli et aucune cote n’est inventée.
+- L’interface l’indique clairement via le composant
+  `resources/views/components/no-odds-note.blade.php` sur la Montante
+  (en-tête et état sans coupon), la page Créer un coupon (en-tête et
+  résultat), la section « Propositions de combinés » du tableau de bord
+  et la page Combinés.
 - Les clubs absents de l’historique du modèle (ex. Uniao Leiria, plusieurs
   clubs de Conference League) produisent des pronostics à données limitées
   ou non validés, avec alternative. Le modèle ne fabrique pas d’historique.
 - Le plan gratuit API-Football reste inutilisable pour les saisons
   courantes ; il ne faut pas compter sur lui sans changement d’abonnement.
+  Le catalogue vide est maintenant détecté : le fournisseur est mis en pause
+  24 h au lieu de rappeler `/leagues` toutes les 30 minutes, et l’alerte
+  compréhensible est visible dans Réglages → Centre de diagnostic. La pause
+  est stockée dans le cache (`api-football.plan-paused`).
 - Les crédits The Odds API sont limités (500/mois) : le sync UECL
-  quotidien `--basic` consomme quelques crédits par jour ; le sync complet
-  du lundi reste le seul à demander les marchés par événement.
+  quotidien coûte 3 crédits pour `/odds`, plus 1 crédit par événement ciblé
+  (plafond 18, seulement pour les matchs dans les 24 h) ; le sync complet
+  du lundi reste plafonné à 91 crédits (17 sports × 3 + 8 événements × 5,
+  Coupe de France incluse).
+  Avant tout appel payant, le service exige `min_remaining_credits` (100)
+  + le coût maximal estimé du passage : la réserve de 100 crédits n’est
+  jamais entamée, sinon la synchronisation est ignorée avec une alerte.
+- Vérifié en réel le 17/12/2026 : 13 matchs UECL avec pronostic
+  `double_chance` sont couverts (prix > 1,00), 16 crédits consommés
+  (3 + 13), 10 candidats Double chance et 4 jambes publiées disponibles
+  pour la Montante. `team_totals` n’est pas publié par les bookmakers
+  disponibles pour Panathinaikos–Brighton (0 prix inventé).
+- Tests de non-régression : `tests/Feature/TheOddsApiPlanningBudgetTest.php`
+  vérifie la planification UECL (sans `--basic`, budget 18, horizon 24,
+  plafond hebdomadaire 88) et le budget de crédits (réserve + coût estimé,
+  blocage à 120 < 121 crédits, budget 1 événement respecté, seul le marché
+  publié est demandé).
+
+## Coupe de France (déc. 2026)
+
+### Ce qui est branché
+
+- **Source calendrier et historique** : API scoreboard publique ESPN (sans
+  clé), slug `fra.coupe_de_france`, via `EspnCupConnector`. Compétition
+  interne `CDF` (`Coupe de France`, France) dans `config/imports.php`.
+- **Import** : `oracle:import-espn-cups --cup=CDF --include-history`.
+  L’option `--include-history` ajoute les 69 journées historiques
+  configurées (saisons 2022-23 à 2025-26 et tours antérieurs de 2026-27).
+  Import réel du 18/12/2026 : **419 matchs** (387 terminés, 32 à venir),
+  **265 équipes**, saisons 2022-23 à 2026-27. Les noms ESPN sont ramenés
+  aux noms internes par les alias de `config/imports.php` (ex. `Nice` →
+  `OGC Nice`, `Paris Saint-Germain` → `Paris Saint-Germain FC`).
+- **Conference League (`UECL`)** : même source ESPN, slug
+  `uefa.europa.conf`. Les alias ramènent les noms ESPN aux équipes
+  internes déjà créées (ex. `Ajax Amsterdam` → `Ajax`, `Braga` →
+  `Sporting Clube de Braga`). L’import retrouve les matchs créés par The
+  Odds API et les passe à `FINISHED` avec leur score réel, sans changer
+  leur `data_source`.
+- **Planification** : la tâche ESPN quotidienne de 05:50 (Africa/Douala)
+  importe désormais `TDP`, `CDF` et `UECL`, puis régénère les pronostics.
+- **Cotes réelles** : clé The Odds API `soccer_france_coupe_de_france`
+  (`CDF`) et alias d’équipes ajoutés dans `config/services.php`
+  (`VSJB FC` → `Riviera`, `Nîmes Olympique` → `Nimes`, etc.). Sync réel du
+  18/12/2026 : 25 événements reçus, 25 rapprochés, 0 affiche créée,
+  **163 snapshots** de cotes, 0 non rapproché. 7 des 32 affiches à venir
+  n’ont pas de cote publiée par The Odds API (Montpellier–La Tamponnaise,
+  Lannion–Le Mans, St Paul en Jarez–Troyes, Sablé–Rennes,
+  Bressuire–Anglet Genets, US Marseille Endoume–Bourg-Peronnas,
+  Lens–Reipertswiller).
+- **Entraînement** : `oracle:train-model` ajoute toujours l’historique CDF
+  ESPN aux matchs récents. Réentraînement réel du 18/12/2026 : 6 133 matchs,
+  935 équipes, candidat accepté (`walk_forward_accepted`), log loss 1,0493
+  contre 1,0851 pour la référence Laplace. Le modèle servi inclut l’offset
+  de scoring CDF (387 matchs) : sur la validation CDF, l’offset donne
+  1,0222 contre 1,0290 sans offset (207 matchs).
+- **Garde-fous de promotion** : quand l’échantillon de validation change
+  (compétitions ou historique ajoutés), le log loss global n’est plus
+  comparé à l’ancien chiffre mesuré sur un autre échantillon. Le candidat
+  est comparé au champion réentraîné sur les mêmes plis, et tout recul est
+  rejeté (`candidate_worse_than_champion`), même dans l’erreur-type appariée.
+  L’erreur-type reste calculée et rapportée à titre indicatif. Le même
+  critère strict s’applique à l’écart ELC entre modèle avec et sans offset
+  de compétition. Le verrou strict « log loss candidat ≤ log loss servi »
+  reste actif quand l’échantillon est identique.
+- **Pronostics** : `oracle:generate-predictions --league=CDF --limit=250
+  --force` a régénéré les 32 affiches. Toutes sont publiées (aucune
+  abstention) ; 30 clubs amateurs sont signalés `low_sample_team` (2 à 4
+  matchs réels), avec baisse de confiance et mélange marché renforcé. Plus
+  aucune équipe CDF n’est inconnue du modèle. Répartition : 1 confiance
+  haute, 2 moyennes, 29 basses.
+
+### Limites
+
+- Les clubs amateurs n’ont souvent que 2 à 4 matchs réels dans
+  l’historique ESPN : le modèle les modélise avec un amortissement fort et
+  les signale explicitement. Aucun match, score ou historique n’est inventé.
+- Les 7 affiches sans cote The Odds API restent hors Montante et hors
+  combinés à cote réelle ; l’interface l’indique via `no-odds-note`.
+- Le modèle reste global (pas de modèle séparé par compétition) ; l’offset
+  CDF est borné à ±0,35 en échelle log et amorti vers zéro.
+
+### Tests
+
+- `php vendor/bin/phpunit --filter
+  'EspnCupImportTest|TheOddsApiPlanningBudgetTest'` : import ESPN simulé
+  (CDF, `--include-history`, alias, score et saison) et budget hebdomadaire
+  à 91 crédits.
+- `pytest ai-service/tests/test_market_api.py
+  ai-service/tests/test_api_auth.py` : 28 tests OK (promotion, rejet,
+  validation walk-forward).
+
+## Direction visuelle « Carnet de match » (déc. 2026)
+
+- Pages d’accueil (`dashboard`), Matchs (`matches.index`), Résultats (`results`), Montante (`montante.index`), Créer un coupon (`coupon-builder.index`), Mon coupon (`coupon.index`) et Réglages (`settings.index`) partagent le même cadre : en-tête et navigation vert forêt, papier chaud, typographie Archivo pour les titres et chiffres, Newsreader pour les textes. Les variables et le cadre commun sont dans `resources/css/home.css` (actifs via `body.matchday`).
+- La page Matchs utilise `resources/css/matches.css` : registre éditorial des rencontres (heure, équipe, statut/score, 1N2, score probable, qualité, actions), onglets de période, filtres et pagination. Les fonctions existantes sont conservées : filtres, onglets, ajout au coupon, modale d’analyse et rafraîchissement live toutes les 30 s.
+- La page Résultats (`results` route) utilise `resources/css/results.css` : masthead éditorial, filtres date/ligue, bande vert forêt pour l’historique des gros combinés (statistiques et tables dépliables), registre des résultats avec score et verdict, pagination. Les fonctions existantes sont conservées : filtres, verdicts de règlement, rejeu, gros combinés et rafraîchissement toutes les 60 s.
+- La page Montante (`montante.index`) utilise `resources/css/montante.css` : masthead éditorial, onglets Aujourd’hui/Demain, encarts d’avertissement (sélections hors pronostic publié, palier élargi/repli), bande vert forêt pour le coupon (sélections numérotées, bouton « Régénérer le coupon »), historique des coupons avec verdicts, tableaux calibrage et performance. Les fonctions existantes sont conservées : onglets de journée, régénération sécurisée par jeton, historique réglé et mesure par palier.
+- La page Créer un coupon (`coupon-builder.index`) et Mon coupon (`coupon.index`) utilisent `resources/css/coupon.css` : masthead éditorial, formulaire de recherche, coupon proposé sur bande vert forêt (sélections, probabilité et cote), états sans résultat/variantes épuisées, état vide, résumé du coupon personnel et confirmation de suppression. Les fonctions existantes sont conservées : génération/régénération sécurisée, formulaire de recherche et gestion du coupon local (ajout, suppression, vidage). Le dialogue de confirmation est rendu via `@stack('modals')`.
+- La page Réglages (`settings.index`) utilise `resources/css/settings.css` : masthead, cartes d’état des services, alertes The Odds API et API-Football, fournisseurs, options avancées et journal d’audit dépliables. Les fonctions existantes sont conservées : vérification d’intégrité, enregistrement des paramètres et accès aux données et alias.
+- La modale d’analyse des matchs (`partials/match-modal`) est rendue via `@stack('modals')` hors de `main` : elle couvre tout l’écran, passe au-dessus de l’en-tête et son corps défile dans la carte (`max-h 92vh`) sur bureau et mobile.
+- Vérifié dans le navigateur (18/12/2026) : `/matches?date_filter=today`, `/results`, `/montante`, `/coupon-builder`, `/coupon` et `/settings` en 1440 px et 390 px, thèmes sombre et clair, ouverture de la modale, des combinés, du coupon rempli et du dialogue de confirmation, aucune erreur console.
 
 ## Tests
 

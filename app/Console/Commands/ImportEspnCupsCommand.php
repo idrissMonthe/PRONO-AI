@@ -11,12 +11,13 @@ use Throwable;
 class ImportEspnCupsCommand extends Command
 {
     protected $signature = 'oracle:import-espn-cups
-                            {--cup=* : Codes de coupe interne, ex. TDP (défaut : toutes)}
+                            {--cup=* : Codes de coupe interne, ex. TDP, CDF (défaut : toutes)}
                             {--date-from= : Début de fenêtre Y-m-d (défaut : hier)}
                             {--date-to= : Fin de fenêtre Y-m-d (défaut : aujourd\'hui + 10 jours)}
+                            {--include-history : Ajoute les dates historiques configurées pour la coupe}
                             {--dry-run : Simule sans écrire en base}';
 
-    protected $description = 'Importe le calendrier des coupes publiées par l’API ESPN (ex. Taça de Portugal).';
+    protected $description = 'Importe le calendrier des coupes publiées par l’API ESPN (Taça de Portugal, Coupe de France).';
 
     public function handle(MultiSourceImporter $importer): int
     {
@@ -43,16 +44,37 @@ class ImportEspnCupsCommand extends Command
 
         $records = [];
         $failures = [];
+        $includeHistory = (bool) $this->option('include-history');
 
         foreach ($plan as $entry) {
             try {
+                $fetched = [];
+
+                if ($includeHistory) {
+                    $historyDates = array_values(array_unique((array) ($entry['history_dates'] ?? [])));
+                    foreach ($historyDates as $date) {
+                        foreach ($connector->fetchFixtures($entry, $date, $date) as $event) {
+                            $fetched[$event->externalId] = $event;
+                        }
+                    }
+                }
+
                 $events = $connector->fetchFixtures(
                     $entry,
                     $this->option('date-from'),
                     $this->option('date-to')
                 );
-                $records = array_merge($records, $events);
-                $this->line("· {$entry['key']} : ".count($events).' match(s)');
+                foreach ($events as $event) {
+                    $fetched[$event->externalId] = $event;
+                }
+
+                $fetched = array_values($fetched);
+                $records = array_merge($records, $fetched);
+                $line = "· {$entry['key']} : ".count($fetched).' match(s)';
+                if ($includeHistory) {
+                    $line .= ' (dont '.count((array) ($entry['history_dates'] ?? [])).' date(s) historiques)'; 
+                }
+                $this->line(rtrim($line));
             } catch (Throwable $exception) {
                 $failures[] = $exception->getMessage();
                 $this->warn('⚠️  '.$exception->getMessage());

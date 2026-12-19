@@ -1,0 +1,877 @@
+/* ==========================================================================
+   Page Matchs — même direction « Carnet de match » que l'accueil.
+   Réutilise les variables et l'en-tête de body.matchday (home.css).
+   ========================================================================== */
+
+body.matches-page main.matches-main {
+    background-color: var(--hm-paper);
+    color: var(--hm-ink);
+    padding: 0 clamp(20px, 4.4vw, 64px) 56px;
+    display: block;
+}
+
+body.matches-page main.matches-main > * {
+    width: 100%;
+    max-width: 1320px;
+    margin-left: auto;
+    margin-right: auto;
+}
+
+body.matches-page .mc-page {
+    min-width: 0;
+}
+
+/* ---------- Masthead ---------- */
+
+body.matches-page .mc-masthead {
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) minmax(240px, .6fr);
+    gap: clamp(28px, 4vw, 64px);
+    align-items: end;
+    padding: clamp(34px, 4.8vw, 60px) 0 clamp(24px, 3vw, 36px);
+    border-bottom: 1px solid var(--hm-rule);
+}
+
+body.matches-page .mc-masthead-copy {
+    min-width: 0;
+}
+
+body.matches-page .mc-masthead h1 {
+    margin: 14px 0 16px;
+    font-family: 'Archivo', sans-serif;
+    font-size: clamp(2.6rem, 4.8vw, 4.6rem);
+    font-weight: 800;
+    line-height: .95;
+    letter-spacing: -0.055em;
+    color: var(--hm-ink);
+    text-wrap: balance;
+}
+
+body.matches-page .mc-serif {
+    display: block;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: .92em;
+    font-weight: 500;
+    line-height: 1.02;
+    letter-spacing: -0.035em;
+    color: var(--hm-ink-soft);
+}
+
+body.matches-page .mc-deck {
+    margin: 0;
+    max-width: 58ch;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 16.5px;
+    line-height: 1.5;
+    letter-spacing: 0;
+    color: var(--hm-ink-soft);
+}
+
+body.matches-page .mc-deck strong {
+    font-family: 'Archivo', sans-serif;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--hm-ink);
+}
+
+body.matches-page .mc-meta-list {
+    margin: 0;
+    padding-top: 12px;
+    border-top: 3px solid var(--hm-ink);
+}
+
+body.matches-page .mc-meta-list > div {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--hm-rule-soft);
+}
+
+body.matches-page .mc-meta-list dt {
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 14px;
+    color: var(--hm-ink-soft);
+}
+
+body.matches-page .mc-meta-list dd {
+    margin: 0;
+    font-family: 'Archivo', sans-serif;
+    font-size: 24px;
+    font-weight: 800;
+    line-height: 1;
+    letter-spacing: -0.03em;
+    font-variant-numeric: tabular-nums;
+    color: var(--hm-ink);
+}
+
+body.matches-page .mc-live-source {
+    margin: 12px 0 0;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 12.5px;
+    line-height: 1.45;
+    color: var(--hm-ink-faint);
+}
+
+body.matches-page .mc-live-source a {
+    color: var(--hm-ink-soft);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+body.matches-page .mc-live-source a:hover {
+    color: var(--hm-ink);
+}
+
+body.matches-page .mc-meta-list dd.mc-meta-date {
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    text-align: right;
+}
+
+/* ---------- Onglets de période ---------- */
+
+body.matches-page .mc-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 22px;
+    padding: 4px 0 0;
+    border-bottom: 1px solid var(--hm-rule);
+}
+
+body.matches-page .mc-tab {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 7px;
+    padding: 15px 0 12px;
+    border-bottom: 2px solid transparent;
+    margin-bottom: -1px;
+    color: var(--hm-ink-soft);
+    font-family: 'Archivo', sans-serif;
+    font-size: 12.5px;
+    font-weight: 600;
+    letter-spacing: -0.005em;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: color .16s ease, border-color .16s ease;
+}
+
+body.matches-page .mc-tab b {
+    font-size: 11px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--hm-ink-faint);
+}
+
+body.matches-page .mc-tab:hover {
+    color: var(--hm-ink);
+    border-bottom-color: var(--hm-rule);
+}
+
+body.matches-page .mc-tab.is-active {
+    color: var(--hm-ink);
+    border-bottom-color: var(--hm-ink);
+}
+
+body.matches-page .mc-tab.is-active b {
+    color: var(--hm-brick-ink);
+}
+
+body.matches-page .mc-tab--live.is-active {
+    border-bottom-color: var(--hm-brick);
+}
+
+body.matches-page .mc-tab--reliable.is-active {
+    border-bottom-color: var(--hm-pitch);
+}
+
+body.matches-page .mc-tab--reliable.is-active b {
+    color: var(--hm-pitch-ink);
+}
+
+body.matches-page .mc-live-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background-color: var(--hm-brick);
+    align-self: center;
+    animation: mc-pulse 1.8s ease-in-out infinite;
+}
+
+@keyframes mc-pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: .35; }
+}
+
+/* ---------- Filtres ---------- */
+
+body.matches-page .mc-filters {
+    display: grid;
+    grid-template-columns: minmax(180px, 1.2fr) minmax(160px, 1.2fr) minmax(170px, 1fr) auto;
+    gap: 14px 22px;
+    align-items: end;
+    padding: 20px 0;
+    border-bottom: 1px solid var(--hm-rule);
+}
+
+body.matches-page .mc-field {
+    min-width: 0;
+}
+
+body.matches-page .mc-field label {
+    display: block;
+    margin-bottom: 6px;
+    font-family: 'Archivo', sans-serif;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--hm-ink-faint);
+}
+
+body.matches-page .mc-field select,
+body.matches-page .mc-field input {
+    width: 100%;
+    min-width: 0;
+    padding: 10px 10px;
+    border: 0;
+    border-bottom: 1px solid var(--hm-rule);
+    border-radius: 0;
+    background-color: transparent;
+    color: var(--hm-ink);
+    font-family: 'Archivo', sans-serif;
+    font-size: 13px;
+    font-weight: 500;
+    outline: none;
+    transition: border-color .16s ease, background-color .16s ease;
+}
+
+body.matches-page .mc-field select option {
+    background-color: var(--hm-paper);
+    color: var(--hm-ink);
+}
+
+body.matches-page .mc-field select:focus,
+body.matches-page .mc-field input:focus {
+    border-bottom-color: var(--hm-ink);
+    background-color: var(--hm-paper-2);
+}
+
+body.matches-page .mc-field input::placeholder {
+    color: var(--hm-ink-faint);
+}
+
+body.matches-page .mc-filter-actions {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding-bottom: 2px;
+}
+
+body.matches-page .mc-reset {
+    display: inline-flex;
+    align-items: center;
+    padding-bottom: 3px;
+    border-bottom: 1px solid var(--hm-rule);
+    color: var(--hm-ink-soft);
+    font-family: 'Archivo', sans-serif;
+    font-size: 12px;
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+body.matches-page .mc-reset:hover {
+    color: var(--hm-ink);
+    border-color: var(--hm-ink);
+}
+
+/* ---------- Registre des rencontres ---------- */
+
+body.matches-page .mc-register {
+    margin-top: 8px;
+}
+
+body.matches-page .mc-labels,
+body.matches-page .mc-match {
+    display: grid;
+    grid-template-columns: 84px minmax(0, 1.55fr) 132px minmax(140px, .85fr) 100px 86px 164px;
+    column-gap: 18px;
+    align-items: center;
+}
+
+body.matches-page .mc-labels {
+    padding: 14px 0 10px;
+    border-bottom: 1px solid var(--hm-rule);
+    font-family: 'Archivo', sans-serif;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--hm-ink-faint);
+}
+
+body.matches-page .mc-labels span:last-child {
+    text-align: right;
+}
+
+body.matches-page .mc-match {
+    padding: 16px 0 15px;
+    border-bottom: 1px solid var(--hm-rule);
+    cursor: pointer;
+    transition: border-color .16s ease, background-color .16s ease;
+}
+
+body.matches-page .mc-match:hover {
+    border-bottom-color: var(--hm-ink);
+    background-color: color-mix(in srgb, var(--hm-paper-2) 55%, transparent);
+}
+
+body.matches-page .mc-match:hover .mc-time,
+body.matches-page .mc-match:hover .mc-teams-line strong:first-child {
+    color: var(--hm-brick-ink);
+}
+
+body.matches-page .mc-when {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+}
+
+body.matches-page .mc-time {
+    font-family: 'Archivo', sans-serif;
+    font-size: 21px;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: -0.035em;
+    font-variant-numeric: tabular-nums;
+    color: var(--hm-ink);
+    transition: color .16s ease;
+}
+
+body.matches-page .mc-date {
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 12px;
+    color: var(--hm-ink-soft);
+}
+
+body.matches-page .mc-league {
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 11.5px;
+    line-height: 1.25;
+    color: var(--hm-ink-faint);
+    overflow-wrap: anywhere;
+}
+
+body.matches-page .mc-teams {
+    min-width: 0;
+}
+
+body.matches-page .mc-teams-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 3px 7px;
+    margin: 0;
+    font-family: 'Archivo', sans-serif;
+    font-size: 14.5px;
+    font-weight: 700;
+    line-height: 1.25;
+    letter-spacing: -0.02em;
+    color: var(--hm-ink);
+}
+
+body.matches-page .mc-teams-line i {
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 12px;
+    font-weight: 400;
+    font-style: normal;
+    color: var(--hm-ink-faint);
+}
+
+body.matches-page .mc-teams-line strong {
+    transition: color .16s ease;
+}
+
+body.matches-page .mc-xg {
+    display: flex;
+    align-items: baseline;
+    gap: 5px;
+    margin: 6px 0 0;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 12.5px;
+    color: var(--hm-ink-soft);
+}
+
+body.matches-page .mc-xg b {
+    font-family: 'Archivo', sans-serif;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--hm-pitch-ink);
+    font-variant-numeric: tabular-nums;
+}
+
+body.matches-page .mc-xg b:last-child {
+    color: var(--hm-brick-ink);
+}
+
+body.matches-page .mc-origin {
+    margin: 4px 0 0;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 11.5px;
+    color: var(--hm-ink-faint);
+}
+
+body.matches-page .mc-status {
+    min-width: 0;
+}
+
+body.matches-page .mc-score {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 4px 8px;
+    border-radius: 2px;
+    font-family: 'Archivo', sans-serif;
+    font-size: 12.5px;
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: -0.01em;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+body.matches-page .mc-score--finished {
+    background-color: var(--hm-paper-2);
+    border: 1px solid var(--hm-rule);
+    color: var(--hm-ink);
+    font-size: 14px;
+    font-weight: 800;
+}
+
+body.matches-page .mc-score--live {
+    background-color: transparent;
+    border: 1px solid var(--hm-brick);
+    color: var(--hm-brick-ink);
+    font-size: 11px;
+    letter-spacing: 0.015em;
+    animation: mc-pulse 1.8s ease-in-out infinite;
+}
+
+body.matches-page .mc-score--upcoming {
+    background-color: transparent;
+    border: 1px solid var(--hm-rule);
+    color: var(--hm-ink-soft);
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 4px 7px;
+}
+
+body.matches-page .mc-score--muted {
+    background-color: transparent;
+    border: 1px dashed var(--hm-rule);
+    color: var(--hm-ink-faint);
+    font-size: 10.5px;
+    font-weight: 600;
+}
+
+body.matches-page .mc-probs {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    font-variant-numeric: tabular-nums;
+}
+
+body.matches-page .mc-prob {
+    font-family: 'Archivo', sans-serif;
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1;
+}
+
+body.matches-page .mc-prob small {
+    font-size: 9.5px;
+    font-weight: 600;
+    margin-left: 1px;
+    opacity: .65;
+}
+
+body.matches-page .mc-prob--home {
+    color: var(--hm-pitch-ink);
+}
+
+body.matches-page .mc-prob--draw {
+    color: var(--hm-ink-soft);
+}
+
+body.matches-page .mc-prob--away {
+    color: var(--hm-brick-ink);
+}
+
+body.matches-page .mc-scoreline {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+}
+
+body.matches-page .mc-scoreline strong {
+    padding: 3px 7px;
+    border: 1px solid var(--hm-rule);
+    border-radius: 2px;
+    background-color: transparent;
+    font-family: 'Archivo', sans-serif;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--hm-ink);
+}
+
+body.matches-page .mc-scoreline small {
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 11.5px;
+    color: var(--hm-ink-soft);
+}
+
+body.matches-page .mc-quality {
+    display: flex;
+    align-items: center;
+}
+
+body.matches-page .mc-quality-badge {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 1px;
+    padding: 4px 8px;
+    border-radius: 2px;
+    border: 1px solid var(--hm-rule);
+    font-family: 'Archivo', sans-serif;
+    font-size: 12px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--hm-ink-soft);
+}
+
+body.matches-page .mc-quality-badge small {
+    font-size: 9px;
+    font-weight: 600;
+    opacity: .6;
+}
+
+body.matches-page .mc-quality-badge.is-good {
+    border-color: color-mix(in srgb, var(--hm-pitch) 45%, transparent);
+    color: var(--hm-pitch-ink);
+}
+
+body.matches-page .mc-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 7px;
+    min-width: 0;
+}
+
+body.matches-page .mc-open {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 11px;
+    border: 1px solid var(--hm-ink);
+    border-radius: 2px;
+    background-color: transparent;
+    color: var(--hm-ink);
+    font-family: 'Archivo', sans-serif;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.2;
+    cursor: pointer;
+    transition: background-color .16s ease, color .16s ease;
+}
+
+body.matches-page .mc-open span {
+    display: inline-block;
+    transition: transform .18s ease;
+}
+
+body.matches-page .mc-open:hover {
+    background-color: var(--hm-ink);
+    color: var(--hm-paper);
+}
+
+body.matches-page .mc-open:hover span {
+    transform: translateX(3px);
+}
+
+body.matches-page .mc-actions .coupon-add-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: 100%;
+    margin: 0;
+    padding: 7px 10px;
+    border: 1px solid var(--hm-rule);
+    border-radius: 2px;
+    background-color: transparent;
+    color: var(--hm-ink);
+    font-family: 'Archivo', sans-serif;
+    font-size: 10.5px;
+    font-weight: 600;
+    line-height: 1.2;
+    text-transform: none;
+    cursor: pointer;
+    transition: background-color .16s ease, color .16s ease, border-color .16s ease;
+}
+
+body.matches-page .mc-actions .coupon-add-btn:hover {
+    background-color: var(--hm-ink);
+    border-color: var(--hm-ink);
+    color: var(--hm-paper);
+}
+
+body.matches-page .mc-actions .coupon-add-btn.is-in-coupon {
+    background-color: transparent;
+    border-color: var(--hm-pitch);
+    color: var(--hm-pitch-ink);
+    cursor: default;
+}
+
+body.matches-page .mc-muted {
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 12.5px;
+    font-style: italic;
+    color: var(--hm-ink-faint);
+}
+
+body.matches-page .mc-empty {
+    padding: 44px 24px;
+    border-bottom: 1px solid var(--hm-rule);
+    text-align: center;
+}
+
+body.matches-page .mc-empty h3 {
+    margin: 0 0 8px;
+    font-family: 'Archivo', sans-serif;
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--hm-ink);
+}
+
+body.matches-page .mc-empty p {
+    margin: 0 auto;
+    max-width: 56ch;
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 14.5px;
+    line-height: 1.5;
+    color: var(--hm-ink-soft);
+}
+
+/* ---------- Pagination ---------- */
+
+body.matches-page .mc-pagination {
+    padding: 22px 0 0;
+}
+
+body.matches-page .mc-pagination nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    font-family: 'Archivo', sans-serif;
+    font-size: 12px;
+    color: var(--hm-ink-soft);
+}
+
+body.matches-page .mc-pagination a,
+body.matches-page .mc-pagination span {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 32px;
+    padding: 7px 9px;
+    border: 1px solid var(--hm-rule);
+    border-radius: 2px;
+    color: var(--hm-ink-soft);
+    text-decoration: none;
+    line-height: 1.2;
+}
+
+body.matches-page .mc-pagination a:hover {
+    border-color: var(--hm-ink);
+    color: var(--hm-ink);
+}
+
+body.matches-page .mc-pagination [aria-current="page"] span,
+body.matches-page .mc-pagination span[aria-current="page"] {
+    border-color: var(--hm-ink);
+    background-color: var(--hm-ink);
+    color: var(--hm-paper);
+}
+
+/* ---------- Responsive ---------- */
+
+@media (max-width: 1180px) {
+    body.matches-page .mc-labels,
+    body.matches-page .mc-match {
+        grid-template-columns: 78px minmax(0, 1.5fr) 124px minmax(140px, .9fr) 156px;
+    }
+
+    body.matches-page .mc-labels span:nth-child(5),
+    body.matches-page .mc-labels span:nth-child(6),
+    body.matches-page .mc-scoreline,
+    body.matches-page .mc-quality {
+        display: none;
+    }
+}
+
+@media (max-width: 960px) {
+    body.matches-page .mc-masthead {
+        grid-template-columns: 1fr;
+        gap: 26px;
+        align-items: start;
+    }
+
+    body.matches-page .mc-meta-list {
+        max-width: 420px;
+    }
+
+    body.matches-page .mc-filters {
+        grid-template-columns: 1fr 1fr;
+    }
+
+    body.matches-page .mc-filter-actions {
+        grid-column: 1 / -1;
+    }
+
+    body.matches-page .mc-labels {
+        display: none;
+    }
+
+    body.matches-page .mc-match {
+        grid-template-columns: 76px minmax(0, 1fr) auto;
+        grid-template-areas:
+            "when teams status"
+            "when probs actions";
+        row-gap: 10px;
+        align-items: start;
+    }
+
+    body.matches-page .mc-when {
+        grid-area: when;
+        padding-top: 2px;
+    }
+
+    body.matches-page .mc-teams {
+        grid-area: teams;
+    }
+
+    body.matches-page .mc-status {
+        grid-area: status;
+        justify-self: end;
+    }
+
+    body.matches-page .mc-probs {
+        grid-area: probs;
+        align-self: end;
+    }
+
+    body.matches-page .mc-actions {
+        grid-area: actions;
+        align-self: end;
+    }
+}
+
+@media (max-width: 700px) {
+    body.matches-page main.matches-main {
+        padding-left: 18px;
+        padding-right: 18px;
+        padding-bottom: 40px;
+    }
+
+    body.matches-page .mc-masthead {
+        padding-top: 28px;
+        padding-bottom: 24px;
+    }
+
+    body.matches-page .mc-deck {
+        font-size: 15.5px;
+    }
+
+    body.matches-page .mc-tabs {
+        gap: 0 18px;
+        overflow-x: auto;
+        flex-wrap: nowrap;
+        padding-bottom: 2px;
+        scrollbar-width: none;
+    }
+
+    body.matches-page .mc-tabs::-webkit-scrollbar {
+        display: none;
+    }
+
+    body.matches-page .mc-filters {
+        grid-template-columns: 1fr;
+        padding: 16px 0;
+    }
+
+    body.matches-page .mc-match {
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas:
+            "when status"
+            "teams teams"
+            "probs actions";
+        column-gap: 14px;
+        row-gap: 9px;
+        padding: 14px 0 13px;
+    }
+
+    body.matches-page .mc-when {
+        flex-direction: row;
+        align-items: baseline;
+        gap: 8px;
+        flex-wrap: wrap;
+    }
+
+    body.matches-page .mc-time {
+        font-size: 18px;
+    }
+
+    body.matches-page .mc-league {
+        flex-basis: 100%;
+    }
+
+    body.matches-page .mc-status {
+        align-self: start;
+    }
+
+    body.matches-page .mc-teams-line {
+        font-size: 14px;
+    }
+
+    body.matches-page .mc-actions {
+        flex-direction: row;
+        align-items: center;
+    }
+
+    body.matches-page .mc-actions .coupon-add-btn {
+        width: auto;
+    }
+
+    body.matches-page footer.site-footer {
+        padding: 14px 18px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    body.matches-page *,
+    body.matches-page *::before,
+    body.matches-page *::after {
+        transition-duration: .01ms !important;
+        animation-duration: .01ms !important;
+    }
+}

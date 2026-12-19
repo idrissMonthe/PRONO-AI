@@ -4,10 +4,13 @@ namespace Tests\Feature;
 
 use App\Services\Parlay\ParlayService;
 use Carbon\Carbon;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class CouponBuilderControllerTest extends TestCase
 {
+    use RefreshDatabase;
+
     public function test_coupon_builder_page_displays_the_working_form(): void
     {
         $this->get(route('coupon-builder.index'))
@@ -17,7 +20,18 @@ class CouponBuilderControllerTest extends TestCase
             ->assertSee('name="max_matches"', false)
             ->assertSee('name="date"', false)
             ->assertSee('Générer le coupon')
+            ->assertSee('Taça de Portugal')
+            ->assertSee('excluent les matchs sans cote bookmaker récente')
             ->assertDontSee('Disponible bientôt');
+    }
+
+    public function test_montante_page_states_that_matches_without_odds_are_excluded(): void
+    {
+        $this->get(route('montante.index'))
+            ->assertOk()
+            ->assertSee('Taça de Portugal')
+            ->assertSee('exclus de la Montante')
+            ->assertSee('les critères ne sont pas assouplis');
     }
 
     public function test_generation_returns_exactly_the_requested_number_of_distinct_matches(): void

@@ -75,7 +75,9 @@ def walk_forward_validation(
         )
     }
     competition_scores: Dict[str, Dict[str, List[Tuple[Dict[str, float], str]]]] = {}
-    incumbent_available = bool(incumbent_matches and incumbent_reference_time)
+    incumbent_history_available = bool(incumbent_matches and incumbent_reference_time)
+    incumbent_candidate_records: List[Tuple[Dict[str, float], str]] = []
+    incumbent_folds: List[int] = []
 
     for fold_index, test_rows in enumerate(windows):
         first_test_time = reference_time - timedelta(days=max(row.days_ago for row in test_rows))
@@ -114,7 +116,8 @@ def walk_forward_validation(
             "empirical_baseline": _summarize(baseline_records),
         }
 
-        if incumbent_available:
+        incumbent_evaluated = False
+        if incumbent_history_available:
             eligible_incumbent_rows = [
                 MatchData(
                     row.home_team,
@@ -132,15 +135,18 @@ def walk_forward_validation(
                     incumbent_reference_time - timedelta(days=row.days_ago)
                 ).date() < first_test_time.date()
             ]
+            # Un pli trop ancien pour l'historique du champion ne bloque plus
+            # les suivants : il est simplement exclu de la comparaison appariée.
             if len(eligible_incumbent_rows) >= 5:
                 incumbent = _fit_model(eligible_incumbent_rows, xi, l2_reg, rho)
                 incumbent_specialists = MarketSpecialists()
                 incumbent_specialists.fit(eligible_incumbent_rows)
                 incumbent_records = _forecast_records(incumbent, incumbent_specialists, test_rows)
                 collected["production_champion"].extend(incumbent_records)
+                incumbent_candidate_records.extend(candidate_records)
+                incumbent_folds.append(fold_index + 1)
                 fold_metrics["production_champion"] = _summarize(incumbent_records)
-            else:
-                incumbent_available = False
+                incumbent_evaluated = True
 
         folds.append({
             "fold": fold_index + 1,
@@ -148,6 +154,7 @@ def walk_forward_validation(
             "holdout_matches": len(test_rows),
             "holdout_oldest_days_ago": round(max(row.days_ago for row in test_rows), 2),
             "holdout_newest_days_ago": round(min(row.days_ago for row in test_rows), 2),
+            "incumbent_evaluated": incumbent_evaluated,
             "metrics": fold_metrics,
         })
 
@@ -162,20 +169,50 @@ def walk_forward_validation(
         "aggregate": {
             name: _summarize(records)
             for name, records in collected.items()
-            if records and (name != "production_champion" or incumbent_available)
+            if records
         },
         "competition_comparisons": {
             competition: {
                 "sample_size": len(variants["candidate"]),
                 "candidate": _summarize(variants["candidate"]),
                 "candidate_pooled": _summarize(variants["candidate_pooled"]),
+                "delta_log_loss": _paired_loss_delta(
+                    variants["candidate"], variants["candidate_pooled"]
+                )[0],
+                "delta_stderr": _paired_loss_delta(
+                    variants["candidate"], variants["candidate_pooled"]
+                )[1],
             }
             for competition, variants in sorted(competition_scores.items())
         },
         "production_champion_comparison": {
-            "available": incumbent_available and bool(collected["production_champion"]),
+            "available": bool(collected["production_champion"]),
+            "folds": incumbent_folds,
+            "sample_size": len(collected["production_champion"]),
+            "candidate": (
+                _summarize(incumbent_candidate_records)
+                if incumbent_candidate_records else None
+            ),
+            "production_champion": (
+                _summarize(collected["production_champion"])
+                if collected["production_champion"] else None
+            ),
+            "delta_log_loss": (
+                _paired_loss_delta(
+                    incumbent_candidate_records, collected["production_champion"]
+                )[0]
+                if incumbent_candidate_records and collected["production_champion"]
+                else None
+            ),
+            "delta_stderr": (
+                _paired_loss_delta(
+                    incumbent_candidate_records, collected["production_champion"]
+                )[1]
+                if incumbent_candidate_records and collected["production_champion"]
+                else None
+            ),
             "method": "incumbent history refit using only matches before each fold cutoff",
-            "reason": None if incumbent_available and collected["production_champion"] else (
+            "reason": None if collected["production_champion"] else (
                 "incumbent_training_history_not_time_anchored_or_not_pre_cutoff"
             ),
         },
@@ -400,6 +437,29 @@ def _baseline_records(
             "score_grid_size": record[0]["score_grid_size"],
         }, record[1]))
     return result
+
+
+def _paired_loss_delta(
+    first: Sequence[Tuple[Dict[str, float], str]],
+    second: Sequence[Tuple[Dict[str, float], str]],
+) -> Tuple[float, float]:
+    """Écart de log loss 1N2 apparié match par match (first - second)."""
+    labels = {"HOME": 0, "DRAW": 1, "AWAY": 2}
+    keys = ("p_home", "p_draw", "p_away")
+    differences: List[float] = []
+    for (row_a, outcome_a), (row_b, outcome_b) in zip(first, second):
+        loss_a = -np.log(max(float(row_a[keys[labels[outcome_a]]]), 1e-12))
+        loss_b = -np.log(max(float(row_b[keys[labels[outcome_b]]]), 1e-12))
+        differences.append(loss_a - loss_b)
+    values = np.asarray(differences, dtype=float)
+    if values.size == 0:
+        return 0.0, 0.0
+    delta = float(values.mean())
+    stderr = (
+        float(values.std(ddof=1) / np.sqrt(values.size))
+        if values.size > 1 else 0.0
+    )
+    return round(delta, 6), round(stderr, 6)
 
 
 def _summarize(records: Sequence[Tuple[Dict[str, float], str]]) -> Dict[str, object]:

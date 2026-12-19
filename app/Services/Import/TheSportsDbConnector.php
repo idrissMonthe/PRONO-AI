@@ -19,6 +19,13 @@ class TheSportsDbConnector
 {
     public const SOURCE = 'thesportsdb';
 
+    /**
+     * TheSportsDB laisse parfois un statut live (ET, P, 2H…) sans jamais le
+     * passer en AET/PEN/FT. Un match de football, prolongation et tirs au but
+     * compris, est terminé bien avant 5 h après le coup d'envoi.
+     */
+    private const LIVE_STALE_AFTER_HOURS = 5;
+
     public function __construct(private readonly array $config)
     {
     }
@@ -380,6 +387,9 @@ class TheSportsDbConnector
             $status = strtoupper(trim((string) ($row['strStatus'] ?? '')));
             $hasScore = is_numeric($row['intHomeScore'] ?? null) && is_numeric($row['intAwayScore'] ?? null);
             $mapped = $this->mapEventStatus($status, $hasScore);
+            if ($mapped === 'LIVE' && $kickoff->lte($now->subHours(self::LIVE_STALE_AFTER_HOURS))) {
+                $mapped = 'FINISHED';
+            }
 
             if (in_array($mapped, ['LIVE', 'PAUSED'], true)) {
                 return true;
@@ -495,6 +505,9 @@ class TheSportsDbConnector
         $homeScore = is_numeric($row['intHomeScore'] ?? null) ? (int) $row['intHomeScore'] : null;
         $awayScore = is_numeric($row['intAwayScore'] ?? null) ? (int) $row['intAwayScore'] : null;
         $matchStatus = $this->mapEventStatus($status, $homeScore !== null && $awayScore !== null);
+        if ($matchStatus === 'LIVE' && $kickoff->lte(CarbonImmutable::now('UTC')->subHours(self::LIVE_STALE_AFTER_HOURS))) {
+            $matchStatus = 'FINISHED';
+        }
         if ($matchStatus === 'SCHEDULED' || $matchStatus === 'POSTPONED' || $matchStatus === 'CANCELLED') {
             $homeScore = null;
             $awayScore = null;

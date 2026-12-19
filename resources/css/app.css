@@ -1,4 +1,11 @@
 @import 'tailwindcss';
+@import './home.css';
+@import './matches.css';
+@import './results.css';
+@import './montante.css';
+@import './coupon.css';
+@import './settings.css';
+@import './lab.css';
 
 /* Deux thèmes : clair (chaud, non blanc) par défaut et sombre.
    La bascule se fait via la classe `.dark` sur <html>, sans rechargement. */
@@ -296,8 +303,10 @@ html.cursor-spotlight-ready #cursor-spotlight { opacity: 1; }
 }
 
 /* Modal de match : fondu + léger zoom au lieu d'un surgissement. */
-#match-modal-overlay { opacity: 0; transition: opacity .22s var(--ease-fluid); }
+#match-modal-overlay { opacity: 0; transition: opacity .22s var(--ease-fluid); width: auto; max-width: none; margin: 0; }
 #match-modal-overlay.is-open { opacity: 1; }
+/* Le corps du modal défile à l'intérieur de la carte (max-h 92vh) sans la déborder. */
+#match-modal-overlay #modal-body-content { min-height: 0; flex: 1 1 auto; }
 #match-modal-card {
     opacity: 0;
     transform: scale(.96) translateY(10px);

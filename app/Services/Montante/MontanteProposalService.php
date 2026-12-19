@@ -24,6 +24,9 @@ class MontanteProposalService
     // améliorer la proposition (les jambes sont triées par probabilité).
     private const MAX_CANDIDATES = 24;
 
+    /** Plancher absolu de la cote totale, quel que soit le palier. */
+    public const MIN_COMBINED_ODDS = 2.0;
+
     /**
      * Paliers successifs. Le premier qui trouve une combinaison gagne : une
      * proposition stricte reste prioritaire, et le repli n'est utilisé que
@@ -41,14 +44,14 @@ class MontanteProposalService
         'elargi' => [
             'name' => 'critères élargis',
             'min_prob' => 0.50,
-            'min_odds' => 1.80,
+            'min_odds' => 2.00,
             'max_odds' => 3.60,
             'max_age_hours' => 48,
         ],
         'repli' => [
             'name' => 'critères de repli',
             'min_prob' => 0.40,
-            'min_odds' => 1.50,
+            'min_odds' => 2.00,
             'max_odds' => 5.00,
             'max_age_hours' => 96,
         ],
