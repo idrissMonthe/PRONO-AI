@@ -146,6 +146,31 @@ def test_sparse_team_attack_strength_is_shrunk_toward_league_average():
     assert any(warning.startswith("low_sample_team:SSC Napoli:1") for warning in warnings)
 
 
+def test_mixed_cup_tie_skips_competition_baseline_for_sparse_side():
+    model = DixonColesModel()
+    model.teams = ["Pro FC", "Amateur FC", "Amateur B"]
+    model.team_indices = {team: index for index, team in enumerate(model.teams)}
+    model.mu = np.log(1.4)
+    model.home_adv = 0.2
+    model.attack_strengths = np.zeros(3)
+    model.defense_strengths = np.zeros(3)
+    model.team_match_counts = {"Pro FC": 20, "Amateur FC": 2, "Amateur B": 2}
+    model.is_fitted = True
+
+    # Amateur (2 matchs) contre professionnel : pas de rappel vers la moyenne
+    # de la coupe, sinon le club amateur est artificiellement renforcé.
+    _, _, mixed_warnings = model.predict_lambdas(
+        "Amateur FC", "Pro FC", competition_total=3.1, competition="CDF"
+    )
+    assert "competition_baseline_applied" not in mixed_warnings
+
+    # Deux clubs amateurs : le rappel de compétition reste utile.
+    _, _, both_sparse_warnings = model.predict_lambdas(
+        "Amateur FC", "Amateur B", competition_total=3.1, competition="CDF"
+    )
+    assert "competition_baseline_applied" in both_sparse_warnings
+
+
 def test_training_tracks_per_team_match_counts():
     matches = [
         MatchData("Home A", "Away A", 1, 0, 0),

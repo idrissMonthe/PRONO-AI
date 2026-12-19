@@ -26,7 +26,7 @@ def _training_objects():
     ]
 
 
-def _capture_objectives(monkeypatch):
+def _capture_objectives(monkeypatch, sparse_prior=0.0):
     captured = {}
     original = poisson_regressor.minimize
 
@@ -50,7 +50,7 @@ def _capture_objectives(monkeypatch):
 
     monkeypatch.setattr(poisson_regressor, "minimize", fake_minimize)
     try:
-        DixonColesModel().fit(_training_objects())
+        DixonColesModel(sparse_prior=sparse_prior).fit(_training_objects())
     except (RuntimeError, ValueError):
         pass
     monkeypatch.setattr(poisson_regressor, "minimize", original)
@@ -77,6 +77,28 @@ def test_analytic_gradient_matches_finite_differences(monkeypatch):
 
     error = np.max(np.abs(analytic - numeric) / np.maximum(1.0, np.abs(numeric)))
     assert error < 1e-4, f"Gradient incohérent (erreur relative max {error:.2e})."
+
+
+def test_analytic_gradient_with_sparse_prior_matches_finite_differences(monkeypatch):
+    captured = _capture_objectives(monkeypatch, sparse_prior=20.0)
+    assert "jac" in captured and "fun" in captured
+
+    fun = captured["fun"]
+    jac = captured["jac"]
+    point = captured["x0"] + np.random.default_rng(1).normal(0, 0.05, captured["x0"].shape)
+
+    analytic = jac(point)
+    numeric = np.zeros_like(point)
+    epsilon = 1e-6
+    for index in range(point.size):
+        up = point.copy()
+        up[index] += epsilon
+        down = point.copy()
+        down[index] -= epsilon
+        numeric[index] = (fun(up) - fun(down)) / (2 * epsilon)
+
+    error = np.max(np.abs(analytic - numeric) / np.maximum(1.0, np.abs(numeric)))
+    assert error < 1e-4, f"Gradient incohérent avec sparse_prior (erreur relative max {error:.2e})."
 
 
 def test_fit_handles_a_large_history_within_budget():

@@ -12,7 +12,7 @@ use Throwable;
 
 class TrainPredictionModelCommand extends Command
 {
-    protected $signature = 'oracle:train-model {--limit=5000 : Nombre maximal de matchs récents} {--force : Recalcule le candidat en conservant la validation stricte avant promotion}';
+    protected $signature = 'oracle:train-model {--limit=20000 : Nombre maximal de matchs récents} {--force : Recalcule le candidat en conservant la validation stricte avant promotion}';
     protected $description = 'Entraîne le modèle Dixon-Coles sur les matchs terminés disponibles.';
 
     public function handle(PredictionClient $predictionClient): int
@@ -125,6 +125,7 @@ class TrainPredictionModelCommand extends Command
 
             $result = $predictionClient->train($matches, $forced);
             $this->renderValidationScope($result['validation_report'] ?? null);
+            $this->renderChampionComparison($result['validation_report'] ?? null);
             if (! ($result['accepted'] ?? true)) {
                 $this->warn('Candidat rejeté : le modèle existant a été conservé ('.($result['decision_reason'] ?? 'validation chronologique non concluante').').');
                 if (isset($result['holdout_log_loss'], $result['baseline_log_loss'])) {
@@ -189,6 +190,54 @@ class TrainPredictionModelCommand extends Command
         } catch (Throwable $e) {
             $this->error('Échec de l’entraînement : '.$e->getMessage());
             return self::FAILURE;
+        }
+    }
+
+    /** Détaille la comparaison appariée au champion et le sous-échantillon CDF. */
+    private function renderChampionComparison(mixed $report): void
+    {
+        if (! is_array($report)) {
+            return;
+        }
+
+        $champion = $report['production_champion_comparison'] ?? null;
+        if (is_array($champion) && ($champion['available'] ?? false)) {
+            $candidateLoss = $champion['candidate']['one_x_two']['log_loss'] ?? null;
+            $championLoss = $champion['production_champion']['one_x_two']['log_loss'] ?? null;
+            $delta = $champion['delta_log_loss'] ?? null;
+            if (is_numeric($candidateLoss) && is_numeric($championLoss)) {
+                $this->line(sprintf(
+                    'Comparaison appariée au champion : candidat %.4f · champion %.4f%s · plis %s · %s matchs.',
+                    (float) $candidateLoss,
+                    (float) $championLoss,
+                    is_numeric($delta) ? sprintf(' · écart %+.4f', (float) $delta) : '',
+                    implode(',', (array) ($champion['folds'] ?? [])),
+                    (int) ($champion['sample_size'] ?? 0),
+                ));
+            }
+        }
+
+        $elc = $report['competition_comparisons']['ELC'] ?? null;
+        if (is_array($elc) && isset($elc['candidate']['one_x_two']['log_loss'])) {
+            $this->line(sprintf(
+                'Validation ELC : %d matchs · avec offset %.4f · sans offset %.4f · écart %+.4f.',
+                (int) ($elc['sample_size'] ?? 0),
+                (float) $elc['candidate']['one_x_two']['log_loss'],
+                (float) ($elc['candidate_pooled']['one_x_two']['log_loss'] ?? 0),
+                (float) ($elc['delta_log_loss'] ?? 0),
+            ));
+        }
+
+        $cdf = $report['competition_comparisons']['CDF'] ?? null;
+        if (is_array($cdf) && isset($cdf['candidate']['one_x_two']['log_loss'])) {
+            $this->line(sprintf(
+                'Validation CDF : %d matchs · candidat %.4f · candidat sans offset %.4f · écart %+.4f (erreur-type %.4f).',
+                (int) ($cdf['sample_size'] ?? 0),
+                (float) $cdf['candidate']['one_x_two']['log_loss'],
+                (float) ($cdf['candidate_pooled']['one_x_two']['log_loss'] ?? 0),
+                (float) ($cdf['delta_log_loss'] ?? 0),
+                (float) ($cdf['delta_stderr'] ?? 0),
+            ));
         }
     }
 

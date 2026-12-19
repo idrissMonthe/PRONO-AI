@@ -14,6 +14,9 @@ from app.core.dixon_coles import compute_score_matrix, extract_match_markets_fro
 
 TEAM_STRENGTH_PRIOR_MATCHES = 5.0
 MIN_TEAM_MATCHES_FOR_OFFICIAL_PREDICTIONS = 5
+# Compétitions à élimination directe : un club amateur peut y affronter un
+# club professionnel sans historique comparable dans la compétition.
+CUP_COMPETITIONS = {"CDF"}
 # Teams with fewer observations are still fitted, but their attack/defence
 # parameters are strongly shrunk toward the league mean. Excluding them from
 # the optimization made every sparse fixture share the exact same lambdas.
@@ -46,10 +49,14 @@ class DixonColesModel:
         xi: float = 0.0019,  # Half-life = ln(2) / 0.0019 ~= 365 days
         l2_reg: float = 0.01,
         rho: float = -0.05,
+        sparse_prior: float = 0.0,
     ):
         self.xi = xi
         self.l2_reg = l2_reg
         self.rho = rho
+        # Renforce la pénalité des équipes à faible échantillon (coupes,
+        # clubs amateurs) : leurs forces restent proches de la moyenne.
+        self.sparse_prior = max(0.0, float(sparse_prior))
         self.teams: List[str] = []
         self.team_indices: Dict[str, int] = {}
         self.mu: float = 0.0
@@ -98,6 +105,25 @@ class DixonColesModel:
             modeled_teams = []
         candidate_team_indices = {team: index for index, team in enumerate(modeled_teams)}
         num_teams = len(modeled_teams)
+        # La shrinkage renforcée cible les équipes de coupe avec peu de
+        # matchs (clubs amateurs) sans modifier les forces des clubs de
+        # championnat qui ont déjà un historique fiable.
+        cup_match_counts = {team: 0 for team in all_teams}
+        for match in matches:
+            if str(match.competition or "").upper() in CUP_COMPETITIONS:
+                cup_match_counts[match.home_team] = cup_match_counts.get(match.home_team, 0) + 1
+                cup_match_counts[match.away_team] = cup_match_counts.get(match.away_team, 0) + 1
+        team_penalty_weights = np.array(
+            [
+                (
+                    1.0 + self.sparse_prior / max(1.0, float(candidate_team_match_counts[team]))
+                    if candidate_team_match_counts[team] < 10 and cup_match_counts.get(team, 0) > 0
+                    else 1.0
+                )
+                for team in modeled_teams
+            ],
+            dtype=float,
+        )
 
         # Precompute weights w_k = exp(-xi * days_ago)
         weights = np.array([np.exp(-self.xi * m.days_ago) for m in matches])
@@ -212,8 +238,13 @@ class DixonColesModel:
                 tau = 1.0 - rho
                 loss += np.sum(weights[cell_11] * tau_penalty(tau))
 
-            # L2 penalty to shrink forces towards mean
-            reg = self.l2_reg * (np.sum(att**2) + np.sum(defense**2))
+            # L2 penalty to shrink forces towards mean. Les équipes avec peu
+            # de matchs (souvent en coupe) sont davantage ramenées vers la
+            # moyenne pour éviter des forces extrêmes sur 1 à 3 rencontres.
+            reg = self.l2_reg * (
+                np.sum(team_penalty_weights * att**2)
+                + np.sum(team_penalty_weights * defense**2)
+            )
             value = float(loss + reg)
             return value if np.isfinite(value) else float("inf")
 
@@ -294,9 +325,9 @@ class DixonColesModel:
             np.add.at(g_def, safe_home[has_home], -d_a[has_home])
             np.add.at(g_def, safe_away[has_away], -d_h[has_away])
 
-            # L2 : d/d att (l2 * sum(att^2)) = 2 * l2 * att.
-            g_att += 2.0 * self.l2_reg * att
-            g_def += 2.0 * self.l2_reg * defense
+            # L2 : d/d att (l2 * sum(w * att^2)) = 2 * l2 * w * att.
+            g_att += 2.0 * self.l2_reg * team_penalty_weights * att
+            g_def += 2.0 * self.l2_reg * team_penalty_weights * defense
 
             # att[dernier] = -sum(att_libres) : la contrainte d'identifiabilité
             # reporte la dérivée du dernier coefficient sur les libres.
@@ -574,7 +605,14 @@ class DixonColesModel:
         if log_lh < np.log(0.1) or log_lh > np.log(8.0) or log_la < np.log(0.1) or log_la > np.log(8.0):
             warnings.append("expected_goals_clamped")
 
-        if competition_total is not None and competition_total > 0 and (home_sparse or away_sparse):
+        cup_competition = str(competition or "").upper() in CUP_COMPETITIONS
+        mixed_cup_tie = cup_competition and (home_sparse != away_sparse)
+        if (
+            competition_total is not None
+            and competition_total > 0
+            and (home_sparse or away_sparse)
+            and not mixed_cup_tie
+        ):
             share = 0.45 if (home_sparse and away_sparse) else 0.25
             baseline_side = float(np.clip(competition_total / 2.0, 0.4, 3.2))
             if home_sparse:

@@ -30,6 +30,7 @@ def walk_forward_validation(
     rho: float,
     incumbent_matches: Optional[Sequence[MatchData]] = None,
     incumbent_reference_time: Optional[datetime] = None,
+    sparse_prior: float = 0.0,
 ) -> Dict[str, object]:
     """Evaluate deployed-style forecasts on expanding chronological folds."""
     chronological = sorted(matches, key=lambda row: row.days_ago, reverse=True)
@@ -87,7 +88,7 @@ def walk_forward_validation(
             row for row in chronological
             if row.days_ago > oldest_test_age
         ]
-        candidate = _fit_model(training_rows, xi, l2_reg, rho)
+        candidate = _fit_model(training_rows, xi, l2_reg, rho, sparse_prior)
         candidate_specialists = MarketSpecialists()
         candidate_specialists.fit(training_rows)
         candidate_records = _forecast_records(candidate, candidate_specialists, test_rows)
@@ -138,7 +139,7 @@ def walk_forward_validation(
             # Un pli trop ancien pour l'historique du champion ne bloque plus
             # les suivants : il est simplement exclu de la comparaison appariée.
             if len(eligible_incumbent_rows) >= 5:
-                incumbent = _fit_model(eligible_incumbent_rows, xi, l2_reg, rho)
+                incumbent = _fit_model(eligible_incumbent_rows, xi, l2_reg, rho, sparse_prior)
                 incumbent_specialists = MarketSpecialists()
                 incumbent_specialists.fit(eligible_incumbent_rows)
                 incumbent_records = _forecast_records(incumbent, incumbent_specialists, test_rows)
@@ -224,8 +225,14 @@ def walk_forward_validation(
     return report
 
 
-def _fit_model(rows: Sequence[MatchData], xi: float, l2_reg: float, rho: float) -> DixonColesModel:
-    model = DixonColesModel(xi=xi, l2_reg=l2_reg, rho=rho)
+def _fit_model(
+    rows: Sequence[MatchData],
+    xi: float,
+    l2_reg: float,
+    rho: float,
+    sparse_prior: float = 0.0,
+) -> DixonColesModel:
+    model = DixonColesModel(xi=xi, l2_reg=l2_reg, rho=rho, sparse_prior=sparse_prior)
     model.fit(list(rows))
     return model
 

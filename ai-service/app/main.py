@@ -112,8 +112,17 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Active internal model instance
-champion_model = DixonColesModel(xi=0.0019, l2_reg=0.01, rho=-0.04)
+# Active internal model instance. Le prior renforce la shrinkage des équipes
+# avec 1 à 3 matchs (clubs amateurs de Coupe de France, notamment) : sans lui,
+# le modèle leur attribue des forces extrêmes et sous-estime l'écart avec un
+# club professionnel.
+SPARSE_TEAM_PRIOR_DEFAULT = 20.0
+champion_model = DixonColesModel(
+    xi=0.0019,
+    l2_reg=0.01,
+    rho=-0.04,
+    sparse_prior=float(os.getenv("DIXON_COLES_SPARSE_PRIOR", str(SPARSE_TEAM_PRIOR_DEFAULT)) or 0.0),
+)
 elo_engine = EloEngine(k_factor=20.0, default_home_adv=65.0)
 elo_ratings: Dict[str, float] = {}
 recent_form: Dict[str, List[float]] = {}
@@ -513,6 +522,7 @@ def train(req: TrainRequest):
             rho=champion_model.rho,
             incumbent_matches=champion_model.training_matches if champion_model.is_fitted else None,
             incumbent_reference_time=model_training_reference,
+            sparse_prior=champion_model.sparse_prior,
         )
         xg_adjustment_weight = float(
             os.getenv("XG_ADJUSTMENT_WEIGHT", str(XG_ADJUSTMENT_WEIGHT_DEFAULT)) or 0.0
@@ -529,6 +539,7 @@ def train(req: TrainRequest):
         holdout_loss = None
         baseline_loss = None
         served_loss_tolerance = None
+        elc_offset_disabled = False
         decision_reason = "initial_training"
         if champion_model.is_fitted:
             if not validation_report["available"] or not validation_report["promotion_eligible"]:
@@ -571,13 +582,21 @@ def train(req: TrainRequest):
                     if not accepted:
                         rejection_reason = "candidate_worse_than_champion"
                 championship = validation_report.get("competition_comparisons", {}).get("ELC")
-                if accepted and isinstance(championship, dict) and championship.get("sample_size", 0) >= 30:
+                if isinstance(championship, dict) and championship.get("sample_size", 0) >= 30:
                     championship_loss = championship["candidate"]["one_x_two"]["log_loss"]
                     pooled_championship_loss = championship["candidate_pooled"]["one_x_two"]["log_loss"]
-                    # Critère strict : aucun recul, même dans l'erreur-type appariée.
-                    if championship_loss > pooled_championship_loss:
-                        accepted = False
-                        rejection_reason = "candidate_regresses_championship"
+                    # Critère strict : si l'offset ELC n'apporte rien sur la
+                    # validation, on ne rejette plus tout le candidat : on
+                    # désactive uniquement cet offset pour que le modèle servi
+                    # utilise la prédiction sans offset, meilleure sur ELC.
+                    if accepted and championship_loss > pooled_championship_loss:
+                        elc_offset_disabled = True
+                        validation_report["elc_offset_policy"] = {
+                            "offset_applied": False,
+                            "reason": "candidate_with_offset_worse_than_pooled_on_validation",
+                            "candidate_with_offset_log_loss": championship_loss,
+                            "candidate_without_offset_log_loss": pooled_championship_loss,
+                        }
                 # Règle stricte demandée : un modèle déjà servi n'est jamais
                 # remplacé par un candidat dont le log loss validé est supérieur.
                 # L'incertitude reste rapportée, mais ne relâche pas ce verrou.
@@ -664,6 +683,10 @@ def train(req: TrainRequest):
                 baseline_loss = (baseline_metrics.get("one_x_two") or {}).get("log_loss")
         if accepted:
             champion_model.fit(training_rows)
+            if elc_offset_disabled:
+                # La prédiction ELC devient identique à la variante sans offset
+                # qui a battu le candidat avec offset en validation.
+                champion_model.competition_offsets.pop("ELC", None)
             # Seul un modèle promu fixe la nouvelle référence de comparaison.
             if holdout_loss is not None and np.isfinite(holdout_loss):
                 served_model_log_loss = float(holdout_loss)
@@ -721,6 +744,8 @@ def train(req: TrainRequest):
             }
         if req.force:
             decision_reason = "forced_training"
+        elif elc_offset_disabled and decision_reason == "walk_forward_accepted":
+            decision_reason = "walk_forward_accepted_elc_offset_disabled"
         elif decision_reason == "initial_training":
             decision_reason = "initial_training_accepted"
     except RuntimeError as exc:

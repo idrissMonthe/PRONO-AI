@@ -688,11 +688,24 @@ Montante refusait à juste titre d’inventer un prix.
   Bressuire–Anglet Genets, US Marseille Endoume–Bourg-Peronnas,
   Lens–Reipertswiller).
 - **Entraînement** : `oracle:train-model` ajoute toujours l’historique CDF
-  ESPN aux matchs récents. Réentraînement réel du 18/12/2026 : 6 133 matchs,
-  935 équipes, candidat accepté (`walk_forward_accepted`), log loss 1,0493
-  contre 1,0851 pour la référence Laplace. Le modèle servi inclut l’offset
-  de scoring CDF (387 matchs) : sur la validation CDF, l’offset donne
-  1,0222 contre 1,0290 sans offset (207 matchs).
+  ESPN aux matchs récents. Le plafond par défaut est passé à 20 000 matchs
+  (tous les matchs terminés disponibles, 12 942 le 19/12/2026) pour ne plus
+  perdre d’anciens matchs quand de nouveaux résultats arrivent.
+  Réentraînement réel du 19/12/2026 : 12 942 matchs, 996 équipes, candidat
+  accepté (`walk_forward_accepted_elc_offset_disabled`), log loss 1,0366
+  contre 1,0733 pour la référence Laplace et 1,0493 pour l’ancien modèle.
+  Comparaison appariée au champion sur les mêmes plis : 1,0366 contre 1,0667
+  (écart -0,0301, 10 174 matchs).
+- **Coupe de France — clubs amateurs** : les équipes avec moins de 10 matchs
+  et un historique CDF reçoivent une pénalité de shrinkage renforcée
+  (`DIXON_COLES_SPARSE_PRIOR`, défaut 20) pour éviter des forces extrêmes sur
+  1 à 3 rencontres. Lors d’une confrontation mixte amateur/professionnel en
+  CDF, le rappel vers la moyenne de buts de la coupe n’est plus appliqué au
+  club amateur. Validation CDF : 271 matchs, 1,0201 avec offset de scoring
+  CDF contre 1,0263 sans offset (écart -0,0063, erreur-type 0,0014).
+- **Offset ELC** : si l’offset de scoring ELC dégrade la validation par
+  rapport à la variante sans offset, il est désactivé au lieu de rejeter
+  tout le candidat (19/12/2026 : 1,0865 avec offset contre 1,0862 sans).
 - **Garde-fous de promotion** : quand l’échantillon de validation change
   (compétitions ou historique ajoutés), le log loss global n’est plus
   comparé à l’ancien chiffre mesuré sur un autre échantillon. Le candidat
@@ -703,17 +716,43 @@ Montante refusait à juste titre d’inventer un prix.
   de compétition. Le verrou strict « log loss candidat ≤ log loss servi »
   reste actif quand l’échantillon est identique.
 - **Pronostics** : `oracle:generate-predictions --league=CDF --limit=250
-  --force` a régénéré les 32 affiches. Toutes sont publiées (aucune
-  abstention) ; 30 clubs amateurs sont signalés `low_sample_team` (2 à 4
-  matchs réels), avec baisse de confiance et mélange marché renforcé. Plus
-  aucune équipe CDF n’est inconnue du modèle. Répartition : 1 confiance
-  haute, 2 moyennes, 29 basses.
+  --force` a régénéré les 23 prédictions officielles disponibles le
+  19/12/2026. Aucune abstention ; les clubs amateurs restent signalés
+  `low_sample_team` avec une confiance basse. Après le nouvel entraînement,
+  Lens–Reipertswiller passe de 61,9 % à 85,1 % pour Lens (1N2 domicile,
+  lambda 3,28 contre 0,74) ; Sablé–Rennes passe à 78,9 % pour Rennes,
+  US Castanet–Marseille à 79,5 % pour Marseille et La Saint-Pierre–PSG à
+  95,2 % pour Paris. Plus aucune équipe CDF n’est inconnue du modèle.
+
+### Changements du 19/12/2026 (entraînement CDF)
+
+- `ai-service/app/core/poisson_regressor.py` : ajout de `sparse_prior` et
+  d’une pénalité L2 par équipe pour les clubs de coupe avec moins de
+  10 matchs ; la shrinkage ne cible que la CDF ; le rappel de compétition
+  est ignoré sur une confrontation mixte amateur/professionnel.
+- `ai-service/app/core/training_validation.py` : `sparse_prior` est transmis
+  aux modèles candidat et champion de la validation walk-forward, pour que
+  la comparaison porte sur la même méthode.
+- `ai-service/app/main.py` : prior par défaut à 20 (`DIXON_COLES_SPARSE_PRIOR`),
+  validation avec ce prior, et désactivation de l’offset ELC quand il dégrade
+  la validation au lieu de rejeter tout le candidat.
+- `app/Console/Commands/TrainPredictionModelCommand.php` : plafond par défaut
+  porté à 20 000 matchs ; affichage de la comparaison appariée au champion,
+  de la validation ELC et de la validation CDF.
+- `ai-service/tests/test_poisson_gradient.py` : test du gradient analytique
+  avec `sparse_prior=20`.
+- `ai-service/tests/test_statistical_core.py` : test du rappel de compétition
+  désactivé sur une confrontation CDF amateur/professionnel.
+- Vérifications : `pytest -q` → 134 tests réussis ;
+  `php vendor/bin/phpunit tests/Feature/TrainPredictionModelCommandTest.php`
+  → 2 tests, 11 assertions.
 
 ### Limites
 
 - Les clubs amateurs n’ont souvent que 2 à 4 matchs réels dans
   l’historique ESPN : le modèle les modélise avec un amortissement fort et
-  les signale explicitement. Aucun match, score ou historique n’est inventé.
+  les signale explicitement. Leur confiance reste basse (`low`) et aucun
+  match, score ou historique n’est inventé.
 - Les 7 affiches sans cote The Odds API restent hors Montante et hors
   combinés à cote réelle ; l’interface l’indique via `no-odds-note`.
 - Le modèle reste global (pas de modèle séparé par compétition) ; l’offset
