@@ -141,7 +141,9 @@ class SportScoreService
 
         $tokens = array_values(array_filter(
             explode(' ', trim($ascii)),
-            static fn (string $token): bool => $token !== '' && ! in_array($token, $noise, true)
+            static fn (string $token): bool => $token !== ''
+                && ! in_array($token, $noise, true)
+                && ! ctype_digit($token)
         ));
 
         return implode(' ', $tokens) ?: trim($ascii);
@@ -166,7 +168,24 @@ class SportScoreService
         $long = count($leftTokens) <= count($rightTokens) ? $rightTokens : $leftTokens;
 
         foreach ($short as $token) {
-            if (! in_array($token, $long, true)) {
+            if (in_array($token, $long, true)) {
+                continue;
+            }
+
+            // Tolère les formes abrégées (« Lyon » / « Lyonnais », « Brest » /
+            // « Brestois ») sans rapprocher deux clubs différents.
+            $prefixMatch = false;
+            if (strlen($token) >= 4) {
+                foreach ($long as $candidate) {
+                    if (strlen($candidate) >= 4
+                        && (str_starts_with($candidate, $token) || str_starts_with($token, $candidate))) {
+                        $prefixMatch = true;
+                        break;
+                    }
+                }
+            }
+
+            if (! $prefixMatch) {
                 return false;
             }
         }

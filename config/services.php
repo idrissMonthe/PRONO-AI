@@ -358,6 +358,57 @@ return [
         'src' => env('SPORTSCORE_SRC', 'pronoia'),
     ],
 
+    // Scores en direct gratuits (ESPN scoreboard public, sans clé) : couvre
+    // les grands championnats et les coupes, en complément de SportScore.
+    'espn_live' => [
+        'enabled' => filter_var(env('ESPN_LIVE_ENABLED', true), FILTER_VALIDATE_BOOL),
+        'base_url' => env('ESPN_LIVE_BASE_URL', 'https://site.api.espn.com/apis/site/v2/sports/soccer'),
+        'cache_key' => env('ESPN_LIVE_CACHE_KEY', 'espn:live:football'),
+        'cache_seconds' => max(10, (int) env('ESPN_LIVE_CACHE_SECONDS', 30)),
+        'timeout' => max(3, (int) env('ESPN_LIVE_TIMEOUT', 8)),
+        'leagues' => [
+            'PL' => 'eng.1',
+            'ELC' => 'eng.2',
+            'EL1' => 'eng.3',
+            'EL2' => 'eng.4',
+            'PD' => 'esp.1',
+            'PD2' => 'esp.2',
+            'SA' => 'ita.1',
+            'SB' => 'ita.2',
+            'BL1' => 'ger.1',
+            'BL2' => 'ger.2',
+            'FL1' => 'fra.1',
+            'FL2' => 'fra.2',
+            'OF-NL1' => 'ned.1',
+            'OF-PT1' => 'por.1',
+            'OF-BE1' => 'bel.1',
+            'OF-TR1' => 'tur.1',
+            'OF-GR1' => 'gre.1',
+            'CL' => 'uefa.champions',
+            'EL' => 'uefa.europa',
+            'UECL' => 'uefa.europa.conf',
+            'TDP' => 'por.taca.portugal',
+            'CDF' => 'fra.coupe_de_france',
+            'CDR' => 'esp.copa_del_rey',
+            'CI' => 'ita.coppa_italia',
+            'DFBP' => 'ger.dfb_pokal',
+            'FAC' => 'eng.fa',
+            'EFLC' => 'eng.league_cup',
+        ],
+        // Noms publiés par ESPN => nom interne (les alias des coupes dans
+        // imports.espn_cups sont fusionnés automatiquement).
+        'aliases' => [
+            'Inter Milan' => 'FC Internazionale Milano',
+            'Bayern Munich' => 'FC Bayern München',
+            'Cologne' => 'FC Köln',
+            'Hamburg' => 'Hamburger SV',
+            'Saint-Etienne' => 'AS Saint-Étienne',
+            'Paris Saint-Germain' => 'Paris Saint-Germain FC',
+            'Lyon' => 'Olympique Lyonnais',
+            'Brest' => 'Stade Brestois 29',
+        ],
+    ],
+
     'ai_service' => [
         'url' => env('AI_SERVICE_URL', 'http://127.0.0.1:8001'),
         'secret' => env('AI_SERVICE_SECRET'),

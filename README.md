@@ -300,27 +300,42 @@ pause et une alerte `provider.api-football.plan-restricted` est levée. Elle
 est affichée dans Réglages → Centre de diagnostic. `--refresh-catalogue`
 permet de retenter manuellement et de lever la pause si le catalogue revient.
 
-## Scores en direct gratuits (SportScore)
+## Scores en direct gratuits (ESPN + SportScore)
 
 L’endpoint `/api/matches/live` (interrogé par la page Matchs toutes les 30 s)
-complète les scores de football-data.org avec le flux public SportScore
-(`https://sportscore.com/api/widget/matches/?sport=football&limit=50&src=pronoia`).
+complète les scores de football-data.org avec deux sources gratuites sans clé :
 
-- Service : `app/Services/FootballData/SportScoreService.php`.
-- Cache serveur : 30 s par défaut (`SPORTSCORE_CACHE_SECONDS`), pour limiter
-  les appels et respecter la limite publique (~10 000 requêtes / 24 h / IP).
-- Rapprochement : noms d’équipes normalisés (accents, casse, suffixes de club)
-  et écart d’horaire maximal de 6 h. Un résultat déjà `FINISHED` avec score
-  officiel n’est jamais écrasé.
-- Une panne ou un quota SportScore ne bloque pas la page : les scores locaux
-  restent affichés et l’erreur est mise en cache brièvement.
-- Attribution obligatoire affichée sur la page Matchs : « Powered by SportScore »
-  avec lien `https://sportscore.com/`.
-- Variables : `SPORTSCORE_ENABLED`, `SPORTSCORE_BASE_URL`, `SPORTSCORE_LIMIT`,
-  `SPORTSCORE_TIMEOUT`, `SPORTSCORE_SRC`.
-- Limite connue : l’endpoint public renvoie au plus 50 matchs récents par appel,
-  sans filtre de date ni pagination ; les grands championnats du soir peuvent
-  donc ne pas être couverts. football-data.org reste la source principale.
+- **ESPN scoreboard** (`app/Services/FootballData/EspnLiveScoresService.php`) :
+  un scoreboard par compétition et par journée, demandé en parallèle et mis en
+  cache 30 s par couple compétition/journée. Couvre les grands championnats
+  (PL, ELC, EL1, EL2, PD, PD2, SA, SB, BL1, BL2, FL1, FL2, Eredivisie, Primeira
+  Liga, Pro League, Süper Lig, Grèce) et les coupes (CL, EL, UECL, TDP, CDF,
+  CDR, CI, DFBP, FAC, EFLC). Seules les compétitions qui ont des matchs
+  aujourd’hui ou proches de l’heure actuelle sont interrogées. Les alias
+  ESPN sont fusionnés avec ceux des coupes et complétés dans
+  `services.espn_live.aliases`.
+- **SportScore** (`app/Services/FootballData/SportScoreService.php`) : flux
+  public (`https://sportscore.com/api/widget/matches/?sport=football&limit=50&src=pronoia`),
+  cache 30 s, utilisé en repli quand ESPN n’a pas de score pour la rencontre.
+
+Règles communes :
+
+- Rapprochement : noms d’équipes normalisés (accents, casse, suffixes de club,
+  formes abrégées) et écart d’horaire maximal de 6 h. Un résultat déjà
+  `FINISHED` avec score officiel n’est jamais écrasé.
+- Une panne ou un quota d’une source ne bloque pas la page : l’autre source et
+  les scores locaux restent affichés.
+- Attribution affichée sur la page Matchs : « Scores en direct : ESPN ·
+  Powered by SportScore » avec lien `https://sportscore.com/`.
+- Variables ESPN : `ESPN_LIVE_ENABLED`, `ESPN_LIVE_BASE_URL`,
+  `ESPN_LIVE_CACHE_SECONDS`, `ESPN_LIVE_TIMEOUT`, `ESPN_LIVE_CACHE_KEY`.
+- Variables SportScore : `SPORTSCORE_ENABLED`, `SPORTSCORE_BASE_URL`,
+  `SPORTSCORE_LIMIT`, `SPORTSCORE_TIMEOUT`, `SPORTSCORE_SRC`.
+- Limite connue de SportScore : l’endpoint public renvoie au plus 50 matchs
+  récents par appel, sans filtre de date ni pagination. ESPN comble ce manque
+  pour les grands championnats ; football-data.org reste la source principale.
+- Tests : `tests/Feature/EspnLiveScoresTest.php` et
+  `tests/Feature/SportScoreLiveTest.php`.
 
 ## Commandes utiles
 

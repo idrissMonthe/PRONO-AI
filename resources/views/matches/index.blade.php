@@ -22,7 +22,7 @@
                         </div>
                     @endif
                 </dl>
-                <p class="mc-live-source">Scores en direct : <a href="https://sportscore.com/" rel="dofollow noopener" target="_blank" title="Sports data by SportScore">Powered by SportScore</a> · rafraîchis toutes les 30 s</p>
+                <p class="mc-live-source">Scores en direct : ESPN · <a href="https://sportscore.com/" rel="dofollow noopener" target="_blank" title="Sports data by SportScore">Powered by SportScore</a> · rafraîchis toutes les 30 s</p>
             </aside>
         </header>
 

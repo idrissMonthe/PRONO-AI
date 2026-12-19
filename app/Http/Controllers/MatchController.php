@@ -6,6 +6,7 @@ use App\Models\FootballMatch;
 use App\Models\League;
 use App\Models\OddsSnapshot;
 use App\Models\Prediction;
+use App\Services\FootballData\EspnLiveScoresService;
 use App\Services\FootballData\SportScoreService;
 use App\Services\Odds\OddsService;
 use App\Services\Prediction\MarketNormalizationService;
@@ -183,37 +184,118 @@ class MatchController extends Controller
      * Les scores viennent de football-data.org, complétés par le flux gratuit
      * SportScore (mis en cache côté serveur) quand une rencontre correspond.
      */
-    public function liveScores(SportScoreService $sportScore): JsonResponse
+    public function liveScores(SportScoreService $sportScore, EspnLiveScoresService $espn): JsonResponse
     {
         $now = Carbon::now('Africa/Douala');
         $feed = $sportScore->feed();
 
-        $feedMatches = $feed['matches'] ?? [];
-        $matchedLive = 0;
-
-        $matches = FootballMatch::with(['homeTeam:id,name', 'awayTeam:id,name'])
+        $matches = FootballMatch::with(['homeTeam:id,name', 'awayTeam:id,name', 'league:id,code'])
             ->whereBetween('match_date_utc', [
                 $now->copy()->subDay()->utc(),
                 $now->copy()->addDays(2)->utc(),
             ])
             ->whereIn('status', ['SCHEDULED', 'TIMED', 'LIVE', 'IN_PLAY', 'PAUSED', 'FINISHED', 'POSTPONED', 'CANCELLED'])
             ->orderBy('match_date_utc')
-            ->get()
-            ->map(function (FootballMatch $match) use ($now, $feedMatches, $sportScore, &$matchedLive): array {
+            ->get();
+
+        // ESPN est interrogé uniquement pour les compétitions couvertes qui
+        // ont des matchs aujourd'hui ou proches de l'heure actuelle.
+        $espnRequests = [];
+        $espnLeagues = $espn->leagues();
+        $todayLocal = $now->toDateString();
+        $nearStart = $now->copy()->subHours(6)->utc();
+        $nearEnd = $now->copy()->addHours(2)->utc();
+        foreach ($matches as $match) {
+            $code = (string) ($match->league->code ?? '');
+            if ($code === '' || ! isset($espnLeagues[$code])) {
+                continue;
+            }
+            if ($match->status === 'FINISHED' && $match->home_score !== null && $match->away_score !== null) {
+                continue;
+            }
+            $localDate = $match->match_date_utc->copy()->timezone('Africa/Douala')->toDateString();
+            $nearNow = $match->match_date_utc->greaterThanOrEqualTo($nearStart)
+                && $match->match_date_utc->lessThanOrEqualTo($nearEnd);
+            if ($localDate === $todayLocal || $nearNow) {
+                $espnRequests[$code][] = $localDate;
+                if ($nearNow) {
+                    $espnRequests[$code][] = $match->match_date_utc->copy()->utc()->toDateString();
+                }
+            }
+        }
+        $espnFeed = $espn->feed($espnRequests);
+        $espnMatches = $espnFeed['matches'] ?? [];
+        $feedMatches = $feed['matches'] ?? [];
+        $matchedLiveEspn = 0;
+        $matchedLiveSportScore = 0;
+
+        $matches = $matches
+            ->map(function (FootballMatch $match) use ($now, $feedMatches, $espnMatches, $sportScore, &$matchedLiveEspn, &$matchedLiveSportScore): array {
                 $status = $match->status;
                 $homeScore = $match->home_score;
                 $awayScore = $match->away_score;
                 $minute = null;
                 $scoreSource = $match->data_source ?? 'football-data.org';
+                $leagueCode = (string) ($match->league->code ?? '');
+                $homeKey = $sportScore->normalizeTeam((string) ($match->homeTeam->name ?? ''));
+                $awayKey = $sportScore->normalizeTeam((string) ($match->awayTeam->name ?? ''));
 
                 // Les résultats déjà réglés (FINISHED avec score) restent
-                // ceux de la source officielle : SportScore ne les écrase pas.
+                // ceux de la source officielle : les flux live ne les écrasent pas.
                 $canOverlay = ! ($match->status === 'FINISHED' && $match->home_score !== null && $match->away_score !== null);
+                $applied = false;
 
-                if ($canOverlay && $feedMatches !== []) {
-                    $homeKey = $sportScore->normalizeTeam((string) ($match->homeTeam->name ?? ''));
-                    $awayKey = $sportScore->normalizeTeam((string) ($match->awayTeam->name ?? ''));
+                // ESPN d'abord (grands championnats et coupes), puis SportScore.
+                if ($canOverlay && $espnMatches !== []) {
+                    $best = null;
+                    $bestDelta = null;
+                    foreach ($espnMatches as $candidate) {
+                        if (($candidate['league_code'] ?? '') !== $leagueCode || empty($candidate['kickoff_utc'])) {
+                            continue;
+                        }
+                        if (! $sportScore->teamsMatch($homeKey, (string) ($candidate['home_key'] ?? ''))
+                            || ! $sportScore->teamsMatch($awayKey, (string) ($candidate['away_key'] ?? ''))) {
+                            continue;
+                        }
+                        $delta = abs($match->match_date_utc->timestamp - Carbon::parse($candidate['kickoff_utc'])->timestamp);
+                        if ($delta > 6 * 3600) {
+                            continue;
+                        }
+                        if ($bestDelta === null || $delta < $bestDelta) {
+                            $best = $candidate;
+                            $bestDelta = $delta;
+                        }
+                    }
 
+                    if ($best !== null) {
+                        $candidateStatus = (string) ($best['status'] ?? '');
+                        $isCandidateLive = SportScoreService::isLiveStatus($candidateStatus);
+                        $isCandidateFinished = SportScoreService::isFinishedStatus($candidateStatus);
+
+                        if ($isCandidateLive || $isCandidateFinished) {
+                            if ($isCandidateLive) {
+                                $status = SportScoreService::isHalfTimeStatus($candidateStatus) ? 'PAUSED' : 'LIVE';
+                                $matchedLiveEspn++;
+                            } else {
+                                $status = 'FINISHED';
+                            }
+
+                            if (($best['home_score'] ?? null) !== null && ($best['away_score'] ?? null) !== null) {
+                                $homeScore = $best['home_score'];
+                                $awayScore = $best['away_score'];
+                            }
+
+                            if ($isCandidateLive && ($best['minute'] ?? null) !== null) {
+                                $minute = max(1, min(120, (int) $best['minute']));
+                            }
+
+                            $scoreSource = EspnLiveScoresService::SOURCE;
+                            $applied = true;
+                        }
+                    }
+                }
+
+                if (! $applied && $canOverlay && $feedMatches !== []) {
                     $best = null;
                     $bestDelta = null;
                     foreach ($feedMatches as $candidate) {
@@ -242,7 +324,7 @@ class MatchController extends Controller
                         if ($isCandidateLive || $isCandidateFinished) {
                             if ($isCandidateLive) {
                                 $status = SportScoreService::isHalfTimeStatus($candidateStatus) ? 'PAUSED' : 'LIVE';
-                                $matchedLive++;
+                                $matchedLiveSportScore++;
                             } else {
                                 $status = 'FINISHED';
                             }
@@ -287,20 +369,67 @@ class MatchController extends Controller
                 ];
             });
 
+        $espnEnabled = $espn->enabled();
+        $sportScoreEnabled = $sportScore->enabled();
+        $espnAvailable = (bool) ($espnFeed['available'] ?? false);
+        $sportScoreAvailable = (bool) ($feed['available'] ?? false);
+        $espnCached = (bool) ($espnFeed['cached'] ?? false);
+        $sportScoreCached = (bool) ($feed['cached'] ?? false);
+        $sourceParts = ['football-data.org'];
+        if ($espnAvailable) {
+            $sourceParts[] = EspnLiveScoresService::SOURCE;
+        }
+        if ($sportScoreAvailable) {
+            $sourceParts[] = SportScoreService::SOURCE;
+        }
+        $liveNames = [];
+        if ($espnEnabled) {
+            $liveNames[] = EspnLiveScoresService::SOURCE;
+        }
+        if ($sportScoreEnabled) {
+            $liveNames[] = SportScoreService::SOURCE;
+        }
+        $overallCached = (! $espnEnabled || $espnCached) && (! $sportScoreEnabled || $sportScoreCached);
+
         return response()->json([
             'data' => $matches,
-            'source' => $feed['available'] ? 'football-data.org + SportScore' : 'football-data.org',
+            'source' => implode(' + ', $sourceParts),
             'live_source' => [
-                'name' => SportScoreService::SOURCE,
-                'available' => (bool) ($feed['available'] ?? false),
-                'cached' => (bool) ($feed['cached'] ?? false),
-                'updated_at' => $feed['updated_at'] ?? null,
-                'matched_live' => $matchedLive,
+                'name' => implode(' + ', $liveNames) ?: 'aucune',
+                'available' => $espnAvailable || $sportScoreAvailable,
+                'cached' => $overallCached,
+                'updated_at' => $espnFeed['updated_at'] ?? $feed['updated_at'] ?? null,
+                'matched_live' => $matchedLiveEspn + $matchedLiveSportScore,
                 'cache_seconds' => max(10, (int) config('services.sportscore.cache_seconds', 30)),
+                'sources' => [
+                    'espn' => [
+                        'name' => EspnLiveScoresService::SOURCE,
+                        'enabled' => $espnEnabled,
+                        'available' => $espnAvailable,
+                        'cached' => $espnCached,
+                        'matched_live' => $matchedLiveEspn,
+                        'leagues' => $espnFeed['leagues'] ?? [],
+                        'updated_at' => $espnFeed['updated_at'] ?? null,
+                        'cache_seconds' => max(10, (int) config('services.espn_live.cache_seconds', 30)),
+                    ],
+                    'sportscore' => [
+                        'name' => SportScoreService::SOURCE,
+                        'enabled' => $sportScoreEnabled,
+                        'available' => $sportScoreAvailable,
+                        'cached' => $sportScoreCached,
+                        'matched_live' => $matchedLiveSportScore,
+                        'updated_at' => $feed['updated_at'] ?? null,
+                        'cache_seconds' => max(10, (int) config('services.sportscore.cache_seconds', 30)),
+                    ],
+                ],
             ],
             'attribution' => [
-                'label' => 'Powered by SportScore',
+                'label' => 'Scores live : ESPN · Powered by SportScore',
                 'url' => SportScoreService::ATTRIBUTION_URL,
+                'sources' => [
+                    ['name' => EspnLiveScoresService::SOURCE, 'url' => EspnLiveScoresService::ATTRIBUTION_URL],
+                    ['name' => SportScoreService::SOURCE, 'url' => SportScoreService::ATTRIBUTION_URL],
+                ],
             ],
             'checked_at' => $now->toIso8601String(),
         ])->header('Cache-Control', 'no-store, no-cache, must-revalidate');

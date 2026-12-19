@@ -18,6 +18,7 @@ class SportScoreLiveTest extends TestCase
     {
         config()->set('services.sportscore.enabled', true);
         config()->set('services.sportscore.cache_key', 'sportscore:test:live');
+        config()->set('services.espn_live.enabled', false);
 
         $kickoff = now()->utc()->startOfMinute()->subMinutes(67);
 
@@ -84,6 +85,7 @@ class SportScoreLiveTest extends TestCase
     {
         config()->set('services.sportscore.enabled', true);
         config()->set('services.sportscore.cache_key', 'sportscore:test:finished');
+        config()->set('services.espn_live.enabled', false);
 
         $kickoff = now()->utc()->startOfMinute()->subHours(2);
 
