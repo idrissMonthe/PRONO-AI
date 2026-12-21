@@ -51,12 +51,21 @@ class DataManagementController extends Controller
     {
         $request->validate([
             'team_id' => 'required|exists:teams,id',
-            'alias' => 'required|string|max:100',
+            'alias' => [
+                'required',
+                'string',
+                'max:100',
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    if (TeamAlias::stripKickoffTime((string) $value) === '') {
+                        $fail('Un alias ne peut pas être une heure de coup d\'envoi.');
+                    }
+                },
+            ],
         ]);
 
         TeamAlias::create([
             'team_id' => $request->team_id,
-            'alias' => trim($request->alias),
+            'alias' => TeamAlias::stripKickoffTime(trim((string) $request->alias)),
             'source' => 'manual_entry',
             'confidence' => 100.0,
             'is_validated' => true,

@@ -24,6 +24,15 @@ use RuntimeException;
 class FootballDataService
 {
     /**
+     * Mots génériques d'un nom de club : ils ne distinguent pas deux équipes.
+     *
+     * @var array<int,string>
+     */
+    private const TEAM_NAME_NOISE = [
+        'fc', 'cf', 'sc', 'afc', 'ac', 'as', 'us', 'ss', 'cs', 'sk', 'bk', 'if', 'ff',
+        'club', 'the', 'de', 'do', 'da', 'cd', 'ca', 'rc', 'sv', 'vfb', 'tsg', 'fsv',
+    ];
+    /**
      * Synchronise les matchs depuis football-data.org.
      * Utilise external_id pour la déduplication fiable (pas de doublons par noms d'équipes).
      */
@@ -93,6 +102,7 @@ class FootballDataService
 
         $imported = 0;
         $rejected = 0;
+        $finishedScores = [];
 
         foreach ($providerMatches as $providerMatch) {
             $competition  = $providerMatch['competition'] ?? [];
@@ -123,9 +133,25 @@ class FootballDataService
 
             if ($this->ingestMatchRecord($record, 'football-data.org')) {
                 $imported++;
+                if (in_array(strtoupper((string) $record['status']), ['FINISHED', 'AWARDED'], true)
+                    && $record['home_score'] !== null && $record['away_score'] !== null
+                    && $record['league_code'] !== '') {
+                    $code = (string) $record['league_code'];
+                    $finishedScores[$code] ??= ['count' => 0, 'name' => (string) ($record['league_name'] ?? '')];
+                    $finishedScores[$code]['count']++;
+                }
             } else {
                 $rejected++;
             }
+        }
+
+        foreach ($finishedScores as $leagueCode => $info) {
+            app(ScoreSourceStatusService::class)->recordScores(
+                (string) $leagueCode,
+                ScoreSourceStatusService::SOURCE_FOOTBALL_DATA,
+                (int) $info['count'],
+                $info['name'] !== '' ? $info['name'] : null
+            );
         }
 
         Log::info('football-data.org sync completed.', [
@@ -274,6 +300,11 @@ class FootballDataService
      */
     public function resolveTeam(string $rawName, ?League $league = null, bool $crossLeagueTeamMatch = false): Team
     {
+        // Un nom fournisseur peut porter l'heure du coup d'envoi
+        // (« 12:30 Milton Keynes Dons »). Elle est retirée avant toute
+        // recherche, pour ne pas créer une équipe ni un alias pollué.
+        $rawName = TeamAlias::stripKickoffTime($rawName) ?: $rawName;
+
         $known = $this->findKnownTeam($rawName, $league, $crossLeagueTeamMatch);
         if ($known) {
             return $known;
@@ -310,6 +341,7 @@ class FootballDataService
      */
     public function findKnownTeam(string $rawName, ?League $league = null, bool $crossLeagueTeamMatch = false, bool $recordAlias = true): ?Team
     {
+        $rawName = TeamAlias::stripKickoffTime($rawName) ?: $rawName;
         $normalized = Str::squish(trim($rawName));
 
         $team = Team::where('name', $normalized)->first();
@@ -332,7 +364,7 @@ class FootballDataService
             return null;
         }
 
-        $existingTeam = $this->findTeamByNormalizedKey($normalizedKey, $league, $crossLeagueTeamMatch);
+        $existingTeam = $this->findTeamByNormalizedKey($normalized, $league, $crossLeagueTeamMatch);
         if ($existingTeam && $recordAlias) {
             $this->rememberTeamAlias($existingTeam, $normalized, 'auto_resolver_normalized', 90.0);
         }
@@ -346,30 +378,74 @@ class FootballDataService
      */
     public function normalizeTeamKey(string $name): string
     {
-        $value = preg_replace('/[^a-z0-9]+/', ' ', Str::lower(Str::ascii(trim($name)))) ?? '';
-        $noise = [
-            'fc', 'cf', 'sc', 'afc', 'ac', 'as', 'us', 'ss', 'cs', 'sk', 'bk', 'if', 'ff',
-            'club', 'the', 'de', 'do', 'da', 'cd', 'ca', 'rc', 'sv', 'vfb', 'tsg', 'fsv',
-        ];
-        $tokens = array_filter(
-            explode(' ', $value),
-            fn (string $token): bool => $token !== '' && ! in_array($token, $noise, true)
-        );
+        return implode('', $this->distinctiveTokens($name));
+    }
 
-        return implode('', $tokens);
+    /**
+     * Deux fournisseurs nomment parfois le même club différemment
+     * (« Feyenoord » / « Feyenoord Rotterdam », « PSV » / « PSV Eindhoven »).
+     * Les deux noms désignent le même club quand tous les mots du plus court
+     * figurent dans l'autre. Les suffixes d'équipe réserve écartent la fusion :
+     * « Real Madrid » n'est pas « Real Madrid Castilla ».
+     */
+    public static function teamNamesAreEquivalent(?string $left, ?string $right): bool
+    {
+        return self::tokensAreEquivalent(self::distinctiveTokens($left), self::distinctiveTokens($right));
+    }
+
+    /**
+     * @param  array<int,string>  $leftTokens
+     * @param  array<int,string>  $rightTokens
+     */
+    private static function tokensAreEquivalent(array $leftTokens, array $rightTokens): bool
+    {
+        if ($leftTokens === [] || $rightTokens === []) {
+            return false;
+        }
+
+        $shortest = count($leftTokens) <= count($rightTokens) ? $leftTokens : $rightTokens;
+        $longest = count($leftTokens) <= count($rightTokens) ? $rightTokens : $leftTokens;
+
+        $reserveMarkers = ['ii', 'b', 'c', 'castilla', 'reserve', 'reserves', 'femenino', 'women', 'academy', 'u19', 'u21', 'u23'];
+        if (array_intersect(array_diff($longest, $shortest), $reserveMarkers) !== []) {
+            return false;
+        }
+
+        return array_diff($shortest, $longest) === [];
+    }
+
+    /**
+     * Mots distinctifs d'un nom de club, triés pour une comparaison stable.
+     *
+     * @return array<int,string>
+     */
+    private static function distinctiveTokens(?string $name): array
+    {
+        $value = preg_replace('/[^a-z0-9]+/', ' ', Str::lower(Str::ascii(trim((string) $name)))) ?? '';
+        $tokens = array_values(array_unique(array_filter(
+            explode(' ', $value),
+            fn (string $token): bool => $token !== '' && ! in_array($token, self::TEAM_NAME_NOISE, true)
+        )));
+        sort($tokens);
+
+        return $tokens;
     }
 
     /** @var array<string, array<int, int>>|null */
     private ?array $normalizedTeamIndex = null;
+
+    /** @var array<int, array<int, string>>|null */
+    private ?array $teamTokenIndex = null;
 
     private function normalizedTeamIndex(): array
     {
         if ($this->normalizedTeamIndex === null) {
             $this->normalizedTeamIndex = [];
             foreach (Team::query()->get(['id', 'name']) as $team) {
-                $key = $this->normalizeTeamKey($team->name);
-                if ($key !== '') {
-                    $this->normalizedTeamIndex[$key][] = $team->id;
+                $tokens = self::distinctiveTokens($team->name);
+                $this->teamTokenIndex[(int) $team->id] = $tokens;
+                if ($tokens !== []) {
+                    $this->normalizedTeamIndex[implode('', $tokens)][] = $team->id;
                 }
             }
         }
@@ -377,39 +453,40 @@ class FootballDataService
         return $this->normalizedTeamIndex;
     }
 
+    /** @return array<int, array<int, string>> */
+    private function teamTokenIndex(): array
+    {
+        $this->normalizedTeamIndex();
+
+        return $this->teamTokenIndex ?? [];
+    }
+
     /**
      * Rapprochement conservateur : d'abord une clé stricte restreinte au pays /
      * à la ligue, puis une correspondance partielle uniquement si elle désigne
      * une seule équipe du même périmètre.
      */
-    private function findTeamByNormalizedKey(string $normalizedKey, ?League $league = null, bool $crossLeagueTeamMatch = false): ?Team
+    private function findTeamByNormalizedKey(string $name, ?League $league = null, bool $crossLeagueTeamMatch = false): ?Team
     {
+        $normalizedKey = $this->normalizeTeamKey($name);
+        if ($normalizedKey === '') {
+            return null;
+        }
+
         $index = $this->normalizedTeamIndex();
         $pool = $index[$normalizedKey] ?? [];
         if ($pool !== []) {
             return $this->pickScopedTeam($pool, $league, false, $crossLeagueTeamMatch);
         }
 
-        if (strlen($normalizedKey) < 8) {
-            return null;
-        }
-
+        // « Feyenoord » et « Feyenoord Rotterdam » sont le même club ; la
+        // correspondance reste refusée dès qu'elle désigne plusieurs équipes du
+        // même championnat, et les équipes réserves sont écartées.
+        $tokens = self::distinctiveTokens($name);
         $candidates = [];
-        foreach ($index as $existingKey => $ids) {
-            if (strlen($existingKey) < 8) {
-                continue;
-            }
-
-            // « Real Madrid » ne doit pas absorber « Real Madrid Castilla » :
-            // la proximité de longueur évite les inclusions trop partielles.
-            $shortest = min(strlen($existingKey), strlen($normalizedKey));
-            $longest = max(strlen($existingKey), strlen($normalizedKey));
-            if ($longest === 0 || ($shortest / $longest) < 0.8) {
-                continue;
-            }
-
-            if (str_contains($existingKey, $normalizedKey) || str_contains($normalizedKey, $existingKey)) {
-                array_push($candidates, ...$ids);
+        foreach ($this->teamTokenIndex() as $teamId => $teamTokens) {
+            if (self::tokensAreEquivalent($tokens, $teamTokens)) {
+                $candidates[] = $teamId;
             }
         }
 
@@ -694,12 +771,13 @@ class FootballDataService
      * internes et un coup d'envoi à ±6 h : un nom d'équipe similaire ne suffit
      * jamais à fusionner deux rencontres.
      */
-    private function locateExistingMatch(
+    public function locateExistingMatch(
         ?string $externalId,
         League $league,
         Team $homeTeam,
         Team $awayTeam,
-        Carbon $matchDate
+        Carbon $matchDate,
+        bool $kickoffTimeKnown = true
     ): ?FootballMatch {
         if ($externalId) {
             $match = FootballMatch::where('external_id', $externalId)->first();
@@ -736,7 +814,7 @@ class FootballDataService
         // Repli inter-ligue borné : mêmes équipes internes, coup d'envoi à
         // ±3 h et compétition réellement équivalente. Un simple nom d'équipe
         // ne suffit jamais à fusionner deux rencontres.
-        return FootballMatch::where('home_team_id', $homeTeam->id)
+        $match = FootballMatch::where('home_team_id', $homeTeam->id)
             ->where('away_team_id', $awayTeam->id)
             ->whereBetween('match_date_utc', [
                 $matchDate->copy()->subHours(3),
@@ -745,6 +823,40 @@ class FootballDataService
             ->orderByRaw('CASE WHEN external_id IS NULL THEN 1 ELSE 0 END')
             ->get()
             ->first(fn (FootballMatch $candidate): bool => $this->leaguesAreEquivalent((int) $candidate->league_id, $league));
+
+        if ($match) {
+            return $match;
+        }
+
+        return $this->matchByTeamNames($league, (string) $homeTeam->name, (string) $awayTeam->name, $matchDate, $kickoffTimeKnown);
+    }
+
+    /**
+     * Dernier repli : même compétition, coup d'envoi proche et deux noms de
+     * clubs concordants. Deux sources peuvent créer deux équipes internes pour
+     * le même club ; sans ce rapprochement, la même affiche apparaît deux fois
+     * dans les listes.
+     */
+    private function matchByTeamNames(
+        League $league,
+        string $homeName,
+        string $awayName,
+        Carbon $matchDate,
+        bool $kickoffTimeKnown
+    ): ?FootballMatch {
+        $window = $kickoffTimeKnown
+            ? [$matchDate->copy()->subHours(6), $matchDate->copy()->addHours(6)]
+            // Heure inconnue : rapprochement sur la journée entière, jamais sur
+            // une heure inventée.
+            : [$matchDate->copy()->startOfDay(), $matchDate->copy()->endOfDay()];
+
+        return FootballMatch::with(['homeTeam', 'awayTeam'])
+            ->whereBetween('match_date_utc', $window)
+            ->orderByRaw('CASE WHEN external_id IS NULL THEN 1 ELSE 0 END')
+            ->get()
+            ->first(fn (FootballMatch $candidate): bool => $this->leaguesAreEquivalent((int) $candidate->league_id, $league)
+                && self::teamNamesAreEquivalent($candidate->homeTeam?->name, $homeName)
+                && self::teamNamesAreEquivalent($candidate->awayTeam?->name, $awayName));
     }
 
     private function leaguesAreEquivalent(int $existingLeagueId, League $league): bool
@@ -907,11 +1019,28 @@ class FootballDataService
             // Déduplication : identifiant fournisseur, clé composite, puis
             // rapprochement inter-fournisseurs borné (voir locateExistingMatch).
             $match = $this->locateExistingMatch($externalId, $league, $homeTeam, $awayTeam, $matchDate);
+            $significantChange = true;
 
             if ($match) {
+                // L'identité du match déjà enregistré ne change pas : un
+                // rapprochement par noms d'équipes ne doit jamais réécrire ses
+                // équipes ni sa compétition.
+                $updateData['home_team_id'] = $match->home_team_id;
+                $updateData['away_team_id'] = $match->away_team_id;
+                $updateData['league_id'] = $match->league_id;
+
                 // La provenance d'origine est conservée : un second fournisseur
                 // enrichit la rencontre sans la réécrire ni changer son
                 // identifiant externe historique.
+                $significantChange = $match->status !== $updateData['status']
+                    || (string) $match->home_score !== (string) ($updateData['home_score'] ?? '')
+                    || (string) $match->away_score !== (string) ($updateData['away_score'] ?? '')
+                    || (string) $match->ht_home_score !== (string) ($updateData['ht_home_score'] ?? '')
+                    || (string) $match->ht_away_score !== (string) ($updateData['ht_away_score'] ?? '')
+                    || (int) $match->home_team_id !== (int) $updateData['home_team_id']
+                    || (int) $match->away_team_id !== (int) $updateData['away_team_id']
+                    || (int) $match->league_id !== (int) $updateData['league_id']
+                    || ! $match->match_date_utc?->equalTo($matchDate);
                 $updateData['data_source'] = $match->data_source ?: $source;
                 $match->fill($updateData);
                 $match->save();
@@ -942,9 +1071,12 @@ class FootballDataService
                 }
             }
 
-            // Le score initial est calculé avant l'écriture des cotes. On le
-            // recalcule donc sur l'état effectivement persisté du match.
-            $this->refreshQualityScore($match->fresh());
+            // Le score de qualité interroge l'historique et les cotes : inutile
+            // de le recalculer à chaque passage live quand le statut et le score
+            // n'ont pas changé (le passage toutes les minutes devenait lent).
+            if ($significantChange || ! empty($rawRecord['odds'])) {
+                $this->refreshQualityScore($match->fresh());
+            }
 
             return $match->fresh();
         } catch (Exception $e) {

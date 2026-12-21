@@ -156,13 +156,11 @@ Corrections :
 - `ParlayService::bookmakerCandidatesForDate()` exige maintenant une
   prédiction validée (`requireValidatedInitialPick = true`), comme les
   combinés de la page principale ;
--   `MontanteProposalService` ne retient en priorité que les jambes qui sont
-  exactement le pronostic publié du match (même marché, même sélection, même
-  ligne) et reprend sa probabilité publiée. Le facteur appris par famille est
-  appliqué APRÈS cette reprise : la probabilité publiée n'écrase plus
-  l'apprentissage. Si aucune combinaison n'existe
-  avec ces seules jambes, le bassin complet des marchés cotés est utilisé et
-  la page l'indique (« Sélections hors pronostic publié ») ;
+- `MontanteProposalService` ne retient que les jambes qui sont exactement
+  le pronostic publié du match (même marché, même sélection, même ligne)
+  (voir « Filtres de fiabilité Montante » ci-dessous) et reprend sa
+  probabilité publiée. Le facteur appris par famille est appliqué APRÈS cette
+  reprise : la probabilité publiée n'écrase plus l'apprentissage ;
 - `oracle:montante-propose` est planifiée toutes les heures de 06:00 à 22:00
   (Africa/Douala). La première proposition de la date est enregistrée comme
   coupon du jour (`montante_tickets.is_daily`) : elle reste affichée toute la
@@ -187,10 +185,42 @@ enregistré sous l'ancienne règle avec une cote inférieure à 2,00 est ignoré
 remplacé par une nouvelle proposition valide (`dailyFor()` filtre le plancher,
 `record()` démarque l'ancien coupon quotidien).
 
+#### Filtres de fiabilité Montante (20/12/2026)
+
+Chaque jambe doit maintenant réunir trois conditions dans
+`MontanteProposalService::onlyPublishedPicks()` et `eligibleLegs()` :
+- **pick publié** : même marché, même sélection et même ligne que le pronostic
+  officiel affiché sur l'accueil. Le repli hors pronostic publié est supprimé :
+  sans deux jambes conformes, aucun coupon n'est proposé ;
+- **confiance** : `review_decision` = `VALIDATED` (ou `VALIDATED_LOCAL`) et
+  `review_confidence` = `high`. Une alternative non validée est écartée ;
+- **calibration** : le marché publié doit avoir au moins 15 résultats réglés
+  dans `MarketCalibrationService::stats()` (marchés normalisés : `1x2`,
+  `double_chance`, `total_goals`, `team_total_goals` sont calibrés ; `btts`,
+  handicap asiatique et marchés sans échantillon sont écartés).
+
+`dailyFor()` vérifie aussi ces marqueurs (`isReliableTicket()`) : un ancien
+coupon du jour enregistré avant les filtres n'est plus servi et une nouvelle
+proposition conforme le remplace.
+
+Effet mesuré le 20/12/2026 (proposition avant/après, script sur la base
+réelle) :
+- 20/12 : 20 jambes publiées (12 `total_goals` + 8 `1x2`), toutes validées et
+  calibrées ; paliers inchangés (0 strict, 7 élargi, 8 repli), coupon 2 jambes
+  à cote 2,80 et probabilité 39,1 % (inchangé) ; l'ancien coupon quotidien
+  #10 (deux handicaps asiatiques non calibrés, cote 3,44) a été remplacé par
+  le coupon #12 conforme (cote 2,80) ;
+- 21/12 : avant, 0 jambe publiée et un coupon hors pronostic publié (cote
+  2,95, 44,0 %) ; après, aucun coupon (0 jambe conforme) ;
+- historique : sur les 12 coupons et 25 jambes enregistrés, 5 jambes
+  (handicap asiatique) portaient un marché non calibré, réparties sur 4
+  coupons ; 8 coupons sur 12 n'utilisaient que des marchés calibrés.
+
 Migration : `2026_12_16_000001_add_is_daily_to_montante_tickets_table`.
 Tests : `tests/Feature/MontanteTicketTest.php` (coupon du jour, verdicts,
 facteur appris, commande qui ne remplace pas le coupon du jour, plancher de
-cote).
+cote, rejet des jambes non publiées/non validées/non calibrées, ancien coupon
+sans marqueurs ignoré).
 
 ### Matchs de coupe bloqués en direct (déc. 2026)
 
@@ -265,6 +295,7 @@ API_FOOTBALL_KEY=...
 API_FOOTBALL_COMPETITIONS=6
 API_FOOTBALL_SEASONS=2025
 THE_ODDS_API_KEY=...
+BZZOIRO_API_KEY=
 AI_SERVICE_URL=http://127.0.0.1:8001
 AI_SERVICE_SECRET=...
 PREDICTION_HYBRID_MODE=ASSISTED
@@ -344,6 +375,7 @@ oracle:sync-matches
 oracle:sync-api-football
 oracle:sync-api-football --live
 oracle:sync-odds
+oracle:sync-bzzoiro-odds
 oracle:sync-live-scores
 oracle:train-model
 oracle:generate-predictions
@@ -614,6 +646,204 @@ Montante refusait à juste titre d’inventer un prix.
 - Prévention : alias UECL ajoutés dans `config/services.php` et appliqués
   aussi lors de la création d’un match The Odds API.
 
+### Doublons d’affiches (20/12/2026)
+
+- Cause : `football-data-uk` nomme les clubs différemment des autres sources
+  (`Feyenoord` / `Feyenoord Rotterdam`, `PSV` / `PSV Eindhoven`). Le résolveur
+  d’équipes créait donc une seconde équipe, puis une seconde rencontre pour la
+  même affiche. Le tableau de bord listait les deux.
+- `FootballDataService::teamNamesAreEquivalent()` compare les mots distinctifs
+  des deux noms. Un nom plus court désigne le même club quand tous ses mots
+  figurent dans l’autre ; les suffixes de réserve (`II`, `Castilla`, `U21`…)
+  écartent la fusion.
+- `resolveTeam()` utilise cette règle, et `locateExistingMatch()` ajoute un
+  repli par noms d’équipes (même compétition, coup d’envoi à ±6 h). L’ingestion
+  garde alors les équipes, la compétition et l’`external_id` déjà enregistrés.
+- `MultiSourceImporter::findExisting()` délègue à `locateExistingMatch()` : une
+  seule règle d’identité de rencontre pour toutes les sources.
+- `oracle:merge-duplicate-teams --similar-names` détecte les équipes créées
+  pour une même affiche. `--dry-run` liste les paires avant toute écriture.
+- Simulation du 20/12/2026 : 27 paires d’équipes, 430 rencontres en double
+  (dont 5 affiches du 20/12 en Eredivisie et 2. Bundesliga).
+- Tests : `tests/Unit/TeamNameMatchingTest.php` (noms équivalents et clubs
+  distincts) et `test_a_second_source_with_short_team_names_does_not_create_a_second_fixture`
+  dans `tests/Feature/MultiSourceImportTest.php`.
+- `php vendor/bin/phpunit tests/Unit/TeamNameMatchingTest.php tests/Feature/MultiSourceImportTest.php` :
+  13 tests, 69 assertions, OK.
+
+### Verdicts Montante et stabilité des pronostics (20/12/2026)
+
+- Les jambes Montante n’avaient pas de verdict pour les rencontres dont la
+  source de calendrier (football-data-uk, TheSportsDB, openfootball) ne publie
+  jamais le score final. Ces matchs restaient `SCHEDULED`, donc « En attente ».
+- Nouvelle commande `oracle:sync-espn-results` : elle lit le scoreboard public
+  ESPN et clôture ces rencontres (statut `FINISHED`, score, `last_synced_at`).
+  Elle ne touche pas une rencontre déjà terminée. Délai ESPN porté à 30 s pour
+  ce passage : un scoreboard dépasse 100 Ko et expirait à 8 s.
+- Planifiée toutes les 15 minutes (`--days=2`), journal
+  `storage/logs/oracle-espn-results.log`. Pour les rencontres concernées,
+  `--dry-run` interroge quand même ESPN (appel réseau) et affiche les scores
+  trouvés, sans rien écrire en base : ni match, ni règlement, ni cache
+  (`CACHE_STORE=database`).
+- `MontanteTicketService::legCalibration()` lit maintenant toutes les jambes
+  dont le match est terminé, même sur un coupon encore en attente : une seule
+  jambe réglée suffit à apprendre la famille de marché.
+- Passage réel du 20/12/2026 : 80 rencontres clôturées avec le score ESPN.
+  Coupons #11 (19/12, repli) et #12 (20/12, élargi) réglés gagnants ; les
+  jambes réglées alimentent la table d’apprentissage.
+- `oracle:generate-predictions` ne régénère plus un pronostic déjà publié
+  (sélection choisie, non en abstention) sans changement réel des données.
+  La fraîcheur des données changeait l’empreinte à chaque passage et la page
+  Matchs affichait un autre pronostic quelques minutes plus tard. Depuis le
+  21/12/2026, la commande compare une empreinte stable des données envoyées au
+  moteur : cotes, absences, forme, classement, repos, effectif. La fraîcheur
+  (`quality_score`, heures écoulées) est exclue. Une donnée nouvelle déclenche
+  une régénération ; `--force` ou `--match=ID` forcent une régénération ; un
+  pronostic en abstention reste régénérable.
+- Trace des régénérations : table `prediction_regenerations` (modèle
+  `PredictionRegeneration`). Chaque ligne garde l’ancienne et la nouvelle
+  empreinte, l’ancien et le nouveau pronostic, les champs qui ont changé et la
+  raison (`baseline`, `data_changed`, `forced`, `match_requested`). Un
+  pronostic publié avant cette table reçoit une ligne `baseline` sans être
+  régénéré.
+- Tests : `tests/Feature/SyncEspnResultsCommandTest.php`,
+  `tests/Feature/PredictionStabilityTest.php`, et
+  `test_a_pending_ticket_leg_on_a_finished_match_counts_for_learning`.
+- `php vendor/bin/phpunit tests/Feature/PredictionStabilityTest.php` :
+  3 tests, 30 assertions, OK.
+
+### Collecte des scores et doublons restants (21/12/2026)
+
+- Diagnostic football-data.org : le fournisseur est joignable (HTTP 200 depuis
+  l’hôte et depuis le conteneur `web`, `oracle:check-providers` OK, et
+  `oracle:sync-live-scores` relit 19 matchs). Les échecs du 20/12 dans
+  `laravel.log` sont des incidents réseau passagers : `cURL error 28`
+  (timeout) puis `cURL error 6` (DNS introuvable). L’alerte
+  `provider.football-data.org.live_stale` a été résolue le 20/12 à 23:55.
+  La compétition `EL` reste hors de l’abonnement (TIER_TWO) : elle n’est
+  jamais renvoyée par `/matches`.
+- Repli par compétition : nouveau service `EspnResultSyncService`, partagé par
+  `oracle:sync-espn-results` et `oracle:sync-live-scores`. Les compétitions
+  réellement couvertes par football-data.org (configurées et présentes dans
+  l’abonnement) gardent la source principale ; toutes les autres compétitions
+  mappées dans `services.espn_live.leagues` passent par ESPN. Si
+  football-data.org échoue, ESPN couvre toutes les compétitions mappées.
+  L’alerte reste un avertissement quand le repli fonctionne, et devient
+  critique seulement si les deux sources échouent.
+- Centre de diagnostic : nouveau bloc « Source des derniers scores par
+  compétition » (table `score_source_statuses`, service
+  `ScoreSourceStatusService`). Chaque compétition suivie affiche la source
+  principale, la dernière source ayant fourni un score (`football-data.org` ou
+  `ESPN`, avec le nombre de matchs et l’heure Africa/Douala) et l’état du
+  repli ESPN (actif avec sa raison, inactif quand la source principale
+  couvre la compétition, ou non configuré). `oracle:sync-live-scores`
+  enregistre l’état de couverture après chaque passage ; `FootballDataService`
+  et `EspnResultSyncService` enregistrent la source des scores écrits.
+- Reprise initiale : la migration `2026_12_21_000003_backfill_score_source_statuses`
+  appelle `ScoreSourceStatusService::backfillFromFinishedMatches()`. Elle
+  renseigne la source, la date et le nombre de matchs du dernier match terminé
+  ayant une source de score connue (`football-data.org`, `football-data-uk`,
+  `openfootball-world`, `openligadb`, `thesportsdb`, `api-football`, `ESPN`,
+  `statsbomb`, `11footy`). Elle ne remplace jamais une source déjà enregistrée
+  et laisse vide une source inconnue (par exemple `the-odds-api`). Pour une
+  compétition qui a des matchs terminés mais aucune source fiable, le Centre
+  de diagnostic affiche « Dernier score : source inconnue » au lieu de
+  « aucun depuis la mise en place ».
+- Tests : `tests/Feature/ScoreSourceDiagnosticTest.php` et assertions ajoutées
+  dans `SyncLiveScoresFallbackTest` (reprise initiale, source inconnue laissée
+  vide, source existante conservée). `php vendor/bin/phpunit
+  tests/Feature/ScoreSourceDiagnosticTest.php
+  tests/Feature/SyncLiveScoresFallbackTest.php` : 5 tests, 51 assertions, OK.
+- Doublons restants fusionnés : 11 équipes (47 rencontres, 318 prédictions
+  déplacées), listées dans `RESIDUAL_TEAM_MAP` de
+  `oracle:merge-duplicate-teams`. Exemples : Nijmegen et NEC Nijmegen → NEC,
+  For Sittard → Fortuna Sittard, Sp Lisbon et Sporting CP → Sporting Clube de
+  Portugal, Sp Braga et Sporting Braga → Sporting Clube de Braga, SL Benfica →
+  Sport Lisboa e Benfica, GD Estoril → GD Estoril Praia, Vitesse → SBV
+  Vitesse, Hertha BSC → Hertha Berlin. Après fusion : 984 équipes (au lieu de
+  995), zéro rencontre en double depuis le 01/12/2026, et un nouveau
+  `--dry-run` ne propose plus aucune fusion.
+- Tests : `tests/Feature/SyncLiveScoresFallbackTest.php` (repli quand
+  football-data.org échoue, repli pour une compétition hors football-data.org)
+  et `tests/Feature/SyncEspnResultsCommandTest.php`.
+  `SyncEspnResultsCommandTest` inclut un test `--dry-run` : ESPN est appelé,
+  mais aucun match, règlement ou cache n'est écrit.
+  `php vendor/bin/phpunit tests/Feature/SyncEspnResultsCommandTest.php
+  tests/Feature/SyncLiveScoresFallbackTest.php` : 5 tests, 28 assertions, OK.
+
+### Doublons restants et alias d’équipes (21/12/2026)
+
+- Pro League (`OF-BE1`) : 11 équipes abrégées de football-data-uk (saison
+  2026-2027) dupliquaient les clubs openfootball / football-data.org :
+  Club Brugge → Club Brugge KV, Standard → Standard Liège, St Truiden →
+  Sint-Truidense VV, Westerlo → KVC Westerlo, St. Gilloise → Union
+  Saint-Gilloise, Gent → KAA Gent, Charleroi → Sporting Charleroi, Waregem →
+  SV Zulte Waregem, Genk → KRC Genk, Anderlecht → RSC Anderlecht, Antwerp →
+  Royal Antwerp FC.
+- Coupes (`CDR`, `CI`) : 32 équipes créées par les imports openfootball /
+  the-odds-api face à des clubs déjà suivis en championnat (AD Ceuta FC,
+  SD Eibar, Sporting Gijón, Real Sociedad, CD Alavés, Real Valladolid, Real
+  Zaragoza, Racing Santander, SD Huesca, RC Celta, UD Almería, Real Oviedo,
+  RCD Mallorca, Carrarese, Mantova, Padova, Reggiana, Bari, Hellas Verona,
+  Spezia, Bologna FC, Lazio Roma, CD Leonesa, Granada CF, Delfino Pescara,
+  Ascoli, Vicenza, Benevento, et les libellés `[awarded]` de Granada,
+  Brescia, Spezia et Monopoli). Les clubs distincts (Ceuta 6 de Junio,
+  CD Ibiza, UD Ibiza, UD Logroñés, SD Logroñés, Xerez CD, Xerez DFC,
+  Chievo Verona) restent séparés ; `Trapani Calcio [awarded]` n’a pas
+  d’autre équipe Trapani à rejoindre.
+- Fusion réelle via `oracle:merge-duplicate-teams` : 43 équipes absorbées,
+  154 statistiques d’équipe et 43 alias déplacés, 0 rencontre fusionnée
+  (aucune affiche en double), 0 prédiction déplacée. Base : 941 équipes,
+  1 279 alias. Un nouveau `--dry-run` ne propose plus aucune fusion.
+- Alias d’équipes : 1 279 alias, 0 orphelin, 0 collision de nom normalisé
+  entre équipes, 125 alias `auto_resolver_normalized` non validés (variantes
+  normalisées sans conflit). Un seul recoupement de libellé : l’alias
+  `Strasbourg` (the-odds-api) pointe vers RC Strasbourg Alsace, alors que
+  l’équipe amateur Strasbourg Koenigshoffen (#1003) a `short_name`
+  « Strasbourg ». 8 alias malformés contiennent une heure de coup d’envoi
+  (ex. `"20:00 Manchester United"`, `"16:30 Nottingham Forest"`), dont 7 non
+  validés et 1 validé (`12:30 Milton Keynes Dons`) ; ils n’ont pas été
+  supprimés.
+- Nettoyage des alias (21/12/2026) : les 7 alias non validés avec une heure
+  de coup d’envoi ont été supprimés (`19:45 Wycombe Wanderers`,
+  `20:00 Manchester United`, `20:00 Brighton & Hove Albion`,
+  `16:30 Manchester United`, `19:30 Nottingham Forest`,
+  `17:15 Brighton & Hove Albion`, `16:30 Nottingham Forest`). L’alias validé
+  `12:30 Milton Keynes Dons` est renommé `Milton Keynes Dons` et son doublon
+  non validé est retiré. Le `short_name` de Strasbourg Koenigshoffen (#1003)
+  devient `Strasbourg Koenigshoffen` : il ne recoupe plus l’alias
+  `Strasbourg` de RC Strasbourg Alsace. Base : 1 271 alias, aucun alias avec
+  une heure de coup d’envoi.
+- Prévention (21/12/2026) : le modèle `TeamAlias` retire maintenant toute
+  heure de coup d’envoi (`12:30`, `20h45`) avant l’écriture, quel que soit le
+  code qui crée l’alias (import, résolution automatique, The Odds API, saisie
+  manuelle). Un alias qui n’est qu’une heure n’est pas enregistré, et le
+  formulaire d’ajout d’alias refuse ce cas avec un message. Test :
+  `php vendor/bin/phpunit tests/Feature/TeamAliasKickoffGuardsTest.php`.
+  Le nettoyage ne sera donc plus à refaire.
+- Imports (21/12/2026) : l’heure est aussi retirée en amont, avant la
+  recherche d’équipe. `FootballDataService::resolveTeam()` et
+  `findKnownTeam()` nettoient le nom fournisseur, et
+  `TheOddsApiService::rememberAlias()` nettoie le nom externe. Un import qui
+  reçoit `12:30 Milton Keynes Dons` retrouve donc l’équipe et l’alias
+  `Milton Keynes Dons` au lieu de créer une équipe ou un alias avec l’heure.
+  Test ajouté : `test_import_resolution_creates_no_team_nor_alias_with_a_kickoff_time`.
+
+### Constructeur de coupon : fin des erreurs 500 (21/12/2026)
+
+- Cause : les jours chargés, `CouponBuilderController::findBestCoupon()`
+  dépassait les 30 s de PHP-FPM (`Maximum execution time of 30 seconds
+  exceeded` dans `laravel.log` les 18/12 à 23:34 et 20/12 vers 12:04). Le tri
+  `usort` et le hachage SHA-256 étaient recalculés pour chaque transition.
+- Correction : options préconverties, dédoublonnage par clé de sélections,
+  insertion triée dans un faisceau de 8, masque entier des groupes de
+  marchés, et élagage par bornes de suffisance (cote restante possible).
+- Mesure sur un pire cas simulé de 20 matchs × 16 options (cible 30, 10
+  matchs) : environ 9,8 s au lieu de plus de 30 s. Un jour réel à 12 matchs ×
+  16 options prend environ 0,9 s.
+- Test : `test_a_busy_day_with_many_matches_returns_a_valid_coupon` dans
+  `tests/Feature/CouponBuilderControllerTest.php`.
+
 ### Limites
 
 - La Taça de Portugal n’a pas de cotes bookmaker dans The Odds API
@@ -768,12 +998,171 @@ Montante refusait à juste titre d’inventer un prix.
   ai-service/tests/test_api_auth.py` : 28 tests OK (promotion, rejet,
   validation walk-forward).
 
+## Marchés BTTS, classement et rattrapage des résultats (20/12/2026)
+
+Constat sur les pronostics publiés : le BTTS n’apparaissait presque plus
+(7 pronostics sur la période mesurée), « Plus de 1,5 but » dominait une grande
+partie des cartes, 85 rencontres déjà jouées restaient `SCHEDULED` et les cotes
+ne couvraient que les championnats présents dans `fixtures.csv`.
+
+### Marchés publiés : BTTS et « Plus de 1,5 but »
+
+- `ai-service/app/core/selection_engine.py` : le classement par catégorie
+  déduplique désormais par `market_id` et non par famille. Le BTTS et les totaux
+  de buts partagent la famille `goals` ; le BTTS était donc éliminé dès qu’un
+  total était retenu.
+- `ai-service/app/main.py` : la limite par catégorie passe de 6 à 8 sélections
+  pour que le BTTS reste visible dans « équilibré ».
+- `app/Services/Prediction/PredictionRevisionService.php` :
+  - alternance déterministe du marché principal (BTTS, totaux, buts par équipe,
+    double chance, 1N2) selon l’identifiant du match ; le marché tournant n’est
+    retenu que s’il est réellement présentable ;
+  - « Plus de 1,5 but » n’est plus choisi par défaut : il est classé en repli
+    derrière les autres marchés complets et reçoit une pénalité de score ;
+  - si les catégories ne contiennent que des marchés de période (matchs à
+    faible historique), un repli choisit un marché complet (1N2, BTTS, total,
+    buts par équipe…) avant de publier un marché de période ;
+  - le marché tournant (par exemple le BTTS) est aussi cherché dans le calcul
+    complet quand il est absent du top 8 des catégories : le repli ne se
+    limitait pas au premier candidat de catégorie.
+- Vérification sur 30 pronostics régénérés : totaux 8 (dont 3 « Plus de 1,5 »),
+  double chance 8, 1N2 6, buts par équipe 4, BTTS 2, autres 2. Le BTTS réapparaît
+  et « Plus de 1,5 » ne domine plus.
+- Échantillon large du 20/12/2026 (160 pronostics régénérés, 12 championnats :
+  PL, PD, SA, BL1, BL2, ELC, EL1, EL2, SB, FL2, OF-PT1, OF-NL1, CDF) :
+  double chance 54, totaux 43, buts par équipe 34, BTTS 14, 1N2/1x2 10, autres 5.
+  Aucun marché de période publié (0 `sh_total_goals`, 0 mi-temps). Avant le
+  correctif du repli, le même échantillon ne publiait que 5 BTTS.
+
+### Classement de championnat dans le modèle
+
+- `ai-service/app/schemas.py` : `PredictRequest` accepte `home_rank`,
+  `away_rank` et `league_size` (optionnels).
+- `ai-service/app/main.py` : `apply_standings_prior()` déplace légèrement les
+  buts attendus selon l’écart de classement, avec un effet borné à ±20 % et
+  avant la projection Dixon-Coles. Le warning `standings_prior_applied` trace
+  chaque utilisation.
+- Vérification du rattrapage : après import Football-Data.co.uk, il ne restait
+  plus que 9 matchs `SCHEDULED` sur 14–18/12 (contre plus de 80 avant). Les
+  matchs du 19/12 (PL, BL1, PD, SA, ELC, EFLC…) restent en attente de
+  publication par football-data.org/ESPN ; les passages automatiques de 06:10
+  et 22:30 les traiteront dès que les sources seront à jour. Les coupons
+  Montante perdus sont clôturés immédiatement (`montante_tickets` : 5 `LOST`,
+  2 `WON`, 4 `PENDING`).
+- `app/Console/Commands/GeneratePredictionsCommand.php` : calcule le classement
+  avec les seuls matchs terminés avant la rencontre (victoire 3 points, nul 1),
+  met le résultat en cache par championnat/saison et transmet les trois champs
+  au service Python. Un écart premier/dernier pèse donc sur les buts attendus,
+  sans remplacer l’historique des équipes. Les coupes de plus de 30 clubs sont
+  exclues de ce prior (un classement de coupe n’a pas de sens et dépassait la
+  borne `league_size ≤ 60`, ce qui provoquait des HTTP 422).
+- Les cotes bookmaker restent transmises via `market_probabilities` ; quand
+  `fixtures.csv` ou The Odds API fournit un prix, le blend marché s’applique.
+
+### Mise à jour des résultats et des coupons
+
+- `app/Console/Commands/SyncLiveScoresCommand.php` : option `--days-back`
+  (1 à 14 jours, défaut 1). Le passage toutes les minutes reste léger ; un
+  second passage quotidien à 06:10 utilise `--days-back=7` pour rattraper les
+  scores manqués.
+- `routes/console.php` :
+  - import Football-Data.co.uk supplémentaire à 06:20 (Europe/London) pour
+    passer les matchs de la veille à `FINISHED` ;
+  - import ESPN des coupes supplémentaire à 22:30 (Africa/Douala) ;
+  - The Odds API ciblé sur la Coupe de France et l’EFL Cup tous les deux jours
+    (`--targeted-event-markets`, budget 10 événements, horizon 36 h), en plus
+    du passage hebdomadaire du lundi.
+- `app/Services/Prediction/PredictionSettlementService.php` : le règlement
+  automatique ne retraite plus tous les matchs terminés à chaque passage
+  (593 matchs et 34 000 évaluations recalculés toutes les minutes, ce qui
+  bloquait la commande live). Il ne traite que les pronostics avec marché
+  publié et sans évaluation `market_key = published`, puis s’arrête.
+- `app/Services/FootballData/FootballDataService.php` : un match revu par le
+  live sans changement de statut, de score, d’équipes ou de date ne recalcule
+  plus tout son score de qualité ; seules les mises à jour réelles le font.
+  Un passage `--days-back=2` réel a importé 37 matchs en environ 23 s, sans
+  processus bloqué (les anciens passages lancés avant le correctif avaient
+  laissé quatre processus concurrents).
+- `app/Services/Montante/MontanteTicketService.php` : un coupon Montante est
+  déclaré `LOST` dès qu’une jambe est perdue, sans attendre les autres matchs.
+
+### Cotes : sources gratuites
+
+- `football-data.co.uk` (déjà intégré) reste la source gratuite sans clé :
+  `fixtures.csv` fournit les cotes 1N2 et Plus/Moins 2,5 des matchs à venir,
+  relevées le vendredi et le mardi. Il ne couvre pas les coupes comme la CDF
+  ou l’EFL Cup.
+- La Coupe de France et l’EFL Cup utilisent le relevé ciblé The Odds API
+  (plan gratuit, quota limité). Le garde-fou de crédits reste actif. Un relevé
+  réel du 20/12 a rapproché 7 matchs et enregistré 49 snapshots de cotes.
+- Source gratuite optionnelle branchée : Bzzoiro Sports Data
+  (`https://sports.bzzoiro.com/docs/football/`, API v2, en-tête
+  `Authorization: Token VOTRE_CLE`). Voir la section « Cotes Bzzoiro
+  (optionnel) » ci-dessous et `docs/data-sources.md`. Sans clé, aucun appel et
+  aucune cote inventée.
+
+### Cotes Bzzoiro (optionnel)
+
+Bzzoiro Sports Data est branché comme source de cotes optionnelle. Une clé
+dans `.env` suffit à l’activer ; sans clé, la commande n’effectue aucun appel
+HTTP et n’écrit aucune cote (aucun prix n’est inventé).
+
+- `config/services.php` : bloc `bzzoiro` (`enabled`, `api_key`, `base_url`,
+  `timeout`, `days_ahead`, `max_events`, `max_pages`).
+- `app/Services/Odds/BzzoiroOddsService.php` : lit `/events/` (matchs à venir)
+  et `/odds/?event_id=…&is_live=false` (lignes pré-match uniquement). Convertit
+  les marchés réels : 1N2, totaux (`over_under_15/25/35`), BTTS, double chance
+  et handicap asiatique (ligne ramenée côté équipe). Les lignes `is_live` et
+  les marchés hors périmètre sont ignorés. Les snapshots portent
+  `source = bzzoiro` et le bookmaker `bzzoiro_consensus` sur la clé gratuite.
+- `app/Console/Commands/SyncBzzoiroOddsCommand.php` :
+  `php artisan oracle:sync-bzzoiro-odds --date-from=YYYY-MM-DD
+  --date-to=YYYY-MM-DD --dry-run`. Si `BZZOIRO_API_KEY` est absente, la
+  commande affiche un avertissement et s’arrête sans appel réseau.
+- `routes/console.php` : passage quotidien à 12:10 (Africa/Douala), suivi de la
+  régénération des pronostics, uniquement si la clé est présente et
+  `BZZOIRO_ENABLED=true`. Journal : `storage/logs/oracle-bzzoiro.log`.
+- `oracle:check-providers` teste le domaine `sports.bzzoiro.com` et Réglages
+  affiche l’état « Non configuré · aucune cote importée » sans clé.
+
+Variables à mettre dans `.env` (voir `.env.example`) :
+
+~~~dotenv
+BZZOIRO_ENABLED=true
+BZZOIRO_API_KEY=votre-cle-gratuite
+BZZOIRO_BASE_URL=https://sports.bzzoiro.com/api/v2
+BZZOIRO_DAYS_AHEAD=7
+BZZOIRO_MAX_EVENTS=100
+BZZOIRO_TIMEOUT=20
+~~~
+
+Limites : la clé gratuite renvoie le prix consensus (pas le détail par
+bookmaker), l’API accepte 7 500 requêtes par jour et se met à jour environ
+toutes les 15 min. Le rapprochement se fait par noms d’équipes et écart
+horaire (±24 h) ; un match non rapproché reste sans cote. Tests :
+`tests/Feature/BzzoiroOddsTest.php` (clé absente sans appel, source désactivée,
+import réel simulé, match sans cotes laissé vide).
+
+### Tests
+
+- `pytest -q` dans `ai-service` : 136 tests réussis (dont BTTS et totaux dans
+  la même famille, et prior de classement borné).
+- `php vendor/bin/phpunit tests/Unit/PredictionRevisionServiceTest.php
+  tests/Feature/MontanteTicketTest.php` : 25 tests, 125 assertions, OK.
+- `php vendor/bin/phpunit tests/Feature/FootballDataSyncTest.php
+  tests/Feature/MarketSettlementTest.php` : 9 tests, 39 assertions, OK.
+- `php vendor/bin/phpunit tests/Feature/BzzoiroOddsTest.php
+  tests/Feature/TheOddsApiSyncTest.php` : 15 tests, 72 assertions, OK.
+- Service Python redémarré ; 30 pronostics réels régénérés pour vérifier le
+  classement (`standings_prior_applied`) et la répartition des marchés, puis
+  160 pronostics sur 12 championnats après correction du repli BTTS.
+
 ## Direction visuelle « Carnet de match » (déc. 2026)
 
 - Pages d’accueil (`dashboard`), Matchs (`matches.index`), Résultats (`results`), Montante (`montante.index`), Créer un coupon (`coupon-builder.index`), Mon coupon (`coupon.index`) et Réglages (`settings.index`) partagent le même cadre : en-tête et navigation vert forêt, papier chaud, typographie Archivo pour les titres et chiffres, Newsreader pour les textes. Les variables et le cadre commun sont dans `resources/css/home.css` (actifs via `body.matchday`).
 - La page Matchs utilise `resources/css/matches.css` : registre éditorial des rencontres (heure, équipe, statut/score, 1N2, score probable, qualité, actions), onglets de période, filtres et pagination. Les fonctions existantes sont conservées : filtres, onglets, ajout au coupon, modale d’analyse et rafraîchissement live toutes les 30 s.
 - La page Résultats (`results` route) utilise `resources/css/results.css` : masthead éditorial, filtres date/ligue, bande vert forêt pour l’historique des gros combinés (statistiques et tables dépliables), registre des résultats avec score et verdict, pagination. Les fonctions existantes sont conservées : filtres, verdicts de règlement, rejeu, gros combinés et rafraîchissement toutes les 60 s.
-- La page Montante (`montante.index`) utilise `resources/css/montante.css` : masthead éditorial, onglets Aujourd’hui/Demain, encarts d’avertissement (sélections hors pronostic publié, palier élargi/repli), bande vert forêt pour le coupon (sélections numérotées, bouton « Régénérer le coupon »), historique des coupons avec verdicts, tableaux calibrage et performance. Les fonctions existantes sont conservées : onglets de journée, régénération sécurisée par jeton, historique réglé et mesure par palier.
+- La page Montante (`montante.index`) utilise `resources/css/montante.css` : masthead éditorial, onglets Aujourd’hui/Demain, encarts d’avertissement (palier élargi/repli), bande vert forêt pour le coupon (sélections numérotées, bouton « Régénérer le coupon »), historique des coupons avec verdicts, tableaux calibrage et performance. Les fonctions existantes sont conservées : onglets de journée, régénération sécurisée par jeton, historique réglé et mesure par palier.
 - La page Créer un coupon (`coupon-builder.index`) et Mon coupon (`coupon.index`) utilisent `resources/css/coupon.css` : masthead éditorial, formulaire de recherche, coupon proposé sur bande vert forêt (sélections, probabilité et cote), états sans résultat/variantes épuisées, état vide, résumé du coupon personnel et confirmation de suppression. Les fonctions existantes sont conservées : génération/régénération sécurisée, formulaire de recherche et gestion du coupon local (ajout, suppression, vidage). Le dialogue de confirmation est rendu via `@stack('modals')`.
 - La page Réglages (`settings.index`) utilise `resources/css/settings.css` : masthead, cartes d’état des services, alertes The Odds API et API-Football, fournisseurs, options avancées et journal d’audit dépliables. Les fonctions existantes sont conservées : vérification d’intégrité, enregistrement des paramètres et accès aux données et alias.
 - La modale d’analyse des matchs (`partials/match-modal`) est rendue via `@stack('modals')` hors de `main` : elle couvre tout l’écran, passe au-dessus de l’en-tête et son corps défile dans la carte (`max-h 92vh`) sur bureau et mobile.

@@ -806,21 +806,27 @@ class TheOddsApiService
         ]);
     }
 
-    private function findMatch(string $home, string $away, Carbon $commence, string $leagueCode): ?FootballMatch
+    /**
+     * Retrouve la rencontre interne correspondant à une affiche externe.
+     * `$leagueCode` null autorise une recherche tous championnats confondus
+     * (utilisé par la source Bzzoiro, qui ne partage pas les codes de ligue).
+     */
+    public function findMatch(string $home, string $away, Carbon $commence, ?string $leagueCode = null, string $source = 'the-odds-api'): ?FootballMatch
     {
         $matches = FootballMatch::with(['homeTeam.aliases', 'awayTeam.aliases', 'league'])
-            ->whereHas('league', fn ($query) => $query->where('code', $leagueCode))
+            ->when($leagueCode !== null, fn ($query) => $query->whereHas('league', fn ($query) => $query->where('code', $leagueCode)))
             ->whereBetween('match_date_utc', [$commence->copy()->subHours(24), $commence->copy()->addHours(24)])
             ->get();
 
-        $matched = $matches->first(function (FootballMatch $match) use ($home, $away, $leagueCode): bool {
-            return $this->matchesTeam($match->homeTeam, $home, $leagueCode)
-                && $this->matchesTeam($match->awayTeam, $away, $leagueCode);
-        });
+        $matched = $matches
+            ->filter(fn (FootballMatch $match): bool => $this->matchesTeam($match->homeTeam, $home, $leagueCode)
+                && $this->matchesTeam($match->awayTeam, $away, $leagueCode))
+            ->sortBy(fn (FootballMatch $match): int => abs($match->match_date_utc->getTimestamp() - $commence->getTimestamp()))
+            ->first();
 
         if ($matched) {
-            $this->rememberAlias($matched->homeTeam, $home);
-            $this->rememberAlias($matched->awayTeam, $away);
+            $this->rememberAlias($matched->homeTeam, $home, $source);
+            $this->rememberAlias($matched->awayTeam, $away, $source);
         }
 
         return $matched;
@@ -831,8 +837,12 @@ class TheOddsApiService
      * Une correspondance approximative ne doit jamais devenir une vérité
      * persistante : elle figerait une erreur sur le mauvais match.
      */
-    private function rememberAlias(?Team $team, string $externalName): void
+    private function rememberAlias(?Team $team, string $externalName, string $source = 'the-odds-api'): void
     {
+        // L'heure de coup d'envoi n'appartient pas au nom de l'équipe :
+        // « 12:30 Milton Keynes Dons » donne l'alias « Milton Keynes Dons ».
+        $externalName = TeamAlias::stripKickoffTime($externalName);
+
         if (! $team || $externalName === '') {
             return;
         }
@@ -855,7 +865,7 @@ class TheOddsApiService
 
         TeamAlias::firstOrCreate(
             ['team_id' => $team->id, 'alias' => $externalName],
-            ['source' => 'the-odds-api', 'confidence' => 0.95, 'is_validated' => true]
+            ['source' => $source, 'confidence' => 0.95, 'is_validated' => true]
         );
     }
 

@@ -84,6 +84,40 @@
             </details>
         </section>
 
+        <section class="st-section st-providers" aria-labelledby="score-sources-title">
+            <details open>
+                <summary>
+                    <span><span class="hm-kicker">Scores</span> <span id="score-sources-title">Source des derniers scores par compétition</span></span>
+                </summary>
+                <div class="st-provider-list">
+                    @forelse($scoreSources as $source)
+                        <div class="st-provider-row">
+                            <div>
+                                <strong>{{ $source['name'] }}</strong>
+                                <small>({{ $source['code'] }})</small>
+                                <div class="st-status-meta">
+                                    @if($source['last_source'])
+                                        Dernier score : {{ $source['last_source'] }}@if($source['last_count'] > 1) ({{ $source['last_count'] }} matchs)@endif
+                                        @if($source['last_at']) · {{ $source['last_at']->timezone('Africa/Douala')->format('d/m/Y H:i') }}@endif
+                                    @elseif($source['has_finished_matches'])
+                                        Dernier score : source inconnue
+                                    @else
+                                        Dernier score : aucun depuis la mise en place
+                                    @endif
+                                    · Source principale : {{ $source['primary_label'] }}
+                                </div>
+                            </div>
+                            <span class="st-badge {{ $source['fallback_active'] ? 'is-warn' : ($source['espn_configured'] ? 'is-ok' : '') }}">
+                                Repli ESPN : {{ $source['fallback_label'] }}
+                            </span>
+                        </div>
+                    @empty
+                        <p class="st-audit-empty">Aucune compétition suivie pour les scores.</p>
+                    @endforelse
+                </div>
+            </details>
+        </section>
+
         <section class="st-section">
             <details>
                 <summary>

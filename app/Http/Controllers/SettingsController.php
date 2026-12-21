@@ -6,6 +6,7 @@ use App\Models\AppSetting;
 use App\Models\AuditEvent;
 use App\Models\PredictionHashChain;
 use App\Services\FootballData\ApiFootballService;
+use App\Services\FootballData\ScoreSourceStatusService;
 use App\Services\Integrity\HashChainService;
 use App\Services\Prediction\PredictionClient;
 use Illuminate\Http\Request;
@@ -56,6 +57,13 @@ class SettingsController extends Controller
                     ? 'Alerte : dernière synchronisation en échec'
                     : (!empty(config('services.the_odds_api.api_key')) ? 'Actif · snapshots conservés' : 'Non configuré'),
             ],
+            'bzzoiro' => [
+                'name' => 'Bzzoiro (cotes optionnelles)',
+                'configured' => !empty(config('services.bzzoiro.api_key')),
+                'status' => !empty(config('services.bzzoiro.api_key'))
+                    ? ((bool) config('services.bzzoiro.enabled', true) ? 'Actif · cotes consensus' : 'Désactivé dans .env')
+                    : 'Non configuré · aucune cote importée',
+            ],
             'api_football' => [
                 'name' => 'API-Football',
                 'configured' => !empty(config('services.api_football.api_key')),
@@ -73,6 +81,9 @@ class SettingsController extends Controller
             ],
         ];
 
+        // Source des derniers scores par compétition et état du repli ESPN.
+        $scoreSources = app(ScoreSourceStatusService::class)->diagnostics();
+
         // Audit Trail (CDC 16.1 & 15.8)
         $auditLogs = AuditEvent::orderBy('occurred_at_utc', 'desc')->take(10)->get();
 
@@ -84,6 +95,7 @@ class SettingsController extends Controller
             'oddsApiAlert',
             'apiFootballPause',
             'providers',
+            'scoreSources',
             'auditLogs'
         ));
     }
