@@ -5,13 +5,15 @@ Le prédicteur de production combine quatre sources avec des constantes figées 
     0.65 * Dixon-Coles (spécialistes mélangés à 45 %)
   + 0.25 * Elo
   + 0.10 * forme
-  puis 25 % de marché (60 % si historique mince)
+  puis le marché (100 % pour PD, 25 % par défaut, 60 % si historique mince)
 
 Aucune de ces valeurs n'a été mesurée : le payload d'entraînement ne contient
 pas de cotes historiques. Ce script les remplace par un choix mesuré :
 
 * mêmes fenêtres expansives que `backtest_walkforward.py` : un modèle n'est
   entraîné que sur des matchs strictement antérieurs ;
+* tous les matchs d'une même journée sont prédits avant l'ajout de leurs
+  résultats à l'historique ;
 * les poids sont choisis sur la fenêtre de validation, jamais sur le test ;
 * le test est noté une seule fois, avec le test de Diebold-Mariano contre les
   constantes de production ;
@@ -58,6 +60,12 @@ from app.core.dixon_coles import (
     reconcile_score_matrices,
 )
 from app.core.elo import EloEngine
+from app.core.market_weight import (
+    DEFAULT_MARKET_WEIGHT,
+    MARKET_WEIGHT_BY_COMPETITION,
+    SPARSE_MARKET_WEIGHT,
+    market_weight_for,
+)
 from app.core.market_specialists import MarketSpecialists
 from app.core.metrics import diebold_mariano_test
 from app.core.poisson_regressor import DixonColesModel
@@ -68,8 +76,8 @@ from scripts.backtest_walkforward import BacktestMatch, load_dataset, to_trainin
 PRODUCTION_BLEND = {"structural": 0.65, "elo": 0.25, "form": 0.10}
 PRODUCTION_SPECIALIST_WEIGHT = 0.45
 PRODUCTION_RECONCILIATION = {"outcome": 0.15, "goals": 0.15, "btts": 0.10, "exact_score": 0.05}
-PRODUCTION_MARKET_WEIGHT = 0.25
-PRODUCTION_SPARSE_MARKET_WEIGHT = 0.60
+PRODUCTION_MARKET_WEIGHT = DEFAULT_MARKET_WEIGHT
+PRODUCTION_SPARSE_MARKET_WEIGHT = SPARSE_MARKET_WEIGHT
 PRODUCTION_DC = {"xi": 0.0019, "l2_reg": 0.01, "rho": -0.04}
 OUTCOME_INDEX = {"HOME": 0, "DRAW": 1, "AWAY": 2}
 
@@ -172,61 +180,85 @@ def build_blend_rows(
     min_train: int,
     refit_every: int,
 ) -> List[BlendRow]:
-    """Une ligne par match prédit, uniquement avec l'historique antérieur."""
+    """Prédit chaque journée avant d'ajouter ses résultats à l'historique."""
     engine = EloEngine(k_factor=ELO_K_FACTOR, default_home_adv=ELO_HOME_ADVANTAGE, default_elo=ELO_DEFAULT)
     ratings: Dict[str, float] = {}
     form: Dict[str, List[float]] = {}
     model: Optional[DixonColesModel] = None
     specialists: Optional[MarketSpecialists] = None
     rows: List[BlendRow] = []
+    next_refit_index = min_train
 
-    for index in range(len(matches)):
-        match = matches[index]
-        if index >= min_train and (model is None or (index - min_train) % refit_every == 0):
-            history = matches[:index]
+    start = 0
+    while start < len(matches):
+        end = start + 1
+        while end < len(matches) and matches[end].match_date == matches[start].match_date:
+            end += 1
+
+        match_date = matches[start].match_date
+        if start >= min_train and (model is None or start >= next_refit_index):
+            history = matches[:start]
             candidate = DixonColesModel(**PRODUCTION_DC)
             try:
-                candidate.fit(to_training_rows(history, match.match_date))
+                candidate.fit(to_training_rows(history, match_date))
                 fitted_specialists = MarketSpecialists()
-                fitted_specialists.fit(to_training_rows(history, match.match_date))
+                fitted_specialists.fit(to_training_rows(history, match_date))
             except (RuntimeError, ValueError, FloatingPointError):
                 candidate = None
                 fitted_specialists = None
             if candidate is not None and fitted_specialists is not None:
                 model, specialists = candidate, fitted_specialists
+            next_refit_index = start + refit_every
 
-        if index >= min_train and model is not None and specialists is not None:
-            lambda_home, lambda_away, _ = model.predict_lambdas(
-                match.home_team, match.away_team, competition=match.competition
-            )
-            base_matrix, _, _ = compute_score_matrix(lambda_home, lambda_away, model.rho)
-            specialist_matrices = specialists.predict(base_matrix, match.home_team, match.away_team)
-            reconciled = reconcile_score_matrices(base_matrix, specialist_matrices, PRODUCTION_RECONCILIATION)
+        if start >= min_train and model is not None and specialists is not None:
             counts = model.team_match_counts
-            rows.append(
-                BlendRow(
-                    index=index,
-                    match_date=match.match_date,
-                    competition=match.competition,
-                    outcome=outcome_label(match),
-                    structural=one_x_two(base_matrix),
-                    specialist=one_x_two(0.55 * base_matrix + 0.45 * reconciled),
-                    elo=elo_row(ratings, match, engine),
-                    form=form_row(form, match),
-                    market=(
-                        np.asarray(match.market_probabilities, dtype=float)
-                        if match.market_probabilities is not None
-                        else None
-                    ),
-                    sparse=(
-                        counts.get(match.home_team, 0) < 5 or counts.get(match.away_team, 0) < 5
-                    ),
+            for index in range(start, end):
+                match = matches[index]
+                lambda_home, lambda_away, _ = model.predict_lambdas(
+                    match.home_team, match.away_team, competition=match.competition
                 )
-            )
+                base_matrix, _, _ = compute_score_matrix(lambda_home, lambda_away, model.rho)
+                specialist_matrices = specialists.predict(base_matrix, match.home_team, match.away_team)
+                reconciled = reconcile_score_matrices(
+                    base_matrix, specialist_matrices, PRODUCTION_RECONCILIATION
+                )
+                rows.append(
+                    BlendRow(
+                        index=index,
+                        match_date=match.match_date,
+                        competition=match.competition,
+                        outcome=outcome_label(match),
+                        structural=one_x_two(base_matrix),
+                        specialist=one_x_two(0.55 * base_matrix + 0.45 * reconciled),
+                        elo=elo_row(ratings, match, engine),
+                        form=form_row(form, match),
+                        market=(
+                            np.asarray(match.market_probabilities, dtype=float)
+                            if match.market_probabilities is not None
+                            else None
+                        ),
+                        sparse=(
+                            counts.get(match.home_team, 0) < 5
+                            or counts.get(match.away_team, 0) < 5
+                        ),
+                    )
+                )
 
-        update_elo_and_form(ratings, form, match, engine)
+        for index in range(start, end):
+            update_elo_and_form(ratings, form, matches[index], engine)
+        start = end
 
     return rows
+
+
+def date_boundary_index(matches: Sequence[BacktestMatch], target_index: int) -> int:
+    """Snap a split index backward so a kickoff date is never split in two."""
+    while (
+        0 < target_index < len(matches)
+        and matches[target_index].match_date == matches[target_index - 1].match_date
+    ):
+        target_index -= 1
+    return target_index
 
 
 def outcome_label(match: BacktestMatch) -> str:
@@ -285,7 +317,7 @@ def production_losses(rows: Sequence[BlendRow], available_only: bool = True) -> 
     for row in rows:
         market_weight = 0.0
         if row.market is not None:
-            market_weight = PRODUCTION_SPARSE_MARKET_WEIGHT if row.sparse else PRODUCTION_MARKET_WEIGHT
+            market_weight = market_weight_for(row.competition, row.sparse)
         if row.market is None and available_only:
             continue
         probability = _published_probability(
@@ -306,7 +338,7 @@ def production_score(rows: Sequence[BlendRow]) -> Dict[str, object]:
     return {
         "sample_size": len(losses),
         "log_loss": round(float(np.mean(losses)), 6),
-        "rule": "60 % de marché si une équipe a moins de 5 matchs, sinon 25 %",
+        "rule": "PD: 100 %; sinon 25 % (60 % si historique mince)",
         "per_match_log_losses": [round(float(value), 6) for value in losses],
     }
 
@@ -456,12 +488,16 @@ def run_blend(args: argparse.Namespace, matches: Sequence[BacktestMatch]) -> Dic
         raise RuntimeError(
             "Moins de 100 matchs ont une cote 1N2 complète : le réglage des poids est impossible."
         )
+    market_with_xg = [
+        match for match in with_market if match.home_xg is not None and match.away_xg is not None
+    ]
 
     min_train = max(30, min(int(args.min_train), len(matches) - 20))
     validation_end = min(
         len(matches) - 10,
         min_train + max(10, int(round((len(matches) - min_train) * float(args.validation_share)))),
     )
+    validation_end = date_boundary_index(matches, validation_end)
 
     all_rows = build_blend_rows(matches, min_train, int(args.refit_every))
     validation_rows = [row for row in all_rows if row.index < validation_end]
@@ -486,6 +522,7 @@ def run_blend(args: argparse.Namespace, matches: Sequence[BacktestMatch]) -> Dic
             "form": PRODUCTION_BLEND["form"],
             "specialist": PRODUCTION_SPECIALIST_WEIGHT,
             "market": PRODUCTION_MARKET_WEIGHT,
+            "market_by_competition": MARKET_WEIGHT_BY_COMPETITION,
         },
         "sparse_market_weight": PRODUCTION_SPARSE_MARKET_WEIGHT,
         **production_score(test_rows),
@@ -555,14 +592,26 @@ def run_blend(args: argparse.Namespace, matches: Sequence[BacktestMatch]) -> Dic
             "matches_with_market": len(with_market),
             "first_date": matches[0].match_date.isoformat(),
             "last_date": matches[-1].match_date.isoformat(),
+            "market_first_date": with_market[0].match_date.isoformat(),
+            "market_last_date": with_market[-1].match_date.isoformat(),
+            "market_with_xg": len(market_with_xg),
+            "market_odds_kinds": sorted(
+                {match.market_odds_kind for match in with_market if match.market_odds_kind}
+            ),
             "competitions": sorted({match.competition for match in matches}),
         },
         "protocol": {
             "min_train": min_train,
             "validation_matches": len(validation_rows),
             "test_matches": len(test_rows),
+            "validation_start": validation_rows[0].match_date.isoformat() if validation_rows else None,
+            "validation_end": validation_rows[-1].match_date.isoformat() if validation_rows else None,
+            "test_start": test_rows[0].match_date.isoformat() if test_rows else None,
+            "test_end": test_rows[-1].match_date.isoformat() if test_rows else None,
             "refit_every": int(args.refit_every),
             "market_subset_only": True,
+            "same_day_leakage": "prevented: predict each date before applying its results",
+            "calibration": "Optional live Platt calibration is not included in this offline backtest.",
             "specialist_weights": parse_floats(args.specialist_weights),
             "market_weights": parse_floats(args.market_weights),
             "blend_step": float(args.step),
@@ -586,6 +635,7 @@ def run_blend(args: argparse.Namespace, matches: Sequence[BacktestMatch]) -> Dic
             "specialist_weight": PRODUCTION_SPECIALIST_WEIGHT,
             "market_weight": PRODUCTION_MARKET_WEIGHT,
             "sparse_market_weight": PRODUCTION_SPARSE_MARKET_WEIGHT,
+            "market_weight_by_competition": MARKET_WEIGHT_BY_COMPETITION,
         },
     }
 
@@ -787,7 +837,7 @@ def render_markdown(report: Dict[str, object]) -> str:
             "",
             "| Modèle | Log loss | Échantillon |",
             "| --- | --- | --- |",
-            f"| Production (25 %, 60 % si historique mince) | {production['log_loss']} | {production['sample_size']} |",
+            f"| Production (PD 100 %, sinon 25 %, 60 % si historique mince) | {production['log_loss']} | {production['sample_size']} |",
             f"| Poids fixes | {candidate['log_loss']} | {candidate['sample_size']} |",
             "",
             f"Δ log loss : **{report['delta_log_loss']}**.",
@@ -807,8 +857,12 @@ def render_markdown(report: Dict[str, object]) -> str:
             "",
             f"- Matchs : {dataset['matches']} ({dataset['first_date']} → {dataset['last_date']}).",
             f"- Matchs avec cote 1N2 complète : {dataset['matches_with_market']}.",
+            f"- Cotes disponibles : {dataset['market_first_date']} → {dataset['market_last_date']} ; matchs avec cote et xG : {dataset['market_with_xg']}.",
+            f"- Type de cote : {', '.join(dataset['market_odds_kinds']) or 'inconnu'} ; dernière série complète pré-match strictement avant le coup d'envoi.",
             f"- Entraînement initial : {protocol['min_train']} ; validation : {protocol['validation_matches']} ; test : {protocol['test_matches']}.",
+            f"- Validation : {protocol['validation_start']} → {protocol['validation_end']} ; test : {protocol['test_start']} → {protocol['test_end']}.",
             f"- Réentraînement tous les {protocol['refit_every']} matchs, uniquement sur le passé.",
+            "- Chaque journée est prédite avant que ses résultats ne mettent à jour le modèle, Elo ou la forme ; la frontière validation/test respecte aussi les journées.",
             "",
             "## Poids retenus sur la validation",
             "",
@@ -826,7 +880,7 @@ def render_markdown(report: Dict[str, object]) -> str:
             "",
             "| Modèle | Log loss | Échantillon |",
             "| --- | --- | --- |",
-            f"| Constantes de production (25 %, 60 % si historique mince) | {test['production']['log_loss']} | {test['production']['sample_size']} |",
+            f"| Production (PD 100 %, sinon 25 %, 60 % si historique mince) | {test['production']['log_loss']} | {test['production']['sample_size']} |",
             f"| Poids choisis | {test['selected']['log_loss']} | {test['selected']['sample_size']} |",
             "",
             f"Δ log loss (choisi − production) : **{test['delta_log_loss']}**.",
@@ -887,6 +941,7 @@ def render_markdown(report: Dict[str, object]) -> str:
             "",
             "- Seuls les matchs avec une cote 1N2 complète sont notés : sans cote, le poids de marché ne peut pas être comparé.",
             "- Le test reste unique et chronologique ; un gain non significatif doit rester inactif.",
+            "- La calibration Platt optionnelle de l'API n'est pas appliquée ici.",
             "- Le mélange est noté avant la reprojection sur les buts attendus : l'écart attendu est faible, mais non mesuré ici.",
             "",
         ]

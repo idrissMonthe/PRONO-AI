@@ -33,6 +33,33 @@ Le flux The Odds API `soccer_efl_champ` n'est actuellement pas configuré et
 `THE_ODDS_API_ENABLED` reste à `false` ; aucun blend de marché n'est donc
 présenté comme disponible pour ELC.
 
+## Évaluations 1N2 récentes (22/12/2026)
+
+### Cotes pré-match et pipeline complet
+
+- Le benchmark walk-forward porte sur 6 000 matchs, dont 575 avec une cote
+  1N2 pré-match complète (28/10–21/12/2026). Il choisit les poids sur 165
+  cotes de validation et réserve 410 cotes (02–21/12) au holdout.
+- Marché seul : log loss 0,9761 ; production actuelle : 0,9857
+  (Δ −0,0096, p = 0,1435). Le gain n'est pas significatif : **aucun poids
+  n'est modifié**. La validation sélectionne le marché seul, mais le holdout
+  ne justifie pas son activation.
+- Le jeu coté ne contient aucun xG ; la calibration Platt optionnelle était
+  inactive. Les matchs d'une même journée sont prédits avant mise à jour des
+  résultats, Elo ou forme. La référence suit le poids PD à 100 % effectivement
+  servi et les poids standards 25 % / 60 %.
+- Rapport : `docs/backtests/prematch-full-pipeline-2026-12-22.md`.
+
+### Challenger penaltyblog
+
+- Comparaison structurelle hors marché sur 29 131 résultats anglais. Sur le
+  holdout (2 874 matchs couverts), Bivariate Poisson obtient 1,052241 contre
+  1,052230 pour la référence (Δ +0,000011, p = 0,98369) : **non retenu**.
+- Le jeu ne contenant pas de cotes historiques, ce résultat ne mesure pas
+  l'effet du marché; `penaltyblog` n'est pas une dépendance de production.
+- Script : `ai-service/scripts/backtest_penaltyblog.py` ; rapport :
+  `docs/backtests/penaltyblog-challenger.md`.
+
 ## Championnats ajoutés depuis Football-Data.co.uk (déc. 2026)
 
 Quatre divisions ont été ajoutées dans `config/imports.php` :

@@ -13,11 +13,15 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from app.core.elo import EloEngine
+from scripts import tune_blend_weights as tuning
 from scripts.backtest_walkforward import BacktestMatch
 from scripts.tune_blend_weights import (
     BlendRow,
     blend_grid,
+    build_blend_rows,
     build_market_curve,
+    date_boundary_index,
     production_losses,
     search_weights,
 )
@@ -115,6 +119,18 @@ def test_production_reference_uses_60_percent_market_for_sparse_history() -> Non
     assert sparse_loss < normal_loss
 
 
+def test_production_reference_uses_per_competition_market_weight() -> None:
+    row = make_row(
+        0,
+        "HOME",
+        structural=(0.60, 0.20, 0.20),
+        market=(0.90, 0.05, 0.05),
+    )
+    row.competition = "PD"
+
+    assert production_losses([row])[0] == pytest.approx(-np.log(0.90))
+
+
 def test_market_curve_reports_one_loss_per_market_weight() -> None:
     # Le marché donne la bonne issue, le structurel se trompe : la log loss de
     # test doit baisser quand le poids de marché monte.
@@ -147,3 +163,63 @@ def test_production_losses_ignore_rows_without_market() -> None:
 
     assert len(production_losses(rows, available_only=True)) == 1
     assert len(production_losses(rows, available_only=False)) == 2
+
+
+def test_validation_boundary_does_not_split_a_kickoff_date() -> None:
+    matches = [
+        BacktestMatch(date(2026, 1, 1), "A", "B", 1, 0),
+        BacktestMatch(date(2026, 1, 2), "C", "D", 1, 0),
+        BacktestMatch(date(2026, 1, 2), "E", "F", 1, 0),
+        BacktestMatch(date(2026, 1, 2), "G", "H", 1, 0),
+        BacktestMatch(date(2026, 1, 3), "I", "J", 1, 0),
+    ]
+
+    assert date_boundary_index(matches, 3) == 1
+    assert date_boundary_index(matches, 4) == 4
+
+
+def test_blend_predictions_do_not_use_same_day_results(monkeypatch) -> None:
+    fit_histories = []
+
+    class FakeDixonColesModel:
+        def __init__(self, **kwargs):
+            self.rho = kwargs["rho"]
+            self.team_match_counts = {"A": 1, "B": 1, "C": 1, "D": 1}
+
+        def fit(self, rows):
+            fit_histories.append([row.match_date for row in rows])
+
+        def predict_lambdas(self, _home_team, _away_team, **_kwargs):
+            return 1.4, 1.1, self.rho
+
+    class FakeSpecialists:
+        def fit(self, _rows):
+            pass
+
+        def predict(self, _matrix, _home_team, _away_team):
+            return {}
+
+    monkeypatch.setattr(tuning, "DixonColesModel", FakeDixonColesModel)
+    monkeypatch.setattr(tuning, "MarketSpecialists", FakeSpecialists)
+    monkeypatch.setattr(tuning, "to_training_rows", lambda history, _as_of: list(history))
+
+    matches = [
+        BacktestMatch(date(2026, 1, 1), "A", "B", 3, 0),
+        BacktestMatch(date(2026, 1, 2), "A", "C", 0, 3),
+        BacktestMatch(date(2026, 1, 2), "A", "D", 3, 0),
+    ]
+    rows = build_blend_rows(matches, min_train=1, refit_every=1)
+
+    ratings = {}
+    form = {}
+    elo_engine = EloEngine(
+        k_factor=tuning.ELO_K_FACTOR,
+        default_home_adv=tuning.ELO_HOME_ADVANTAGE,
+        default_elo=tuning.ELO_DEFAULT,
+    )
+    tuning.update_elo_and_form(ratings, form, matches[0], elo_engine)
+
+    assert [row.index for row in rows] == [1, 2]
+    np.testing.assert_allclose(rows[1].elo, tuning.elo_row(ratings, matches[2], elo_engine))
+    np.testing.assert_allclose(rows[1].form, tuning.form_row(form, matches[2]))
+    assert fit_histories == [[date(2026, 1, 1)]]
