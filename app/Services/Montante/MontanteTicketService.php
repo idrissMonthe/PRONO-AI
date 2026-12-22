@@ -5,6 +5,7 @@ namespace App\Services\Montante;
 use App\Models\FootballMatch;
 use App\Models\MontanteTicket;
 use App\Services\Parlay\ParlayResultsService;
+use App\Services\Prediction\PredictionRevisionService;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 
@@ -86,7 +87,7 @@ class MontanteTicketService
                 'date_for' => $date->toDateString(),
                 'signature' => $signature,
                 'is_daily' => $isDaily || ! $dailyExists,
-            ]);
+                        ]);
         }
 
         $values['is_daily'] = $existing->is_daily || ($isDaily && ! $dailyExists);
@@ -95,7 +96,12 @@ class MontanteTicketService
         return $existing;
     }
 
-    /** Coupon officiel de la journée, s'il a déjà été proposé. */
+    /**
+     * Coupon officiel de la journée, s'il a déjà été proposé et s'il respecte
+     * les filtres de fiabilité (pick publié, revue validée, marché calibré).
+     * Un ancien coupon enregistré avant ces filtres n'est plus servi : une
+     * nouvelle proposition conforme le remplace.
+     */
     public function dailyFor(Carbon $date): ?MontanteTicket
     {
         return MontanteTicket::query()
@@ -103,7 +109,35 @@ class MontanteTicketService
             ->where('is_daily', true)
             ->where('combined_odds', '>=', MontanteProposalService::MIN_COMBINED_ODDS)
             ->orderByDesc('id')
-            ->first();
+            ->get()
+            ->first(fn (MontanteTicket $ticket): bool => $this->isReliableTicket($ticket));
+    }
+
+    /**
+     * Vérifie que toutes les jambes enregistrées portent les marqueurs de
+     * fiabilité produits par MontanteProposalService.
+     */
+    private function isReliableTicket(MontanteTicket $ticket): bool
+    {
+        $selections = $ticket->selections_json;
+        if (! is_array($selections) || $selections === []) {
+            return false;
+        }
+
+        foreach ($selections as $selection) {
+            if (! is_array($selection)
+                || ($selection['published_pick'] ?? false) !== true
+                || ($selection['market_calibrated'] ?? false) !== true
+                || ! in_array($selection['review_decision'] ?? null, [
+                    PredictionRevisionService::STATUS_VALIDATED,
+                    PredictionRevisionService::STATUS_VALIDATED_LOCAL,
+                ], true)
+                || strtolower(trim((string) ($selection['review_confidence'] ?? ''))) !== 'high') {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**
@@ -286,9 +320,10 @@ class MontanteTicketService
      */
     public function legCalibration(): array
     {
-        $tickets = MontanteTicket::query()
-            ->whereIn('status', ['WON', 'LOST', 'VOID'])
-            ->get();
+        // Toutes les jambes dont le match est terminé comptent, même sur un
+        // coupon encore en attente : c'est le verdict de la jambe qui apprend
+        // quelle famille de marché marche, pas le sort du coupon entier.
+        $tickets = MontanteTicket::query()->get();
 
         if ($tickets->isEmpty()) {
             return [];
@@ -407,7 +442,8 @@ class MontanteTicketService
             return null;
         }
 
-        $outcomes = [];
+        $hasPending = false;
+        $hasWon = false;
         foreach ($selections as $selection) {
             if (! is_array($selection)) {
                 return null;
@@ -419,21 +455,24 @@ class MontanteTicketService
             }
 
             $outcome = $this->results->settle($selection, $match);
-            if ($outcome === 'PENDING') {
-                return null;
+            // Une seule jambe perdue suffit à perdre le coupon : inutile
+            // d'attendre les autres matchs pour afficher le verdict.
+            if ($outcome === 'LOST') {
+                return 'LOST';
             }
-
-            $outcomes[] = $outcome;
+            if ($outcome === 'PENDING') {
+                $hasPending = true;
+                continue;
+            }
+            if ($outcome === 'WON') {
+                $hasWon = true;
+            }
         }
 
-        if (in_array('LOST', $outcomes, true)) {
-            return 'LOST';
+        if ($hasPending) {
+            return null;
         }
 
-        if (in_array('WON', $outcomes, true)) {
-            return 'WON';
-        }
-
-        return 'VOID';
+        return $hasWon ? 'WON' : 'VOID';
     }
 }

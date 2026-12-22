@@ -41,7 +41,7 @@ class PredictionRevisionService
     {
         $oddsContext = $context['odds_context'] ?? [];
         $candidates = $this->candidatesFromResult($result, $oddsContext);
-        $initial = $this->initialCandidate($candidates);
+        $initial = $this->initialCandidate($candidates, $context);
         $quality = (float) ($context['quality_score'] ?? 0);
 
         if (! $initial || count($candidates) === 0) {
@@ -116,7 +116,7 @@ class PredictionRevisionService
             // Un pronostic validé publie la sélection principale classée par
             // le moteur Python (par exemple le pick « prudent » corners), et
             // non l'alternative proposée par la revue.
-            if (($primary = $this->primaryClassifiedCandidate($result)) !== null) {
+            if (($primary = $this->primaryClassifiedCandidate($result, $context)) !== null) {
                 $review['published_candidate'] = $primary;
             }
 
@@ -625,12 +625,12 @@ class PredictionRevisionService
             }
         }
 
-        // BTTS (Les deux équipes marquent)
-        foreach (['yes' => 'Les deux équipes marquent', 'no' => 'Au moins une équipe ne marque pas'] as $key => $label) {
-            $prob = $markets['btts'][$key] ?? null;
-            $odd = $oddsContext['btts'][$key] ?? null;
-            $add('btts', $key, $label, $prob, null, $odd);
-        }
+        // BTTS : seule la sélection positive reste publiable. La sélection
+        // "Au moins une équipe ne marque pas" est retirée des candidats,
+        // alternatives et combinés.
+        $prob = $markets['btts']['yes'] ?? null;
+        $odd = $oddsContext['btts']['yes'] ?? null;
+        $add('btts', 'yes', 'Les deux équipes marquent', $prob, null, $odd);
 
         // Handicap asiatique : uniquement les lignes pour lesquelles une cote
         // bookmaker réelle existe (aucune cote estimée sur ce marché).
@@ -713,13 +713,34 @@ class PredictionRevisionService
     }
 
     /**
+     * Alternance des marchés principaux publiés : BTTS, totaux, buts par
+     * équipe, double chance et 1N2. Les handicaps restent des alternatives.
+     */
+    private function primaryRotationMarket(string $matchId): string
+    {
+        $markets = ['btts', 'totals', 'team_totals', 'double_chance', '1N2'];
+
+        return $markets[crc32($matchId) % count($markets)];
+    }
+
+    private function normalizedRotationMarket(string $market): string
+    {
+        return match (strtolower(trim($market))) {
+            'totals', 'total_goals' => 'totals',
+            'team_totals', 'team_total_goals' => 'team_totals',
+            '1x2', '1n2' => '1N2',
+            default => strtolower(trim($market)),
+        };
+    }
+
+    /**
      * Le pronostic Python est le meilleur candidat calculé, pas forcément le 1N2.
      * Une ligne presque certaine (au-dessus du plafond) ne masque pas un autre
      * marché déjà situé dans la bande de publication. S'il n'y a aucun candidat
      * dans cette bande, la ligne la plus probable reste disponible.
      * Une valeur positive n'est utilisée que lorsqu'une cote bookmaker réelle existe.
      */
-    private function initialCandidate(array $candidates): ?array
+    private function initialCandidate(array $candidates, array $context = []): ?array
     {
         if ($candidates === []) {
             return null;
@@ -809,6 +830,20 @@ class PredictionRevisionService
             ? $withinBand($classicCandidates)
             : $withinBand($eligibleBase);
 
+        // Alternance déterministe des marchés principaux : sans elle, la
+        // double chance (très probable) écrasait systématiquement le BTTS, les
+        // totaux et le 1N2. Le marché tournant n'est retenu que s'il est
+        // réellement présentable dans la bande de publication.
+        $matchId = (string) ($context['match_id'] ?? '');
+        if ($matchId !== '') {
+            $preferredMarket = $this->primaryRotationMarket($matchId);
+            foreach ($pool as $candidate) {
+                if ($this->normalizedRotationMarket((string) ($candidate['market'] ?? '')) === $preferredMarket) {
+                    return $this->withReliability($candidate);
+                }
+            }
+        }
+
         // Score multi-critères statistique équitable :
         // 1. Probabilité calibrée (45%)
         // 2. Fiabilité de la famille (35%)
@@ -836,6 +871,19 @@ class PredictionRevisionService
             // aucun autre marché n'est disponible.
             $lowPriorityPenalty = MarketNormalizationService::isLowPriorityMarket($c['market'] ?? '', $c['family'] ?? null) ? -0.30 : 0.0;
 
+            // Les lignes "Plus de 1,5 but" sont mécaniquement très probables
+            // (souvent > 75 %) et écrasaient 1N2, double chance et BTTS dans
+            // presque toutes les cartes. Elles restent publiables, mais plus
+            // seulement comme choix de repli.
+            $lowLinePenalty = 0.0;
+            $m = strtolower((string) ($c['market'] ?? ''));
+            if (in_array($m, ['totals', 'total_goals'], true)) {
+                $line = isset($c['line']) && is_numeric($c['line']) ? (float) $c['line'] : null;
+                if ($line !== null && $line <= 1.5) {
+                    $lowLinePenalty = -0.14;
+                }
+            }
+
             // Pénalisation des lignes défensives à haute probabilité sans cote
             // bookmaker réelle (ex: équipe -2,5 buts, match -3,5 buts) pour éviter
             // qu'elles n'écrasent 1N2, Double chance, BTTS et Total buts 1,5/2,5.
@@ -859,7 +907,7 @@ class PredictionRevisionService
                 }
             }
 
-            return (0.45 * $prob) + (0.35 * $rel) + (0.15 * $cov) + $evBonus + $lowPriorityPenalty + $defensiveBiasPenalty;
+            return (0.45 * $prob) + (0.35 * $rel) + (0.15 * $cov) + $evBonus + $lowPriorityPenalty + $defensiveBiasPenalty + $lowLinePenalty;
         };
 
         usort($pool, fn (array $a, array $b): int => $scoreFn($b) <=> $scoreFn($a));
@@ -868,7 +916,7 @@ class PredictionRevisionService
     }
 
     /**
-     * Aucune famille, y compris le BTTS Non, n'est fiable par son seul libellé.
+     * Aucune famille n'est fiable par son seul libellé.
      * Sans échantillon historique suffisant, la confiance élevée reste refusée.
      */
     private function withReliability(array $candidate): array
@@ -890,7 +938,7 @@ class PredictionRevisionService
         return match ($market) {
             '1N2' => '1X2',
             'double_chance' => $selection === '12' ? '12' : '1X2',
-            'btts' => $selection === 'no' ? 'BTTS Non' : 'BTTS Oui',
+            'btts' => $selection === 'yes' ? 'BTTS Oui' : null,
             'totals' => 'Over/Under',
             'team_totals', 'asian_team_totals' => 'Buts équipe',
             'asian_totals', 'asian_handicap' => 'Ligne asiatique',
@@ -1095,7 +1143,8 @@ class PredictionRevisionService
         return match ($market) {
             '1N2', '1x2', 'half_time_result', 'ht_1x2' => in_array($selection, ['home', 'draw', 'away'], true),
             'double_chance' => in_array($selection, ['1X', 'X2', '12'], true),
-            'btts', 'both_teams_to_score', 'half_time_btts' => in_array($selection, ['yes', 'no'], true),
+            'btts', 'both_teams_to_score' => $selection === 'yes',
+            'half_time_btts' => in_array($selection, ['yes', 'no'], true),
             'clean_sheet', 'win_to_nil' => in_array($selection, ['home', 'away'], true),
             'totals', 'over_under', 'asian_totals', 'half_time_totals' => (bool) preg_match('/^(over|under)(?:_\d+_\d+|:\d+(?:\.\d+)?)$/i', $selection),
             'team_totals', 'team_total_goals', 'asian_team_totals' => (bool) preg_match('/^(home|away)_(OVER|UNDER|over|under)(?:_\d+(?:\.\d+)?|:\d+(?:\.\d+)?)$/i', $selection),
@@ -1168,7 +1217,7 @@ class PredictionRevisionService
      * Sélection principale classée « prudent » par le moteur de marchés.
      * Elle sert de sélection publiée lorsqu'une revue valide le pronostic.
      */
-    private function primaryClassifiedCandidate(array $result): ?array
+    private function primaryClassifiedCandidate(array $result, array $context = []): ?array
     {
         $categories = $result['market_categories'] ?? null;
         if (! is_array($categories)) {
@@ -1176,6 +1225,9 @@ class PredictionRevisionService
         }
 
         $secondary = null;
+        $fallback = null;
+        $matchId = (string) ($context['match_id'] ?? $result['match_id'] ?? '');
+        $preferredMarket = $matchId !== '' ? $this->primaryRotationMarket($matchId) : null;
         // Le total de buts de la 2e mi-temps n'est plus le pronostic principal
         // dès qu'un autre marché présentable existe : sa probabilité
         // mécaniquement élevée remplissait seule la catégorie « prudent »
@@ -1246,10 +1298,91 @@ class PredictionRevisionService
                 continue;
             }
 
-            return $candidate;
+            // Un "Plus de 1,5 but" reste un pronostic valable, mais il ne doit
+            // plus être le choix par défaut quand un autre marché complet
+            // (1N2, double chance, BTTS, buts par équipe) est présentable.
+            $m = strtolower(trim((string) $item['market_id']));
+            $line = isset($item['line']) && is_numeric($item['line']) ? (float) $item['line'] : null;
+            if (in_array($m, ['totals', 'total_goals'], true) && $line !== null && $line <= 1.5) {
+                $secondary ??= $candidate;
+
+                continue;
+            }
+
+            if ($this->normalizedRotationMarket((string) $item['market_id']) === $preferredMarket) {
+                return $candidate;
+            }
+            $fallback ??= $candidate;
         }
 
-        return $secondary;
+        // Le marché tournant (par exemple le BTTS) peut être absent du top 8
+        // des catégories alors qu'il existe dans le calcul complet. On le
+        // cherche dans tous les marchés complets avant de retomber sur le
+        // premier candidat de catégorie ou sur un marché de période.
+        $classicFallback = $this->primaryClassicFallback($result, $preferredMarket);
+        if ($classicFallback !== null && $preferredMarket !== null
+            && $this->normalizedRotationMarket((string) ($classicFallback['market'] ?? '')) === $preferredMarket) {
+            return $classicFallback;
+        }
+
+        if ($fallback === null) {
+            $fallback = $classicFallback;
+        }
+
+        return $fallback ?? $secondary;
+    }
+
+    /**
+     * Repli sur les marchés complets calculés par le moteur quand les
+     * catégories ne contiennent que des marchés de période (cas fréquent des
+     * matchs à faible historique : le "total 2e mi-temps" sortait alors comme
+     * pronostic principal).
+     */
+    private function primaryClassicFallback(array $result, ?string $preferredMarket): ?array
+    {
+        $candidates = $this->candidatesFromResult($result, []);
+        $floor = (float) config('services.hybrid_prediction.publish_probability_floor', 0.50);
+        $ceiling = (float) config('services.hybrid_prediction.publish_probability_ceiling', 0.82);
+        $pool = [];
+        foreach ($candidates as $candidate) {
+            if (! is_array($candidate)) {
+                continue;
+            }
+            $market = (string) ($candidate['market'] ?? '');
+            $family = $candidate['family'] ?? null;
+            if (MarketNormalizationService::isRetiredMarket($market, is_string($family) ? $family : null)
+                || MarketNormalizationService::isLowPriorityMarket($market, is_string($family) ? $family : null)
+                || MarketNormalizationService::isSecondaryMarket($market, is_string($family) ? $family : null)) {
+                continue;
+            }
+            $prob = (float) ($candidate['probability'] ?? 0);
+            if ($prob < $floor || $prob > $ceiling) {
+                continue;
+            }
+            if (($candidate['coverage'] ?? 'full') === 'none'
+                || in_array($candidate['market_status'] ?? 'supported', ['insufficient', 'unsupported'], true)) {
+                continue;
+            }
+            $line = isset($candidate['line']) && is_numeric($candidate['line']) ? (float) $candidate['line'] : null;
+            if (in_array(strtolower($market), ['totals', 'total_goals'], true) && $line !== null && $line <= 1.5) {
+                continue;
+            }
+            $pool[] = $candidate;
+        }
+
+        if ($pool === []) {
+            return null;
+        }
+        if ($preferredMarket !== null) {
+            foreach ($pool as $candidate) {
+                if ($this->normalizedRotationMarket((string) ($candidate['market'] ?? '')) === $preferredMarket) {
+                    return $this->withReliability($candidate);
+                }
+            }
+        }
+        usort($pool, fn (array $a, array $b): int => (float) ($b['probability'] ?? 0) <=> (float) ($a['probability'] ?? 0));
+
+        return $this->withReliability($pool[0]);
     }
 
     private function withPythonOrigin(array $candidate): array

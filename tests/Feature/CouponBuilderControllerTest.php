@@ -320,6 +320,51 @@ class CouponBuilderControllerTest extends TestCase
             ->assertDontSee('Équipe 3A vs Équipe 3B');
     }
 
+    public function test_a_busy_day_with_many_matches_returns_a_valid_coupon(): void
+    {
+        $date = Carbon::now('Africa/Douala')->startOfDay()->addDay()->toDateString();
+        $kickoff = Carbon::parse($date, 'Africa/Douala')->setTime(18, 0)->utc()->toIso8601String();
+        $quotedAt = Carbon::now('UTC')->toIso8601String();
+
+        $rows = [];
+        for ($match = 1; $match <= 14; $match++) {
+            for ($option = 0; $option < 12; $option++) {
+                $rows[] = [
+                    'match_id' => $match,
+                    'match_label' => "Équipe {$match}A vs Équipe {$match}B",
+                    'league' => 'Ligue de test',
+                    'match_date_utc' => $kickoff,
+                    'selection' => 'S'.$option,
+                    'selection_label' => 'Sélection '.$option,
+                    'market_group' => 'Groupe '.($option % 4),
+                    'model_prob' => round(0.82 - 0.025 * $option, 4),
+                    'odds' => round(1.20 + 0.22 * $option, 2),
+                    'odds_source' => 'Bookmaker test',
+                    'odds_updated_at' => $quotedAt,
+                    'price_basis' => 'bookmaker',
+                    'family_calibrated' => $option % 2 === 0,
+                ];
+            }
+        }
+
+        $this->mock(ParlayService::class)
+            ->shouldReceive('bookmakerCandidatesForDate')
+            ->once()
+            ->andReturn(collect($rows));
+
+        $response = $this->post(route('coupon-builder.generate'), [
+            'target_odds' => '30.00',
+            'max_matches' => 10,
+            'date' => $date,
+        ]);
+        $response->assertRedirect();
+
+        $this->get($response->headers->get('Location'))
+            ->assertOk()
+            ->assertSee('10 matchs · cote obtenue')
+            ->assertDontSee('Aucun coupon conforme trouvé');
+    }
+
     /** @return array<int, array<string, mixed>> */
     private function candidateRows(string $date): array
     {

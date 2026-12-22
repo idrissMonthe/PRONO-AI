@@ -600,7 +600,6 @@
         pushLine('+1,5 but', totals.over_1_5);
         pushLine('+3,5 buts', totals.over_3_5);
         pushLine('+4,5 buts', totals.over_4_5);
-        pushLine('BTTS Non', btts.no);
         const teamTotals = markets.team_totals || {};
         pushLine((info.home_short || 'Domicile') + ' +0,5', teamTotals.home && teamTotals.home.over_0_5);
         pushLine((info.home_short || 'Domicile') + ' +1,5', teamTotals.home && teamTotals.home.over_1_5);

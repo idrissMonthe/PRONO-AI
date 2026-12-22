@@ -428,11 +428,6 @@
                         <span>Oui :</span>
                         <strong class="text-success">{{ isset($btts['yes']) ? round($btts['yes'] * 100, 1) . '%' : '—' }}</strong>
                     </div>
-                    <div class="flex justify-between mono">
-                        <span>Non :</span>
-                        <strong class="text-ink-muted">{{ isset($btts['no']) ? round($btts['no'] * 100, 1) . '%' : '—' }}</strong>
-                    </div>
-                    <div class="text-[10px] text-ink-muted pt-0.5">BTTS Non est analysé avec les mêmes exigences que les autres marchés.</div>
                     <div class="text-[10px] text-ink-muted mono">
                         {{ $match->awayTeam->short_name }} ne marque pas: {{ isset($cleanSheet['home']) ? round($cleanSheet['home'] * 100, 1) . '%' : '—' }}
                     </div>

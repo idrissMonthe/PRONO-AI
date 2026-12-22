@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 from scipy.stats import poisson
 
-from app.core.combination_engine import build_combinations, joint_probability
+from app.core.combination_engine import build_combinations, joint_probability, selection_mask
 from app.core.count_models import (
     count_distribution,
     expected_win_probability,
@@ -171,6 +171,40 @@ def test_engine_uses_period_and_count_data_when_available(matrix, period_model):
     assert {"total_corners", "team_total_corners", "most_corners", "total_yellow_cards", "total_cards"} <= ids
     assert "ht_1x2" in ids and "htft" in ids
     assert "corners" in result["coverage"]["families"]
+
+
+def test_btts_exposes_only_yes_selection():
+    engine = MarketEngine()
+    result = engine.generate(
+        match_id="m-btts",
+        matrix=np.array([[0.12, 0.08, 0.03], [0.16, 0.18, 0.10], [0.08, 0.15, 0.10]], dtype=float),
+        lambda_home=1.2,
+        lambda_away=1.1,
+        rho=0.0,
+        context={"team_names": {"home": "A", "away": "B"}},
+    )
+
+    btts = [item for item in result["predictions"] if item["market_id"] == "btts"]
+    assert [item["selection"] for item in btts] == ["yes"]
+
+    matrix = np.ones((3, 3), dtype=float)
+    assert selection_mask({"market_id": "btts", "selection": "yes"}, matrix) is not None
+    assert selection_mask({"market_id": "btts", "selection": "no"}, matrix) is None
+
+
+def test_categories_keep_btts_and_total_goals_apart_in_the_same_family():
+    predictions = [
+        {"match_id": "m1", "market_id": "total_goals", "family": "goals", "selection": "over_1_5",
+         "line": 1.5, "probability": 0.79, "coverage": "full", "reliability": 0.78,
+         "market_status": "supported", "uncertainty": 0.25},
+        {"match_id": "m1", "market_id": "btts", "family": "goals", "selection": "yes",
+         "probability": 0.57, "coverage": "full", "reliability": 0.76,
+         "market_status": "supported", "uncertainty": 0.30},
+    ]
+    categories = rank_categories(predictions, limit_per_category=6)
+    markets = {p["market_id"] for values in categories.values() for p in values}
+    assert "btts" in markets
+    assert "total_goals" in markets
 
 
 def test_categories_do_not_promote_poorly_covered_high_probability():

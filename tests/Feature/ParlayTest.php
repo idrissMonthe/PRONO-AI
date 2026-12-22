@@ -37,8 +37,8 @@ class ParlayTest extends TestCase
     {
         $response = $this->get('/parlays');
         $response->assertStatus(200);
-        $response->assertSee('Combinés Quotidiens');
-        $response->assertSee('PROBABILISTE');
+        $response->assertSee('Combinés quotidiens', false);
+        $response->assertSee('Probabiliste', false);
 
         // Doit avoir généré au moins un combiné en base
         $this->assertGreaterThan(0, Parlay::count());
@@ -197,7 +197,7 @@ class ParlayTest extends TestCase
             ->assertSee('Version prudente')
             ->assertSee('Version équilibrée')
             ->assertSee('Version audacieuse')
-            ->assertSee('Fiabilité croissante');
+            ->assertSee('Le risque augmente de la version prudente à la version audacieuse.');
 
         $response->assertViewHas('bigParlayPicks', function (array $tiers): bool {
             foreach (['prudent', 'equilibre', 'audacieux'] as $risk) {
@@ -703,8 +703,11 @@ class ParlayTest extends TestCase
             ],
         ];
         $prediction->save();
+        $this->assertNull($prediction->published_market);
+        $this->assertNull($prediction->published_selection);
 
-        app(PredictionSettlementService::class)->settleFinishedPredictions();
+        $settlement = app(PredictionSettlementService::class);
+        $this->assertGreaterThan(0, $settlement->settleFinishedPredictions());
 
         $this->assertSame(
             'WON',
@@ -723,5 +726,7 @@ class ParlayTest extends TestCase
                 ->where('market_key', 'clean_sheet_home')
                 ->first()
         );
+        $this->assertNotNull($prediction->fresh()->settled_at_utc);
+        $this->assertSame(0, $settlement->settleFinishedPredictions());
     }
 }

@@ -37,7 +37,6 @@ _CONTRADICTIONS: Tuple[Tuple[str, str], ...] = (
     ("1x2:draw", "1x2:away"),
     ("1x2:home", "double_chance:X2"),
     ("1x2:away", "double_chance:1X"),
-    ("btts:yes", "btts:no"),
     ("clean_sheet:home", "1x2:away"),
     ("clean_sheet:away", "1x2:home"),
     ("win_to_nil:home", "btts:yes"),
@@ -225,8 +224,9 @@ def rank_categories(
         if any(contradicts(item, prediction) for items in grouped.values() for item in items):
             continue
         # Un même match ne remplit pas une catégorie avec plusieurs variantes
-        # de la même famille de marché.
-        key = f"{prediction.get('match_id')}:{prediction.get('family')}"
+        # du même marché. La famille seule masquait le BTTS derrière les totaux
+        # de buts (même famille "goals") : le BTTS n'apparaissait presque plus.
+        key = f"{prediction.get('match_id')}:{prediction.get('market_id')}"
         used = seen_market_families.setdefault(category, set())
         if key in used:
             continue

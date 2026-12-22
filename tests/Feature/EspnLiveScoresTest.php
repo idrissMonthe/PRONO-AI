@@ -6,6 +6,8 @@ use App\Models\FootballMatch;
 use App\Models\League;
 use App\Models\Season;
 use App\Models\Team;
+use App\Services\FootballData\EspnLiveScoresService;
+use App\Services\FootballData\EspnResultSyncService;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
@@ -14,6 +16,71 @@ use Tests\TestCase;
 class EspnLiveScoresTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_all_configured_espn_cup_competitions_are_exposed_to_the_live_feed(): void
+    {
+        $leagues = app(EspnLiveScoresService::class)->leagues();
+
+        $this->assertSame('eng.trophy', $leagues['EFLT']);
+        $this->assertSame('sui.1', $leagues['OF-CH1']);
+        $this->assertSame('por.taca.portugal', $leagues['TDP']);
+        $this->assertSame('fra.coupe_de_france', $leagues['CDF']);
+        $this->assertSame('uefa.europa.conf', $leagues['UECL']);
+    }
+
+    public function test_espn_live_sync_persists_live_status_and_score_in_database(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-22 20:00:00', 'UTC'));
+        config()->set('services.espn_live.enabled', true);
+        config()->set('services.espn_live.cache_key', 'espn:test:persist-live');
+        config()->set('services.espn_live.leagues', ['OF-PT1' => 'por.1']);
+
+        $league = League::create(['code' => 'OF-PT1', 'name' => 'Primeira Liga', 'country' => 'Portugal', 'tier' => '1', 'is_active' => true]);
+        $season = Season::create(['league_id' => $league->id, 'name' => '2026-2027', 'year_start' => 2026, 'year_end' => 2027, 'is_current' => true]);
+        $home = Team::create(['name' => 'Sporting Clube de Braga', 'short_name' => 'Braga', 'country' => 'Portugal']);
+        $away = Team::create(['name' => 'Académico de Viseu', 'short_name' => 'Viseu', 'country' => 'Portugal']);
+        $kickoff = Carbon::parse('2026-12-22 18:45:00', 'UTC');
+
+        $match = FootballMatch::create([
+            'external_id' => 'espn:401885363',
+            'data_source' => 'espn',
+            'league_id' => $league->id,
+            'season_id' => $season->id,
+            'home_team_id' => $home->id,
+            'away_team_id' => $away->id,
+            'match_date_utc' => $kickoff,
+            'status' => 'SCHEDULED',
+        ]);
+
+        Http::fake([
+            'site.api.espn.com/*' => Http::response([
+                'leagues' => [['name' => 'Portuguese Primeira Liga']],
+                'events' => [[
+                    'id' => '401885363',
+                    'date' => $kickoff->toIso8601String(),
+                    'status' => [
+                        'displayClock' => "54'",
+                        'type' => ['name' => 'STATUS_IN_PROGRESS', 'state' => 'in', 'description' => 'Second Half'],
+                    ],
+                    'competitions' => [[
+                        'competitors' => [
+                            ['homeAway' => 'home', 'score' => '1', 'team' => ['displayName' => 'Sporting Clube de Braga']],
+                            ['homeAway' => 'away', 'score' => '0', 'team' => ['displayName' => 'Academico Viseu']],
+                        ],
+                    ]],
+                ]],
+            ]),
+        ]);
+
+        $result = app(EspnResultSyncService::class)->sync(1);
+
+        $this->assertSame(1, $result['updated']);
+        $match->refresh();
+        $this->assertSame('LIVE', $match->status);
+        $this->assertSame(1, $match->home_score);
+        $this->assertSame(0, $match->away_score);
+        $this->assertNotNull($match->last_synced_at);
+    }
 
     public function test_live_endpoint_merges_espn_scores_for_major_leagues_and_caches_the_feed(): void
     {

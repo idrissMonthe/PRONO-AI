@@ -33,16 +33,30 @@ class EspnLiveScoresService
      */
     public function leagues(): array
     {
-        return (array) config('services.espn_live.leagues', []);
+        $leagues = (array) config('services.espn_live.leagues', []);
+
+        // Les coupes ESPN sont aussi configurées dans imports.espn_cups.
+        // Les fusionner ici évite qu'un calendrier soit importé sans être
+        // repris automatiquement par le flux live et le repli des résultats.
+        foreach ((array) config('imports.espn_cups.competitions', []) as $code => $competition) {
+            $code = strtoupper(trim((string) $code));
+            $slug = trim((string) ($competition['slug'] ?? ''));
+            if ($code !== '' && $slug !== '' && ! isset($leagues[$code])) {
+                $leagues[$code] = $slug;
+            }
+        }
+
+        return $leagues;
     }
 
     /**
      * Flux normalisé pour les compétitions et journées demandées.
      *
      * @param  array<string, array<int, string>>  $requests  code interne => dates Y-m-d
+     * @param  bool  $writeCache  false en dry-run : lit ESPN sans écrire dans le cache (stocké en base)
      * @return array{matches: array<int, array<string, mixed>>, available: bool, cached: bool, updated_at: ?string, leagues: array<int, string>, errors: array<int, string>}
      */
-    public function feed(array $requests): array
+    public function feed(array $requests, bool $writeCache = true): array
     {
         $empty = [
             'matches' => [],
@@ -161,7 +175,9 @@ class EspnLiveScoresService
                     $errors[] = $item['code'].': '.$exception->getMessage();
                 }
 
-                Cache::put($item['cache_key'], $result, $ttl);
+                if ($writeCache) {
+                    Cache::put($item['cache_key'], $result, $ttl);
+                }
 
                 foreach ($result['matches'] as $match) {
                     $matches[] = $match;

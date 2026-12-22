@@ -4,6 +4,7 @@ Listens strictly on local internal network (127.0.0.1:8001).
 """
 import hashlib
 import json
+import math
 import os
 import secrets
 import time
@@ -43,6 +44,8 @@ from app.core.xg_features import (
     adjust_lambdas_with_xg,
 )
 from app.core.market_specialists import MarketSpecialists
+from app.core.market_weight import competition_market_weight, market_weight_for
+from app.core.standings_features import apply_probability_edge, edges_from_raw
 from app.core.training_validation import walk_forward_validation
 from app.core.market_registry import registry_summary
 from app.core.market_engine import MarketEngine
@@ -384,6 +387,21 @@ load_model_state()
 
 
 ISOLATED_PUBLISHED_1N2_MARKET_WEIGHT = 0.60
+
+
+def apply_standings_prior(lh, la, home_rank, away_rank, league_size):
+    """Ajuste légèrement les buts attendus selon l'écart de classement.
+
+    Le classement est un signal réel mais bruité : l'effet est borné à ±20 %
+    pour ne jamais écraser la force des équipes apprise sur l'historique.
+    """
+    if not home_rank or not away_rank or not league_size or league_size < 2:
+        return lh, la, False
+    edge = (float(away_rank) - float(home_rank)) / max(1.0, float(league_size - 1))
+    edge = max(-1.0, min(1.0, edge))
+    adjusted_home = max(0.1, min(8.0, lh * math.exp(0.20 * edge)))
+    adjusted_away = max(0.1, min(8.0, la * math.exp(-0.20 * edge)))
+    return adjusted_home, adjusted_away, True
 
 
 def blend_published_1n2(model_probs, elo_probs, form_probs, market_probabilities, market_weight):
@@ -857,6 +875,23 @@ def predict(req: PredictRequest):
             competition=req.competition,
         )
 
+    # Classement : les features complètes (position, points par match,
+    # différence de buts par match, écart de points, table domicile/extérieur)
+    # déplacent le 1N2 publié après le mélange. Le prior simple sur les buts
+    # attendus ne sert que si ces features manquent.
+    standings_edge = None
+    if req.standings is not None:
+        computed = edges_from_raw(req.standings.model_dump())
+        if computed is not None:
+            standings_edge = computed["strength_edge"]
+    standings_applied = False
+    if standings_edge is None:
+        lh, la, standings_applied = apply_standings_prior(
+            lh, la, req.home_rank, req.away_rank, req.league_size
+        )
+        if standings_applied:
+            warnings.append("standings_prior_applied")
+
     # Availability and schedule adjustments are applied only when sourced data exists.
     if req.absence_penalty_home or req.absence_penalty_away:
         lh *= max(0.70, 1.0 - req.absence_penalty_home)
@@ -928,10 +963,13 @@ def predict(req: PredictRequest):
     has_low_sample_team = any(w.startswith("low_sample_team:") for w in warnings)
     has_sparse_team_history = has_unknown_team or has_low_sample_team
     market_weight = 0.0
+    tuned_market_weight = competition_market_weight(req.competition)
     if req.market_probabilities is not None:
-        market_weight = 0.60 if has_sparse_team_history else 0.25
+        market_weight = market_weight_for(req.competition, has_sparse_team_history)
         warnings.append("market_sanity_blend_applied")
-        if has_sparse_team_history:
+        if tuned_market_weight is not None:
+            warnings.append(f"market_weight_per_competition_applied:{req.competition}")
+        elif has_sparse_team_history:
             warnings.append("market_weight_increased_due_to_sparse_history")
     published = blend_published_1n2(
         [structural["1N2"]["home"], structural["1N2"]["draw"], structural["1N2"]["away"]],
@@ -950,6 +988,13 @@ def predict(req: PredictRequest):
         published = apply_platt_1n2(published, req.one_n_two_calibration)
         served_calibration_version = req.calibration_version or "platt_1n2"
         warnings.append("one_n_two_calibration_applied")
+
+    # Poids réglé sur la validation walk-forward (rapport
+    # `docs/backtests/standings-features.md`).
+    standings_feature_weight = float(os.getenv("STANDINGS_FEATURE_WEIGHT", "0") or 0.0)
+    if standings_edge is not None and standings_feature_weight > 0:
+        published = apply_probability_edge(published, standings_edge, standings_feature_weight)
+        warnings.append("standings_features_applied")
 
     # Une équipe sans historique ne possède aucun signal propre : le marché est
     # alors la seule preuve disponible. Le déplacement reste borné, mais il doit
@@ -994,7 +1039,7 @@ def predict(req: PredictRequest):
         },
         period_model=period_model,
     )
-    categories = rank_categories(extended["predictions"], limit_per_category=6)
+    categories = rank_categories(extended["predictions"], limit_per_category=8)
     combinations = build_combinations(
         extended["predictions"],
         {str(req.match_id or "match-sim"): matrix},
@@ -1009,10 +1054,16 @@ def predict(req: PredictRequest):
             elo_probs,
             form_probs,
             req.market_probabilities,
-            ISOLATED_PUBLISHED_1N2_MARKET_WEIGHT,
+            (
+                tuned_market_weight
+                if tuned_market_weight is not None
+                else ISOLATED_PUBLISHED_1N2_MARKET_WEIGHT
+            ),
         )
         if req.one_n_two_calibration:
             isolated_1n2 = apply_platt_1n2(isolated_1n2, req.one_n_two_calibration)
+        if standings_edge is not None and standings_feature_weight > 0:
+            isolated_1n2 = apply_probability_edge(isolated_1n2, standings_edge, standings_feature_weight)
         isolated_total = sum(isolated_1n2)
         isolated_1n2 = [float(value) / isolated_total for value in isolated_1n2]
         markets["1N2"] = {

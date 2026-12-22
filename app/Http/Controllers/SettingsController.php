@@ -111,7 +111,7 @@ class SettingsController extends Controller
             'freeze_time_minutes_before_kickoff' => ['sometimes', 'numeric', 'between:0,1440'],
             'data_quality_min_score' => ['sometimes', 'numeric', 'between:0,100'],
             'min_edge_alert_pct' => ['sometimes', 'numeric', 'between:0,100'],
-            'devig_method' => ['sometimes', 'in:proportional,shin,logarithmic'],
+            'devig_method' => ['sometimes', 'in:proportional,shin,power'],
             'analysis_only_mode' => ['sometimes', 'boolean'],
         ]);
 

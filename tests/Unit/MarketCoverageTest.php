@@ -39,7 +39,8 @@ class MarketCoverageTest extends TestCase
         $this->assertTrue($keys->contains('totals:over_0_5:0.5'));
         $this->assertTrue($keys->contains('totals:over_2_5:2.5'));
         $this->assertTrue($keys->contains('team_totals:home_OVER_0.5:0.5'));
-        $this->assertTrue($keys->contains('btts:no'));
+        $this->assertTrue($keys->contains('btts:yes'));
+        $this->assertFalse($keys->contains('btts:no'));
         $asian = collect($candidates)->firstWhere('market', 'asian_totals');
         $this->assertSame(0.15, $asian['push_probability']);
         $this->assertSame('estimated', $asian['odds_source']);
@@ -82,19 +83,19 @@ class MarketCoverageTest extends TestCase
         $this->assertSame('insufficient_sample', $homeGoals['python_candidate']['calibration_status']);
     }
 
-    public function test_btts_no_is_not_high_confidence_without_calibration(): void
+    public function test_btts_no_is_not_exposed_as_a_candidate(): void
     {
-        $review = $this->service()->review([
+        $candidates = $this->service()->candidatesFromResult([
             'markets' => [
                 '1N2' => ['home' => 0.46, 'draw' => 0.27, 'away' => 0.27],
                 'btts' => ['yes' => 0.22, 'no' => 0.78],
             ],
         ], ['quality_score' => 90]);
 
-        $this->assertSame('btts', $review['python_candidate']['market']);
-        $this->assertSame('no', $review['python_candidate']['selection']);
-        $this->assertFalse($review['python_candidate']['high_confidence']);
-        $this->assertSame('Non suffisamment calibré', $review['python_candidate']['calibration_label']);
+        $this->assertNull(collect($candidates)->first(
+            fn (array $candidate): bool => ($candidate['market'] ?? null) === 'btts'
+                && ($candidate['selection'] ?? null) === 'no'
+        ));
     }
 
     public function test_bookmaker_value_outranks_a_higher_probability_without_value(): void

@@ -15,6 +15,15 @@ from app.schemas import PredictRequest
 import app.main as prediction_api
 
 
+def test_standings_prior_moves_expected_goals_toward_the_better_ranked_team():
+    lh, la, applied = prediction_api.apply_standings_prior(1.3, 1.3, 1, 18, 18)
+    assert applied is True
+    assert lh > 1.3 and la < 1.3
+    # L'écart premier/dernier reste borné à ±20 %.
+    assert lh == pytest.approx(1.3 * np.exp(0.20), rel=1e-3)
+    assert prediction_api.apply_standings_prior(1.3, 1.3, None, None, None)[2] is False
+
+
 def test_score_matrix_sum_and_residual_mass():
     """CDC 23.1: Sum of probabilities == 1.0 to 1e-9, residual mass < 1e-6"""
     for (lh, la) in [(1.5, 1.2), (2.8, 0.7), (0.9, 1.8), (3.2, 2.5)]:

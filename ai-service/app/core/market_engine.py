@@ -251,7 +251,6 @@ class MarketEngine:
         self._mark("goals", generated)
 
         self._add(match_id, "btts", "yes", "Les deux équipes marquent", markets["btts"]["yes"], "full")
-        self._add(match_id, "btts", "no", "Au moins une équipe ne marque pas", markets["btts"]["no"], "full")
         self._add(match_id, "no_goals", "yes", "Aucun but (0-0)", float(matrix[0, 0]), "full")
 
         exact_total = markets["exact_totals"]

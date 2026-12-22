@@ -58,6 +58,7 @@ class Prediction extends Model
         'is_official' => 'boolean',
         'published_line' => 'decimal:2',
         'published_probability' => 'decimal:4',
+        'settled_at_utc' => 'datetime',
         'reviewed_at_utc' => 'datetime',
         'is_abstained' => 'boolean',
         'freeze_time_utc' => 'datetime',

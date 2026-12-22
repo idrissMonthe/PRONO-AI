@@ -31,7 +31,6 @@ class MontanteController extends Controller
         $signature = null;
         $eligibleLegs = 0;
         $alternativesExhausted = false;
-        $offPublished = false;
         $isDaily = false;
 
         // Le coupon officiel de la journée est servi tel qu'il a été proposé
@@ -58,7 +57,6 @@ class MontanteController extends Controller
             $tierKey = $result['tier_key'];
             $eligibleLegs = $result['eligible_legs'];
             $alternativesExhausted = $result['alternatives_exhausted'];
-            $offPublished = $result['off_published'];
 
             if ($best !== null && $tierKey !== null) {
                 $signature = $proposalService->ticketSignature($best['selections']);
@@ -87,7 +85,6 @@ class MontanteController extends Controller
             'tierKey' => $tierKey,
             'tierIsStrict' => $tierKey === 'strict',
             'alternativesExhausted' => $alternativesExhausted,
-            'offPublished' => $offPublished,
             'isDaily' => $isDaily,
             // Mesure réelle des coupons déjà réglés, pour lire le résultat
             // de chaque palier sans passer par la commande.

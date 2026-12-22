@@ -47,7 +47,7 @@ def selection_mask(prediction: Dict[str, Any], matrix: np.ndarray) -> Optional[n
     if market_id == "double_chance":
         return {"1X": diff >= 0, "X2": diff <= 0, "12": diff != 0}.get(selection)
     if market_id == "btts":
-        return (i >= 1) & (j >= 1) if selection == "yes" else (i == 0) | (j == 0)
+        return (i >= 1) & (j >= 1) if selection == "yes" else None
     if market_id == "btts_first_half":
         return None
     if market_id == "clean_sheet":

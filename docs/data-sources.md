@@ -25,6 +25,19 @@ Règle commune à toutes les sources :
 | TheSportsDB | `thesportsdb.com/api/v1/json` | API gratuite, attribution, clé publique `123` | ELC 2026-27 | Heure de coup d'envoi UTC | Alias configurés + date | Faible (complète l'heure) | Nul | Moyenne (horaires seulement) |
 | OpenLigaDB | `api.openligadb.de` | Gratuit, attribution | BL2 2026 | Calendrier, scores | Nom + date | Faible | Nul | Moyenne |
 | The Odds API | `the-odds-api.com` | Abonnement, pas de rediffusion | Matchs à venir | Cotes 1N2, Plus-Moins 2,5 | `external_id` | Faible | **Élevé si relu après le match** (cotes de clôture) : seules les cotes pré-match sont écrites | Élevée |
+| Bzzoiro Sports Data (optionnel) | `sports.bzzoiro.com/api/v2` | API gratuite (7 500 requêtes/jour), prix consensus des bookmakers sur clé gratuite | Matchs à venir | 1N2, totaux, BTTS, double chance, handicap asiatique | Noms d'équipes + date (±24 h) et alias | Moyen : rapprochement par noms | Nul : lignes pré-match uniquement (`is_live=false`) | Moyenne à élevée (prix consensus) |
+
+## Cotes Bzzoiro (optionnel)
+
+La source est branchée mais inactive sans clé API : `BZZOIRO_API_KEY` vide =
+aucun appel HTTP et aucune cote écrite. Avec la clé gratuite, l'API renvoie
+le prix consensus des bookmakers (`bookmaker_slug = consensus`). Aucune cote
+n'est inventée quand un marché manque ou que la clé est absente.
+
+Variables : `BZZOIRO_ENABLED` (défaut `true`), `BZZOIRO_API_KEY`,
+`BZZOIRO_BASE_URL` (`https://sports.bzzoiro.com/api/v2`),
+`BZZOIRO_DAYS_AHEAD` (7), `BZZOIRO_MAX_EVENTS` (100) et `BZZOIRO_TIMEOUT` (20).
+Commande : `php artisan oracle:sync-bzzoiro-odds [--date-from= --date-to= --dry-run]`.
 
 ## Décision : le xG de football-data.co.uk est exclu de l'entraînement
 

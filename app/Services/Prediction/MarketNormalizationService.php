@@ -326,7 +326,6 @@ class MarketNormalizationService
             },
             'btts' => match ($selection) {
                 'yes' => 'Les deux équipes marquent',
-                'no' => 'Au moins une équipe ne marque pas',
                 default => null,
             },
             'totals' => self::formatTotalsLabel($selection, $line),

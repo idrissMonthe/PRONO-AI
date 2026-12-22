@@ -501,7 +501,7 @@ class DashboardController extends Controller
         $label = match ($market) {
             '1N2', '1x2' => ['home' => 'Victoire '.$home, 'draw' => 'Match nul', 'away' => 'Victoire '.$away][$selection] ?? null,
             'double_chance' => ['1X' => $home.' ou nul', 'X2' => $away.' ou nul', '12' => 'Pas de match nul'][$selection] ?? null,
-            'btts' => ['yes' => 'Les deux équipes marquent', 'no' => 'Au moins une équipe ne marque pas'][$selection] ?? null,
+            'btts' => $selection === 'yes' ? 'Les deux équipes marquent' : null,
             'team_totals', 'team_total_goals' => preg_match('/^(HOME|AWAY|home|away)_(OVER|UNDER|over|under)_(\d+(?:\.\d+)?)$/i', $selection, $parts)
                 ? ((strtoupper($parts[2]) === 'OVER') ? 'Plus de ' : 'Moins de ').str_replace('.', ',', $parts[3]).' buts — '.(strtoupper($parts[1]) === 'HOME' ? $home : $away)
                 : null,
@@ -692,8 +692,10 @@ class DashboardController extends Controller
         }
 
         if ($market === 'btts') {
-            $target = $selection === 'yes' ? 'YES' : 'NO';
-            $odd = $this->oddsForMarket($match, 'btts')->firstWhere('selection', $target);
+            if ($selection !== 'yes') {
+                return null;
+            }
+            $odd = $this->oddsForMarket($match, 'btts')->firstWhere('selection', 'YES');
             return $odd ? (float) $odd->decimal_odds : null;
         }
 
@@ -835,7 +837,6 @@ class DashboardController extends Controller
             $safeOptions = array_merge([
                 ['label' => $home.' ou nul', 'prob' => $doubleChance['1X'] ?? null, 'market' => 'Double chance', 'family' => 'double_chance'],
                 ['label' => $away.' ou nul', 'prob' => $doubleChance['X2'] ?? null, 'market' => 'Double chance', 'family' => 'double_chance'],
-                ['label' => 'Au moins une équipe ne marque pas', 'prob' => $btts['no'] ?? null, 'market' => 'BTTS', 'family' => 'btts'],
                 ['label' => $away.' ne marque pas', 'prob' => $cleanSheet['home'] ?? null, 'market' => 'Clean sheet', 'family' => 'clean_sheet'],
                 ['label' => $home.' ne marque pas', 'prob' => $cleanSheet['away'] ?? null, 'market' => 'Clean sheet', 'family' => 'clean_sheet'],
             ], $totalsOptions, $teamTotalsOptions);
@@ -855,7 +856,6 @@ class DashboardController extends Controller
                 ['label' => 'Match nul', 'prob' => $oneN2['draw'] ?? null, 'market' => '1N2', 'family' => '1X2'],
                 ['label' => 'Victoire '.$away, 'prob' => $oneN2['away'] ?? null, 'market' => '1N2', 'family' => '1X2'],
                 ['label' => 'Les deux équipes marquent', 'prob' => $btts['yes'] ?? null, 'market' => 'BTTS', 'family' => 'btts'],
-                ['label' => 'Au moins une équipe ne marque pas', 'prob' => $btts['no'] ?? null, 'market' => 'BTTS', 'family' => 'btts'],
                 ['label' => 'Victoire '.$home.' + plus de 2,5 buts', 'prob' => $combos['home_win_over_2_5'] ?? null, 'market' => 'Combiné', 'family' => 'combos'],
                 ['label' => 'Victoire '.$away.' + plus de 2,5 buts', 'prob' => $combos['away_win_over_2_5'] ?? null, 'market' => 'Combiné', 'family' => 'combos'],
                 ['label' => 'Victoire '.$home.' + les deux marquent', 'prob' => $combos['home_win_btts_yes'] ?? null, 'market' => 'Combiné', 'family' => 'combos'],

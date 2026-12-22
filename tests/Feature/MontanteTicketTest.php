@@ -4,8 +4,10 @@ namespace Tests\Feature;
 
 use App\Models\FootballMatch;
 use App\Models\MontanteTicket;
+use App\Models\PredictionEvaluation;
 use App\Services\Montante\MontanteProposalService;
 use App\Services\Montante\MontanteTicketService;
+use App\Services\Parlay\ParlayService;
 use Carbon\Carbon;
 use Database\Seeders\DatabaseSeeder;
 use Database\Seeders\SampleMatchesSeeder;
@@ -150,6 +152,21 @@ class MontanteTicketTest extends TestCase
         $this->assertLessThanOrEqual(0.98, $adjusted['model_prob']);
     }
 
+    public function test_a_pending_ticket_leg_on_a_finished_match_counts_for_learning(): void
+    {
+        $service = app(MontanteTicketService::class);
+        $match = $this->finishedMatch(2, 0);
+
+        // Coupon encore en attente : la jambe réglée doit déjà apprendre la
+        // famille de marché, sans attendre le sort du coupon entier.
+        $service->record(Carbon::now('Africa/Douala'), $this->ticket($match), 'strict', 'sig-leg-only', true);
+        $this->assertSame('PENDING', MontanteTicket::firstOrFail()->status);
+
+        $calibration = $service->legCalibration();
+        $this->assertSame(1, $calibration['1x2']['n']);
+        $this->assertSame(1, $calibration['1x2']['won']);
+    }
+
     public function test_learned_factor_applies_to_published_pick_legs_too(): void
     {
         $service = app(MontanteTicketService::class);
@@ -175,37 +192,11 @@ class MontanteTicketTest extends TestCase
         $kickoff = $tomorrow->copy()->addHours(15);
         $targets = FootballMatch::with('officialPrediction')->orderBy('id')->take(2)->get();
         $this->assertCount(2, $targets);
-        $candidates = [];
-        foreach ($targets as $target) {
-            $target->update(['status' => 'SCHEDULED', 'match_date_utc' => $kickoff->copy()->utc()]);
-            $target->officialPrediction->update([
-                'is_abstained' => false,
-                'review_decision' => 'VALIDATED',
-                'published_market' => '1N2',
-                'published_selection' => 'home',
-                'published_probability' => 0.62,
-            ]);
-            $candidates[] = [
-                'match_id' => $target->id,
-                'match_label' => 'Domicile vs Extérieur',
-                'league' => 'Ligue',
-                'match_date_utc' => $target->match_date_utc->toIso8601String(),
-                'selection' => 'HOME',
-                'selection_label' => 'Victoire Domicile',
-                'market_group' => '1N2',
-                'market_family' => '1X2',
-                'model_prob' => 0.55,
-                'odds' => 1.6,
-                'odds_source' => 'Bookmaker test',
-                'odds_updated_at' => Carbon::now('UTC')->subHour()->toIso8601String(),
-                'price_basis' => 'bookmaker',
-            ];
-        }
+        $candidates = $targets->map(fn (FootballMatch $target): array => $this->prepareTarget($target, $kickoff))->all();
+        $this->seedCalibration($targets->first());
+        $this->mockCandidates($candidates);
 
-        $this->mock(\App\Services\Parlay\ParlayService::class, function ($mock) use ($candidates): void {
-            $mock->shouldReceive('bookmakerCandidatesForDate')->andReturn(collect($candidates));
-        });
-        $proposal = app(\App\Services\Montante\MontanteProposalService::class);
+        $proposal = app(MontanteProposalService::class);
         $result = $proposal->propose($tomorrow);
 
         $this->assertNotNull($result['ticket']);
@@ -214,6 +205,132 @@ class MontanteTicketTest extends TestCase
             $this->assertTrue((bool) ($selection['published_pick'] ?? false));
             $this->assertGreaterThan(0.62, $selection['model_prob']);
         }
+    }
+
+    public function test_only_published_validated_and_calibrated_legs_are_kept(): void
+    {
+        $tomorrow = Carbon::now('Africa/Douala')->addDay()->startOfDay();
+        $kickoff = $tomorrow->copy()->addHours(15);
+        $targets = FootballMatch::with('officialPrediction')->orderBy('id')->take(5)->get();
+        $this->assertCount(5, $targets);
+        $candidates = [
+            $this->prepareTarget($targets[0], $kickoff),
+            $this->prepareTarget($targets[1], $kickoff),
+            // BTTS publié mais marché non calibré.
+            $this->prepareTarget($targets[2], $kickoff,
+                ['published_market' => 'btts', 'published_selection' => 'yes'],
+                ['market_group' => 'BTTS', 'market_family' => 'BTTS Oui', 'selection' => 'BTTS_YES']),
+            // Revue non validée (confiance moyenne).
+            $this->prepareTarget($targets[3], $kickoff,
+                ['review_decision' => 'NOT_VALIDATED_WITH_ALTERNATIVE', 'review_confidence' => 'medium']),
+            // Sélection différente du pick publié.
+            $this->prepareTarget($targets[4], $kickoff, ['published_selection' => 'away']),
+        ];
+        $this->seedCalibration($targets[0]);
+        $this->mockCandidates($candidates);
+
+        $result = app(MontanteProposalService::class)->propose($tomorrow);
+
+        $this->assertNotNull($result['ticket']);
+        $ids = array_column($result['ticket']['selections'], 'match_id');
+        sort($ids);
+        $expected = [$targets[0]->id, $targets[1]->id];
+        sort($expected);
+        $this->assertSame($expected, $ids);
+        foreach ($result['ticket']['selections'] as $selection) {
+            $this->assertTrue($selection['published_pick']);
+            $this->assertTrue($selection['market_calibrated']);
+            $this->assertSame('VALIDATED', $selection['review_decision']);
+            $this->assertSame('high', $selection['review_confidence']);
+        }
+    }
+
+    public function test_no_fallback_when_no_published_leg_is_valid(): void
+    {
+        $tomorrow = Carbon::now('Africa/Douala')->addDay()->startOfDay();
+        $kickoff = $tomorrow->copy()->addHours(15);
+        $targets = FootballMatch::with('officialPrediction')->orderBy('id')->take(2)->get();
+        $candidates = $targets->map(fn (FootballMatch $target): array => $this->prepareTarget(
+            $target, $kickoff, ['published_selection' => 'away']
+        ))->all();
+        $this->seedCalibration($targets->first());
+        $this->mockCandidates($candidates);
+
+        $result = app(MontanteProposalService::class)->propose($tomorrow);
+
+        $this->assertNull($result['ticket']);
+        $this->assertSame(0, $result['eligible_legs']);
+    }
+
+    /**
+     * @param  array<string, mixed>  $predictionOverrides
+     * @param  array<string, mixed>  $candidateOverrides
+     * @return array<string, mixed>
+     */
+    private function prepareTarget(FootballMatch $target, Carbon $kickoff, array $predictionOverrides = [], array $candidateOverrides = []): array
+    {
+        $target->update(['status' => 'SCHEDULED', 'match_date_utc' => $kickoff->copy()->utc()]);
+        $target->officialPrediction->update(array_merge([
+            'is_abstained' => false,
+            'review_decision' => 'VALIDATED',
+            'review_confidence' => 'high',
+            'published_market' => '1N2',
+            'published_selection' => 'home',
+            'published_probability' => 0.62,
+        ], $predictionOverrides));
+
+        return array_merge([
+            'match_id' => $target->id,
+            'match_label' => 'Domicile vs Extérieur',
+            'league' => 'Ligue',
+            'match_date_utc' => $kickoff->copy()->utc()->toIso8601String(),
+            'selection' => 'HOME',
+            'selection_label' => 'Victoire Domicile',
+            'market_group' => '1N2',
+            'market_family' => '1X2',
+            'model_prob' => 0.55,
+            'odds' => 1.6,
+            'odds_source' => 'Bookmaker test',
+            'odds_updated_at' => Carbon::now('UTC')->subHour()->toIso8601String(),
+            'price_basis' => 'bookmaker',
+        ], $candidateOverrides);
+    }
+
+    private function seedCalibration(FootballMatch $target): void
+    {
+        foreach (range(1, 15) as $i) {
+            PredictionEvaluation::create([
+                'prediction_id' => $target->officialPrediction->id,
+                'match_id' => $target->id,
+                'market_group' => 'FINAL',
+                'market_key' => 'seed-cal-'.$i,
+                'predicted_label' => 'HOME',
+                'predicted_probability' => 0.62,
+                'actual_label' => 'HOME',
+                'status' => 'WON',
+                'evaluated_at_utc' => Carbon::now('UTC'),
+            ]);
+        }
+    }
+
+    /** @param array<int, array<string, mixed>> $candidates */
+    private function mockCandidates(array $candidates): void
+    {
+        $this->mock(ParlayService::class, function ($mock) use ($candidates): void {
+            $mock->shouldReceive('bookmakerCandidatesForDate')->andReturn(collect($candidates));
+        });
+    }
+
+    public function test_daily_ticket_without_reliability_flags_is_ignored(): void
+    {
+        $service = app(MontanteTicketService::class);
+        $date = Carbon::now('Africa/Douala');
+        $match = $this->finishedMatch(2, 0);
+        $legacy = $this->ticket($match);
+        unset($legacy['selections'][0]['published_pick'], $legacy['selections'][0]['market_calibrated']);
+        $service->record($date, $legacy, 'elargi', 'sig-legacy-unreliable', true);
+
+        $this->assertNull($service->dailyFor($date));
     }
 
     public function test_daily_proposal_command_keeps_an_existing_daily_ticket(): void
@@ -249,6 +366,11 @@ class MontanteTicketTest extends TestCase
                 'market_group' => '1N2',
                 'selection' => 'HOME',
                 'odds' => 2.1,
+                'market_family' => '1X2',
+                'published_pick' => true,
+                'market_calibrated' => true,
+                'review_decision' => 'VALIDATED',
+                'review_confidence' => 'high',
             ]],
             'combined_odds' => 2.1,
             'combined_probability' => 0.6,

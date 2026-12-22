@@ -346,6 +346,19 @@ return [
         ],
     ],
 
+    // Cotes Bzzoiro Sports Data (optionnel). Source gratuite : la clé donne le
+    // prix consensus des bookmakers (pas le détail par bookmaker). Sans clé,
+    // le service ne fait aucun appel et n'écrit aucune cote.
+    'bzzoiro' => [
+        'enabled' => filter_var(env('BZZOIRO_ENABLED', true), FILTER_VALIDATE_BOOL),
+        'api_key' => env('BZZOIRO_API_KEY'),
+        'base_url' => env('BZZOIRO_BASE_URL', 'https://sports.bzzoiro.com/api/v2'),
+        'timeout' => max(5, (int) env('BZZOIRO_TIMEOUT', 20)),
+        'days_ahead' => max(1, (int) env('BZZOIRO_DAYS_AHEAD', 7)),
+        'max_events' => max(1, (int) env('BZZOIRO_MAX_EVENTS', 100)),
+        'max_pages' => max(1, (int) env('BZZOIRO_MAX_PAGES', 3)),
+    ],
+
     // Scores en direct gratuits (SportScore) : mis en cache côté serveur pour
     // rester sous la limite publique (~10 000 requêtes / 24 h / IP).
     'sportscore' => [
@@ -384,6 +397,7 @@ return [
             'OF-BE1' => 'bel.1',
             'OF-TR1' => 'tur.1',
             'OF-GR1' => 'gre.1',
+            'OF-CH1' => 'sui.1',
             'CL' => 'uefa.champions',
             'EL' => 'uefa.europa',
             'UECL' => 'uefa.europa.conf',

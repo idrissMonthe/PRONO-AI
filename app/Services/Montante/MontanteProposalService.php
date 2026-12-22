@@ -5,18 +5,20 @@ namespace App\Services\Montante;
 use App\Models\FootballMatch;
 use App\Models\Prediction;
 use App\Services\Parlay\ParlayService;
+use App\Services\Prediction\MarketCalibrationService;
+use App\Services\Prediction\PredictionRevisionService;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 
 /**
  * Cherche le coupon Montante d'une journée.
  *
- * Règle de cohérence avec la page principale : une jambe doit être la
- * sélection publiée du match (pronostic officiel affiché sur l'accueil) et
- * porter une cote bookmaker réelle et fraîche. Si aucune combinaison conforme
- * n'existe avec les seuls pronostics publiés, la recherche utilise le bassin
- * complet des marchés cotés par le bookmaker, avec le drapeau off_published
- * pour que la page le dise clairement.
+ * Règle de fiabilité : une jambe doit être la sélection publiée du match
+ * (pronostic officiel affiché sur l'accueil), validée par la revue avec une
+ * confiance haute, porter sur un marché suffisamment calibré par des
+ * pronostics réglés et disposer d'une cote bookmaker réelle et fraîche.
+ * Aucun repli sur les autres marchés cotés n'est autorisé : sans deux jambes
+ * conformes, aucun coupon n'est proposé.
  */
 class MontanteProposalService
 {
@@ -59,12 +61,13 @@ class MontanteProposalService
 
     public function __construct(
         private ParlayService $parlays,
-        private MontanteTicketService $tickets
+        private MontanteTicketService $tickets,
+        private MarketCalibrationService $marketCalibration
     ) {}
 
     /**
      * @param  array<int, string>  $excluded  signatures déjà proposées à refuser
-     * @return array{ticket: array<string, mixed>|null, tier_key: string|null, eligible_legs: int, off_published: bool, alternatives_exhausted: bool}
+     * @return array{ticket: array<string, mixed>|null, tier_key: string|null, eligible_legs: int, alternatives_exhausted: bool}
      */
     public function propose(Carbon $date, array $excluded = []): array
     {
@@ -79,26 +82,14 @@ class MontanteProposalService
         // puis le facteur appris est appliqué : l'apprentissage ne doit pas
         // être écrasé pour les jambes qui suivent le pronostic publié.
         $published = $this->tickets->applyCalibration($this->onlyPublishedPicks($raw), $calibration);
-        $candidates = $this->tickets->applyCalibration($raw, $calibration);
 
         $result = $this->search($published, $date, $now, $excluded);
-        $offPublished = false;
-
-        if ($result['ticket'] === null) {
-            $result = $this->search($candidates, $date, $now, $excluded);
-            $offPublished = $result['ticket'] !== null;
-        }
-
         $alternativesExhausted = false;
+
         if ($result['ticket'] === null && $excluded !== []) {
             // Toutes les variantes demandées sont épuisées : on repropose la
-            // meilleure combinaison, en le signalant à l'affichage.
+            // meilleure combinaison conforme, en le signalant à l'affichage.
             $result = $this->search($published, $date, $now, []);
-            $offPublished = false;
-            if ($result['ticket'] === null) {
-                $result = $this->search($candidates, $date, $now, []);
-                $offPublished = $result['ticket'] !== null;
-            }
             $alternativesExhausted = $result['ticket'] !== null;
         }
 
@@ -106,7 +97,6 @@ class MontanteProposalService
             'ticket' => $result['ticket'],
             'tier_key' => $result['tier_key'],
             'eligible_legs' => max($result['eligible_legs'], $this->eligibleLegs($published, $date, $now, self::TIERS['strict'])->count()),
-            'off_published' => $offPublished,
             'alternatives_exhausted' => $alternativesExhausted,
         ];
     }
@@ -151,7 +141,10 @@ class MontanteProposalService
     }
 
     /**
-     * Ne garde que les jambes qui sont exactement le pronostic publié du match.
+    /**
+     * Ne garde que les jambes qui sont exactement le pronostic publié du match,
+     * validé par la revue avec une confiance haute, et dont le marché est
+     * suffisamment calibré par des pronostics réglés.
      * La probabilité affichée est celle du pronostic publié, pas une autre
      * estimation du même marché : les deux pages montrent le même chiffre.
      *
@@ -170,19 +163,22 @@ class MontanteProposalService
             ->get()
             ->mapWithKeys(fn (FootballMatch $match): array => [$match->id => $match->officialPrediction])
             ->filter();
+        $calibrationStats = $this->marketCalibration->stats();
 
         return $candidates
-            ->filter(function (array $candidate) use ($predictions): bool {
+            ->filter(function (array $candidate) use ($predictions, $calibrationStats): bool {
                 $prediction = $predictions->get((int) ($candidate['match_id'] ?? 0));
                 if (! $prediction instanceof Prediction || $prediction->is_abstained) {
                     return false;
                 }
 
-                return $this->matchesPublishedPick($candidate, $prediction);
+                return $this->predictionIsConfident($prediction)
+                    && $this->matchesPublishedPick($candidate, $prediction)
+                    && $this->predictionMarketIsCalibrated($prediction, $calibrationStats);
             })
             ->map(function (array $candidate) use ($predictions): array {
-                $prediction = $predictions->get((int) ($candidate['match_id'] ?? 0));
-                if ($prediction && is_numeric($prediction->published_probability)) {
+                $prediction = $predictions->get((int) $candidate['match_id']);
+                if (is_numeric($prediction->published_probability)) {
                     $probability = (float) $prediction->published_probability;
                     if ($probability > 0.0 && $probability < 1.0) {
                         $candidate['raw_model_prob'] = (float) $candidate['model_prob'];
@@ -195,10 +191,39 @@ class MontanteProposalService
                     }
                 }
                 $candidate['published_pick'] = true;
+                $candidate['review_decision'] = (string) $prediction->review_decision;
+                $candidate['review_confidence'] = (string) $prediction->review_confidence;
+                $candidate['market_calibrated'] = true;
 
                 return $candidate;
             })
             ->values();
+    }
+
+    /**
+     * Confiance : la revue doit avoir validé le pronostic avec une
+     * confiance haute. Une alternative non validée n'entre pas dans le coupon.
+     */
+    private function predictionIsConfident(Prediction $prediction): bool
+    {
+        return in_array($prediction->review_decision, [
+            PredictionRevisionService::STATUS_VALIDATED,
+            PredictionRevisionService::STATUS_VALIDATED_LOCAL,
+        ], true)
+            && strtolower(trim((string) $prediction->review_confidence)) === 'high';
+    }
+
+    /**
+     * Calibration : le marché publié doit avoir au moins 15 résultats réglés
+     * dans le service de calibration. Un marché sans mesure est écarté.
+     *
+     * @param  array<string, array<string, mixed>>  $stats
+     */
+    private function predictionMarketIsCalibrated(Prediction $prediction, array $stats): bool
+    {
+        $market = $this->marketCalibration->normalize((string) $prediction->published_market);
+
+        return (int) ($stats[$market]['n'] ?? 0) >= MarketCalibrationService::MIN_SAMPLE_FOR_ADJUSTMENT;
     }
 
     /**
@@ -239,7 +264,7 @@ class MontanteProposalService
         }
 
         if ($market === 'btts') {
-            return $group === 'btts' && $pick === 'BTTS_'.($selection === 'yes' ? 'YES' : 'NO');
+            return $group === 'btts' && $selection === 'yes' && $pick === 'BTTS_YES';
         }
 
         if ($market === 'asian_handicap') {

@@ -539,7 +539,7 @@ class TheOddsApiService
         $line = isset($outcome['point']) ? (float) $outcome['point'] : null;
 
         return match ($apiKey) {
-            'btts' => [str_starts_with($name, 'yes') ? 'YES' : (str_starts_with($name, 'no') ? 'NO' : null), null],
+            'btts' => [str_starts_with($name, 'yes') ? 'YES' : null, null],
             'team_totals' => (function () use ($outcome, $name, $line, $home, $away): array {
                 $description = (string) ($outcome['description'] ?? '');
                 $side = $this->nameMatches($description, $home) ? 'HOME' : ($this->nameMatches($description, $away) ? 'AWAY' : null);
@@ -1059,7 +1059,7 @@ class TheOddsApiService
                     'h2h' => $name === 'Draw' ? 'DRAW' : ($name === $homeName ? 'HOME' : ($name === $awayName ? 'AWAY' : null)),
                     'totals' => str_starts_with(strtolower($name), 'over') ? 'OVER' : (str_starts_with(strtolower($name), 'under') ? 'UNDER' : null),
                     'spreads' => $name === $homeName ? 'HOME' : ($name === $awayName ? 'AWAY' : null),
-                    'btts' => str_starts_with(strtolower($name), 'yes') ? 'YES' : 'NO',
+                    'btts' => str_starts_with(strtolower($name), 'yes') ? 'YES' : null,
                     default => null,
                 };
                 if (! $selection) {

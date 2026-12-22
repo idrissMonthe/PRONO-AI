@@ -33,6 +33,42 @@ Le flux The Odds API `soccer_efl_champ` n'est actuellement pas configuré et
 `THE_ODDS_API_ENABLED` reste à `false` ; aucun blend de marché n'est donc
 présenté comme disponible pour ELC.
 
+## Audit live et BTTS (22/12/2026)
+
+### Scores en direct
+
+- ESPN est activé pour les championnats configurés. Les slugs peuvent être
+  vérifiés en ligne de service dans `EspnLiveScoresService::leagues()`.
+- Le statut ESPN est désormais persisté en base (`LIVE`, `PAUSED`,
+  `FINISHED`) avec les scores correspondants. L'API live combine ESPN et
+  SportScore et rafraîchit l'affichage toutes les 30 secondes.
+- Le repli ESPN clôture les matchs ouverts hors sources principales ; les
+  matchs déjà terminés par la source principale ne sont pas écrasés.
+- Un match de coupe qui ne possède pas de slug ESPN vérifié n'est pas
+  déclaré live par ESPN. Aucun mapping supposé n'est inventé.
+
+### Marché BTTS
+
+- Seule la sélection **Les deux équipes marquent** reste publiable.
+- « Les deux équipes ne marquent pas » / BTTS Non est retiré du moteur,
+  de la revue, des cotes exploitées, des combinés, des affichages, des
+  replays de marchés et des nouveaux coupons.
+- BTTS Oui reste au même niveau que le 1N2, les totaux, les buts par équipe
+  et la double chance dans l'alternance des marchés principaux.
+- Les anciens historiques BTTS Non peuvent rester visibles comme données
+  historiques ou traces, mais ils ne produisent plus de nouvelle sélection.
+
+### Validation
+
+- Tests Python ciblés du moteur de marchés : 50 tests réussis.
+- Vérification ciblée BTTS de la matrice, du catalogue et des sélections :
+  les suites Python BTTS passent.
+- Syntaxe PHP vérifiée sur les fichiers live-score et BTTS modifiés.
+- Le runner PHP du conteneur Docker ne contient pas les dépendances
+  `phpunit/phpunit` de développement ; le PHPUnit global disponible sur la
+  machine locale est trop ancien pour PHP 8.2 (`each()` retiré). Ces limites
+  ont empêché l'exécution locale de la suite PHPUnit complète.
+
 ## Évaluations 1N2 récentes (22/12/2026)
 
 ### Cotes pré-match et pipeline complet
@@ -1100,10 +1136,11 @@ ne couvraient que les championnats présents dans `fixtures.csv`.
     (`--targeted-event-markets`, budget 10 événements, horizon 36 h), en plus
     du passage hebdomadaire du lundi.
 - `app/Services/Prediction/PredictionSettlementService.php` : le règlement
-  automatique ne retraite plus tous les matchs terminés à chaque passage
-  (593 matchs et 34 000 évaluations recalculés toutes les minutes, ce qui
-  bloquait la commande live). Il ne traite que les pronostics avec marché
-  publié et sans évaluation `market_key = published`, puis s’arrête.
+  automatique ne retraite plus tous les matchs terminés à chaque passage.
+  Il ne traite que les pronostics officiels sans `settled_at_utc`, puis marque
+  leur règlement complet. Les pronostics historiques sans sélection publiée
+  restent ainsi éligibles, et les passages suivants ne recalculent pas
+  l’historique.
 - `app/Services/FootballData/FootballDataService.php` : un match revu par le
   live sans changement de statut, de score, d’équipes ou de date ne recalcule
   plus tout son score de qualité ; seules les mises à jour réelles le font.
@@ -1145,7 +1182,9 @@ HTTP et n’écrit aucune cote (aucun prix n’est inventé).
 - `app/Console/Commands/SyncBzzoiroOddsCommand.php` :
   `php artisan oracle:sync-bzzoiro-odds --date-from=YYYY-MM-DD
   --date-to=YYYY-MM-DD --dry-run`. Si `BZZOIRO_API_KEY` est absente, la
-  commande affiche un avertissement et s’arrête sans appel réseau.
+  commande affiche un avertissement et s’arrête sans appel réseau. En mode
+  `--dry-run`, les événements sont rapprochés, mais aucun marché, bookmaker
+  ou snapshot n’est créé.
 - `routes/console.php` : passage quotidien à 12:10 (Africa/Douala), suivi de la
   régénération des pronostics, uniquement si la clé est présente et
   `BZZOIRO_ENABLED=true`. Journal : `storage/logs/oracle-bzzoiro.log`.
@@ -1168,7 +1207,7 @@ bookmaker), l’API accepte 7 500 requêtes par jour et se met à jour environ
 toutes les 15 min. Le rapprochement se fait par noms d’équipes et écart
 horaire (±24 h) ; un match non rapproché reste sans cote. Tests :
 `tests/Feature/BzzoiroOddsTest.php` (clé absente sans appel, source désactivée,
-import réel simulé, match sans cotes laissé vide).
+import réel simulé, dry-run sans écriture, match sans cotes laissé vide).
 
 ### Tests
 
@@ -1184,6 +1223,108 @@ import réel simulé, match sans cotes laissé vide).
   classement (`standings_prior_applied`) et la répartition des marchés, puis
   160 pronostics sur 12 championnats après correction du repli BTTS.
 
+### Modèle dédié au nul : mesure et refus (21/12/2026)
+
+- Nouveau script `ai-service/scripts/backtest_draw_model.py` : walk-forward sur
+  le jeu de préparation, modèle du nul (régression logistique) ajusté sur la
+  fenêtre de validation (60 % → 80 %), noté une seule fois sur le test.
+- Référence = probabilité 1N2 réellement publiée (structurel 0,65 + Elo 0,25
+  + forme 0,10, spécialistes 45 %, marché 25 % ou 60 %).
+- Résultat du 21/12/2026 sur 6 000 matchs (5 700 prédictions) : log loss test
+  0,9912 → 0,9881, soit −0,0031, mais p = 0,12 au test de Diebold-Mariano.
+  Le nul lui-même se dégrade (1,3763 → 1,3877) ; le gain vient d'un niveau de
+  nul plus bas, pas d'un meilleur signal.
+- Décision : **non retenu**, aucune valeur publiée en production. Rapport :
+  `docs/backtests/draw-model.md`.
+
+### Features de classement dans le moteur (21/12/2026)
+
+- `ai-service/app/core/standings_features.py` : `StandingsTable` calcule, par
+  compétition et saison, la position, les points par match, la différence de
+  buts par match, l'écart de points avec l'adversaire et la table
+  domicile/extérieur. Seuls les matchs déjà enregistrés comptent ; une équipe
+  avec moins de 3 matchs ne reçoit aucune feature.
+- `GeneratePredictionsCommand::standingsContext()` calcule les mêmes valeurs sur
+  les matchs terminés avant le coup d'envoi et envoie le bloc `standings`.
+- `ai-service/app/main.py` applique l'arête de classement au 1N2 publié et au
+  1N2 isolé : `p'_home ∝ p_home·exp(w·edge)`, `p'_away ∝ p_away·exp(-w·edge)`,
+  nul inchangé. Poids `STANDINGS_FEATURE_WEIGHT`, défaut 0 (désactivé).
+- Mesure walk-forward (`ai-service/scripts/backtest_standings_features.py`,
+  rapport `docs/backtests/standings-features.md`) sur 6 000 matchs : log loss
+  test 0,9912 → 0,9861 avec toutes les features (−0,0052), p = 0,0115 au test
+  de Diebold-Mariano. La position seule donne −0,0026 (p = 0,0065). Ces
+  résultats initiaux n’ont pas été confirmés sur les fenêtres regroupées et
+  la saison 2025-2026 ; le réglage reste donc désactivé.
+- Quand le bloc `standings` manque, l'ancien prior sur les buts attendus sert
+  encore de repli, sans cumul avec les features.
+- Tests : `ai-service/tests/test_standings_features.py` (6 tests).
+
+### Poids du marché par compétition (22/12/2026)
+
+- `backtest_market_weight_by_competition.py` : poids du marché par compétition,
+  validation avant 2026-01-01 (2 325 lignes), test A janvier-juin 2026
+  (2 536 lignes), test B juillet-décembre 2026 (2 837 lignes). Cotes de clôture
+  (football-data.co.uk) ; 576 matchs seulement ont une cote pré-coup d'envoi.
+- Test A : −0,0135 (p ≈ 0,0000). Test B : −0,0081 (p = 0,0003). Significatif
+  sur les deux fenêtres.
+- Poids choisis sur la validation : 1,0 pour BL1, BL2, EL1, EL2, FL1, PD, PD2,
+  PL, SA, SB ; 0,9 pour ELC ; 0,8 pour FL2.
+- Par compétition, seul PD est significatif sur les deux fenêtres.
+- **Appliqué pour PD seulement** : poids de marché 1,0 pour PD
+  (`ai-service/app/core/market_weight.py`). Les autres compétitions gardent la
+  règle 25 % / 60 %.
+- Rapport : `docs/backtests/market-weight-by-competition.md`.
+
+### Features de classement : fenêtres regroupées (22/12/2026)
+
+- `backtest_standings_features.py --test-seasons 2025-2026,last20` regroupe la
+  saison 2025-2026 et les derniers 20 % (4 767 prédictions), poids figés.
+- Toutes les features −0,0014 (p = 0,14), position seule −0,0006 (p = 0,19),
+  toutes contre position seule −0,0008 (p = 0,15). Aucun test significatif.
+- Le gain initial vient presque uniquement des derniers 20 % (−0,0052) ; la
+  saison 2025-2026 est plate (−0,0002). Gain non confirmé.
+- Rapport : `docs/backtests/standings-features-pooled.md`.
+
+### Dixon-Coles : xi par division et fenêtre plus courte (22/12/2026)
+
+- `ai-service/scripts/backtest_decay_window.py` : mesure sur les 15 saisons
+  anglaises (seanelvidge). Validation sur 2023-2024 et 2024-2025, test unique
+  sur 2025-2026 et 2026-2027.
+- `xi` par division (grille 0,0008 / 0,0019 / 0,0035 / 0,006, même fenêtre de
+  5 000 matchs) : au test +0,00014 de log loss, p = 0,93. Non retenu.
+- Fenêtre plus courte (1 500, 2 500, 3 500, 5 000) : la validation choisit
+  5 000, identique à la référence. Aucun raccourcissement retenu.
+- Rapport : `docs/backtests/decay-window.md`. Rien ne change en production.
+
+### Features de classement : seconde fenêtre (22/12/2026)
+
+- `backtest_standings_features.py` accepte `--test-seasons` : les poids sont
+  alors figés sur ceux choisis sur la validation de la première mesure.
+- Seconde fenêtre, saison 2025-2026 seule (3 630 prédictions) : toutes les
+  features −0,00025 de log loss (p = 0,81), position seule −0,00003
+  (p = 0,96), toutes contre position seule −0,00022 (p = 0,70).
+- Le gain de −0,0052 de la première fenêtre n'est pas confirmé : il pourrait
+  venir des seules lignes avec cote de marché, absentes de 2025-2026.
+- Rapport : `docs/backtests/standings-features-2025-2026.md`.
+- `STANDINGS_FEATURE_WEIGHT` vaut désormais 0 par défaut et dans Docker ; le
+  prior distinct sur les buts attendus n’est pas modifié.
+
+### Historique anglais ancien : import et mesure (22/12/2026)
+
+- Source : `seanelvidge/England-football-results` (CC BY 4.0). CSV téléchargé
+  dans `ai-service/data/external/england-league-results.csv` (ignoré par git).
+- `ai-service/scripts/build_england_results_dataset.py` garde les 15 dernières
+  saisons (2012-2013 → 2026-2027) et les 4 divisions (PL, ELC, EL1, EL2) :
+  29 131 matchs dans `ai-service/data/england-results-dataset.json`.
+- `ai-service/scripts/backtest_english_history.py` : walk-forward sur les
+  saisons 2025-2026 et 2026-2027, référence = 5 000 derniers matchs, variante =
+  les 15 saisons.
+- Résultat : log loss 1,0517 → 1,0513 (Δ −0,0004), p = 0,67 au test de
+  Diebold-Mariano. La décroissance Dixon-Coles (demi-vie d'un an) rend
+  l'historique ancien presque sans effet.
+- Décision : **non retenu**, rien d'importé en base ni de branché dans le
+  moteur. Rapport : `docs/backtests/english-history.md`.
+
 ## Direction visuelle « Carnet de match » (déc. 2026)
 
 - Pages d’accueil (`dashboard`), Matchs (`matches.index`), Résultats (`results`), Montante (`montante.index`), Créer un coupon (`coupon-builder.index`), Mon coupon (`coupon.index`) et Réglages (`settings.index`) partagent le même cadre : en-tête et navigation vert forêt, papier chaud, typographie Archivo pour les titres et chiffres, Newsreader pour les textes. Les variables et le cadre commun sont dans `resources/css/home.css` (actifs via `body.matchday`).
@@ -1194,6 +1335,24 @@ import réel simulé, match sans cotes laissé vide).
 - La page Réglages (`settings.index`) utilise `resources/css/settings.css` : masthead, cartes d’état des services, alertes The Odds API et API-Football, fournisseurs, options avancées et journal d’audit dépliables. Les fonctions existantes sont conservées : vérification d’intégrité, enregistrement des paramètres et accès aux données et alias.
 - La modale d’analyse des matchs (`partials/match-modal`) est rendue via `@stack('modals')` hors de `main` : elle couvre tout l’écran, passe au-dessus de l’en-tête et son corps défile dans la carte (`max-h 92vh`) sur bureau et mobile.
 - Vérifié dans le navigateur (18/12/2026) : `/matches?date_filter=today`, `/results`, `/montante`, `/coupon-builder`, `/coupon` et `/settings` en 1440 px et 390 px, thèmes sombre et clair, ouverture de la modale, des combinés, du coupon rempli et du dialogue de confirmation, aucune erreur console.
+
+## Correctifs de l’audit (22/12/2026)
+
+- Le règlement enregistre maintenant `settled_at_utc` après avoir traité un
+  pronostic officiel, y compris les anciens pronostics sans sélection publiée.
+  La migration `2026_12_22_000001_add_settled_at_utc_to_predictions_table.php`
+  ajoute le marqueur nullable ; un second passage ne retraitera pas ces lignes.
+- Le `--dry-run` Bzzoiro ne crée plus les marchés avant de parcourir les
+  événements ; le test vérifie l’absence d’écriture de marchés, bookmakers et
+  snapshots.
+- Les features de classement sont désactivées par défaut (`0`) dans Python et
+  Docker, car leurs résultats n’ont pas été confirmés par les fenêtres
+  indépendantes.
+- Les assertions de rendu PHPUnit ont été alignées sur les libellés actuels de
+  l’interface ; les vues ne changent pas.
+- Vérification : PHPUnit complet, **307 tests réussis** ; suite Python dans
+  Docker, **153 tests réussis**. Migration appliquée à la base Docker et service
+  IA vérifié (`STANDINGS_FEATURE_WEIGHT=0`, santé HTTP 200).
 
 ## Tests
 

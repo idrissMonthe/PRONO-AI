@@ -74,7 +74,7 @@ class LiveFlashPickTest extends TestCase
 
         $this->get('/')
             ->assertOk()
-            ->assertSee('PRONO FLASH · EN DIRECT')
+            ->assertSee('Scénarios pendant le match')
             ->assertSee('+1,5 buts')
             ->assertSee('projection du modèle')
             ->assertSee('Ce ne sont pas des cotes live de bookmaker')

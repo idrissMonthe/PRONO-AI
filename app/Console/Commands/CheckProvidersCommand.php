@@ -18,7 +18,7 @@ class CheckProvidersCommand extends Command
     protected $signature = 'oracle:check-providers
                             {--json : Sortie JSON pour les scripts de déploiement}';
 
-    protected $description = 'Teste la connectivité sortante vers football-data.org, API-Football et The Odds API';
+    protected $description = 'Teste la connectivité sortante vers football-data.org, API-Football, The Odds API et Bzzoiro';
 
     public function handle(): int
     {
@@ -45,6 +45,16 @@ class CheckProvidersCommand extends Command
                 'headers' => [],
                 'query' => array_filter(['apiKey' => (string) config('services.the_odds_api.api_key')]),
                 'configured' => (string) config('services.the_odds_api.api_key') !== '',
+            ],
+            [
+                'provider' => 'Bzzoiro',
+                'domain' => 'sports.bzzoiro.com',
+                // /coverage/ est public et ne consomme aucune ligne de quota.
+                'url' => rtrim((string) config('services.bzzoiro.base_url', 'https://sports.bzzoiro.com/api/v2'), '/').'/coverage/',
+                'headers' => array_filter(['Authorization' => filled((string) config('services.bzzoiro.api_key'))
+                    ? 'Token '.(string) config('services.bzzoiro.api_key')
+                    : '']),
+                'configured' => (string) config('services.bzzoiro.api_key') !== '',
             ],
         ];
 

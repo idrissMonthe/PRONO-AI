@@ -66,7 +66,7 @@ class ReplayInputs
             ])->all();
 
         $bttsOdds = $snapshots
-            ->whereIn('selection', ['YES', 'NO'])
+            ->where('selection', 'YES')
             ->when($bttsMarketId !== null, fn ($collection) => $collection->where('market_id', $bttsMarketId))
             ->mapWithKeys(fn ($o) => [strtolower($o->selection) => (float) $o->decimal_odds])
             ->all();

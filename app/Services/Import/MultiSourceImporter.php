@@ -13,6 +13,7 @@ use App\Models\Season;
 use App\Models\Team;
 use App\Models\TeamMatchStat;
 use App\Services\FootballData\FootballDataService;
+use Carbon\Carbon;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -685,25 +686,16 @@ class MultiSourceImporter
             return $found;
         }
 
-        $query = FootballMatch::where('league_id', $league->id)
-            ->where('home_team_id', $homeTeam->id)
-            ->where('away_team_id', $awayTeam->id);
-
-        if ($match->kickoffTimeKnown) {
-            $query->whereBetween('match_date_utc', [
-                $match->kickoffUtc->subHours(6),
-                $match->kickoffUtc->addHours(6),
-            ]);
-        } else {
-            // Heure inconnue : rapprochement sur la journée entière, jamais sur
-            // une heure inventée.
-            $query->whereBetween('match_date_utc', [
-                $match->kickoffUtc->startOfDay(),
-                $match->kickoffUtc->endOfDay(),
-            ]);
-        }
-
-        return $query->orderByRaw('CASE WHEN external_id IS NULL THEN 1 ELSE 0 END')->first();
+        // Même rapprochement que l'ingestion : une seule règle d'identité de
+        // rencontre pour toutes les sources (voir locateExistingMatch).
+        return $this->footballData->locateExistingMatch(
+            $match->externalId,
+            $league,
+            $homeTeam,
+            $awayTeam,
+            Carbon::instance($match->kickoffUtc),
+            $match->kickoffTimeKnown
+        );
     }
 
     private function diverges(FootballMatch $existing, NormalizedMatch $incoming): bool

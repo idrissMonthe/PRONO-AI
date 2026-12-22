@@ -14,6 +14,7 @@ use App\Services\Prediction\MarketNormalizationService;
 use App\Services\Prediction\PlayerAvailabilityContext;
 use App\Services\Prediction\PredictionClient;
 use App\Services\Prediction\PredictionRevisionService;
+use App\Models\PredictionRegeneration;
 use App\Models\PredictionRevision;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
@@ -23,6 +24,9 @@ use Throwable;
 
 class GeneratePredictionsCommand extends Command
 {
+    /** @var array<string, array<int, int>> */
+    private array $standingsCache = [];
+
     protected $signature = 'oracle:generate-predictions {--limit=250 : Nombre maximal de matchs à analyser} {--match=* : IDs de matchs à régénérer uniquement} {--league=* : Codes de ligue à traiter} {--force : Force la régénération de toutes les prédictions sans vérification du cache}';
     protected $description = 'Génère les prédictions officielles des prochains matchs.';
 
@@ -60,8 +64,14 @@ class GeneratePredictionsCommand extends Command
 
         $marketId = Market::where('code', '1N2')->value('id');
         $generated = 0;
+        $kept = 0;
         $familyStats = [];
         foreach ($matches as $match) {
+            // Un pronostic déjà publié n'est régénéré que si les données qui
+            // alimentent le moteur changent réellement (voir l'empreinte plus
+            // bas) ou sur demande explicite (--force, --match).
+            $publishedPrediction = $this->hasPublishedPrediction($match) ? $match->officialPrediction : null;
+
             try {
                 // La qualité doit refléter la fraîcheur des cotes et des
                 // données à l'instant de la prédiction, jamais une valeur figée.
@@ -135,7 +145,9 @@ class GeneratePredictionsCommand extends Command
                     || str_contains($leagueName, 'coupe d\'afrique')
                     || str_contains($leagueName, 'africa cup');
 
-                $result = $this->stripRetiredMarkets($client->predict([
+                $standings = $this->standingsContext($match);
+
+                $modelPayload = [
                     'match_id' => (string) $match->id,
                     'home_team' => $match->homeTeam->name,
                     'away_team' => $match->awayTeam->name,
@@ -147,6 +159,10 @@ class GeneratePredictionsCommand extends Command
                     'rest_days_home' => $homeRestDays,
                     'rest_days_away' => $awayRestDays,
                     'is_international' => $isInternational,
+                    'home_rank' => $standings['home_rank'] ?? null,
+                    'away_rank' => $standings['away_rank'] ?? null,
+                    'league_size' => $standings['league_size'] ?? null,
+                    'standings' => $standings['standings'] ?? null,
                     'competition_goals_per_match' => is_numeric($leagueBaselines[$leagueId] ?? null) && (float) $leagueBaselines[$leagueId] >= 0.4
                         ? round((float) $leagueBaselines[$leagueId], 3)
                         : null,
@@ -161,7 +177,7 @@ class GeneratePredictionsCommand extends Command
                     // comptage doit envoyer un objet vide, pas une liste.
                     'counts' => (object) $this->countContext($match),
                     'players' => $this->playerContext($match),
-                ]));
+                ];
 
                 // Sélections plutôt qu'identifiants de marché : ces ids sont
                 // propres au catalogue du fournisseur (15/18/21/…).
@@ -181,7 +197,7 @@ class GeneratePredictionsCommand extends Command
                     ])->all();
 
                 $bttsOdds = $match->oddsSnapshots
-                    ->whereIn('selection', ['YES', 'NO'])
+                    ->where('selection', 'YES')
                     ->when($bttsMarketId !== null, fn ($collection) => $collection->where('market_id', $bttsMarketId))
                     ->mapWithKeys(fn ($o) => [strtolower($o->selection) => (float) $o->decimal_odds])
                     ->all();
@@ -244,6 +260,48 @@ class GeneratePredictionsCommand extends Command
                     'half_time_result' => $halfTimeResultOdds,
                     'half_time_totals' => $halfTimeTotalsOdds,
                 ];
+
+                // Empreinte des données réellement envoyées au moteur. La
+                // fraîcheur (quality_score, heures écoulées) n'en fait pas
+                // partie : seule une donnée nouvelle justifie de remplacer un
+                // pronostic déjà publié, pas le simple passage du temps.
+                $fingerprintInput = $modelPayload;
+                unset($fingerprintInput['quality_score']);
+                $fingerprintInput['odds_context'] = $oddsContext;
+                $fingerprintInput['kickoff_utc'] = $match->match_date_utc?->toIso8601String();
+                $fingerprintInput['is_neutral_ground'] = (bool) $match->is_neutral_ground;
+                $dataFingerprint = hash('sha256', json_encode($fingerprintInput, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+                $explicitRegeneration = $matchIds !== [] || (bool) $this->option('force');
+                $lastTrace = $publishedPrediction
+                    ? PredictionRegeneration::query()->where('match_id', $match->id)->orderByDesc('id')->first()
+                    : null;
+                $previousFingerprint = $lastTrace?->fingerprint;
+
+                if ($publishedPrediction && ! $explicitRegeneration) {
+                    if ($previousFingerprint === null) {
+                        // Publication antérieure à la trace : on enregistre la
+                        // référence sans régénérer, pour ne pas tout réécrire.
+                        PredictionRegeneration::create([
+                            'match_id' => $match->id,
+                            'previous_prediction_id' => $publishedPrediction->id,
+                            'new_prediction_id' => $publishedPrediction->id,
+                            'previous_fingerprint' => null,
+                            'fingerprint' => $dataFingerprint,
+                            'reason' => PredictionRegeneration::REASON_BASELINE,
+                            'changed_fields' => [],
+                            'input_json' => $fingerprintInput,
+                        ]);
+                        $kept++;
+                        continue;
+                    }
+                    if ($previousFingerprint === $dataFingerprint) {
+                        $kept++;
+                        continue;
+                    }
+                }
+
+                $result = $this->stripRetiredMarkets($client->predict($modelPayload));
 
                 $probabilities = $result['probabilities'] ?? null;
                 $review =                 $revisionService->review($result, [
@@ -477,8 +535,25 @@ class GeneratePredictionsCommand extends Command
                     'analysis_missing_json' => $prediction->missing_data_json ?? [],
                     'analysis_updated_at' => now()->utc(),
                 ])->saveQuietly();
+                if ($publishedPrediction) {
+                    $reason = $matchIds !== []
+                        ? PredictionRegeneration::REASON_MATCH_REQUESTED
+                        : ($this->option('force') ? PredictionRegeneration::REASON_FORCED : PredictionRegeneration::REASON_DATA_CHANGED);
+                    PredictionRegeneration::create([
+                        'match_id' => $match->id,
+                        'previous_prediction_id' => $publishedPrediction->id,
+                        'new_prediction_id' => $prediction->id,
+                        'previous_fingerprint' => $previousFingerprint,
+                        'fingerprint' => $dataFingerprint,
+                        'reason' => $reason,
+                        'changed_fields' => $this->changedFingerprintFields($lastTrace?->input_json ?? [], $fingerprintInput),
+                        'input_json' => $fingerprintInput,
+                    ]);
+                }
                 $generated++;
-                $fam = $finalCandidate['family'] ?? $finalCandidate['market'] ?? 'unknown';
+                $fam = $prediction->published_market
+                    ? $revisionService->marketFamily((string) $prediction->published_market, (string) $prediction->published_selection)
+                    : 'unknown';
                 $familyStats[$fam] = ($familyStats[$fam] ?? 0) + 1;
                 $this->line("✓ {$match->homeTeam->short_name} – {$match->awayTeam->short_name} [{$fam}] ({$prediction->confidence_tier})");
             } catch (Throwable $e) {
@@ -499,6 +574,9 @@ class GeneratePredictionsCommand extends Command
         }
 
         $this->info("{$generated} prédiction(s) officielle(s) générée(s).");
+        if ($kept > 0) {
+            $this->line("{$kept} pronostic(s) publié(s) conservé(s) sans changement.");
+        }
         if ($familyStats !== []) {
             $this->line("Répartition par famille de marché :");
             foreach ($familyStats as $fam => $count) {
@@ -509,10 +587,160 @@ class GeneratePredictionsCommand extends Command
     }
 
     /**
+     * Vrai quand la rencontre porte déjà un pronostic publié (sélection
+     * choisie et non en abstention). Un pronostic abstentionniste reste
+     * régénérable quand de nouvelles données arrivent.
+     */
+    private function hasPublishedPrediction(FootballMatch $match): bool
+    {
+        $official = $match->officialPrediction;
+
+        return $official !== null
+            && ! $official->is_abstained
+            && $official->published_market !== null;
+    }
+
+    /**
+     * Champs de l'empreinte dont la valeur a changé entre deux générations.
+     *
+     * @param  array<string, mixed>  $before
+     * @param  array<string, mixed>  $after
+     * @return array<int, string>
+     */
+    private function changedFingerprintFields(array $before, array $after): array
+    {
+        $keys = array_unique(array_merge(array_keys($before), array_keys($after)));
+        $changed = [];
+        foreach ($keys as $key) {
+            $left = json_encode($before[$key] ?? null, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            $right = json_encode($after[$key] ?? null, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            if ($left !== $right) {
+                $changed[] = (string) $key;
+            }
+        }
+        sort($changed);
+
+        return $changed;
+    }
+
+    /**
      * Retire les marchés de tirs et de fautes du résultat Python avant la
      * revue, le stockage et la publication : ils ne font plus partie du
      * catalogue de pronostics.
      */
+    /**
+     * Classement courant du championnat et features associées, calculés
+     * uniquement sur les matchs terminés avant la rencontre : position, points
+     * par match, différence de buts par match, écart de points avec
+     * l'adversaire et table domicile/extérieur. Le cache est borné à la date
+     * du match pour ne jamais réutiliser un classement plus tardif.
+     *
+     * @return array{home_rank:int,away_rank:int,league_size:int,standings:array<string,mixed>}|null
+     */
+    private function standingsContext(FootballMatch $match): ?array
+    {
+        if (! $match->league_id || ! $match->season_id) {
+            return null;
+        }
+
+        $key = $match->league_id.':'.$match->season_id.':'.$match->match_date_utc->toDateTimeString();
+        if (! array_key_exists($key, $this->standingsCache)) {
+            $rows = DB::table('matches')
+                ->where('league_id', $match->league_id)
+                ->where('season_id', $match->season_id)
+                ->where('status', 'FINISHED')
+                ->whereNotNull('home_score')
+                ->whereNotNull('away_score')
+                ->where('match_date_utc', '<', $match->match_date_utc)
+                ->get(['home_team_id', 'away_team_id', 'home_score', 'away_score']);
+
+            $empty = ['played' => 0, 'points' => 0, 'gf' => 0, 'ga' => 0,
+                'home_played' => 0, 'home_points' => 0, 'away_played' => 0, 'away_points' => 0];
+            $table = [];
+            foreach ($rows as $row) {
+                $home = (int) $row->home_team_id;
+                $away = (int) $row->away_team_id;
+                $homeGoals = (int) $row->home_score;
+                $awayGoals = (int) $row->away_score;
+                $table[$home] ??= $empty;
+                $table[$away] ??= $empty;
+                $table[$home]['played']++;
+                $table[$away]['played']++;
+                $table[$home]['gf'] += $homeGoals;
+                $table[$away]['gf'] += $awayGoals;
+                $table[$home]['ga'] += $awayGoals;
+                $table[$away]['ga'] += $homeGoals;
+                $table[$home]['home_played']++;
+                $table[$away]['away_played']++;
+                if ($homeGoals > $awayGoals) {
+                    $homePoints = 3;
+                    $awayPoints = 0;
+                } elseif ($homeGoals < $awayGoals) {
+                    $homePoints = 0;
+                    $awayPoints = 3;
+                } else {
+                    $homePoints = 1;
+                    $awayPoints = 1;
+                }
+                $table[$home]['points'] += $homePoints;
+                $table[$home]['home_points'] += $homePoints;
+                $table[$away]['points'] += $awayPoints;
+                $table[$away]['away_points'] += $awayPoints;
+            }
+
+            uasort($table, fn (array $a, array $b): int => [
+                $b['points'], $b['gf'] - $b['ga'], $b['gf'],
+            ] <=> [$a['points'], $a['gf'] - $a['ga'], $a['gf']]);
+            $this->standingsCache[$key] = $table;
+        }
+
+        $table = $this->standingsCache[$key];
+        $homeTeam = (int) $match->home_team_id;
+        $awayTeam = (int) $match->away_team_id;
+        $size = count($table);
+        $ranks = [];
+        $rank = 1;
+        foreach (array_keys($table) as $teamId) {
+            $ranks[$teamId] = $rank++;
+        }
+        $homeRank = $ranks[$homeTeam] ?? null;
+        $awayRank = $ranks[$awayTeam] ?? null;
+        // Un championnat compte moins de 30 clubs. Au-delà (coupe nationale
+        // avec des centaines de clubs), le « classement » n'a pas de sens et
+        // dépassait la borne du schéma Python (422).
+        if ($homeRank === null || $awayRank === null || $size < 2 || $size > 30 || $homeRank > 30 || $awayRank > 30) {
+            return null;
+        }
+
+        $home = $table[$homeTeam];
+        $away = $table[$awayTeam];
+        // Moins de 3 rencontres : le classement ne décrit pas encore l'équipe.
+        if ($home['played'] < 3 || $away['played'] < 3 || $home['home_played'] < 1 || $away['away_played'] < 1) {
+            return null;
+        }
+
+        $standings = [
+            'home_position' => $homeRank,
+            'away_position' => $awayRank,
+            'league_size' => $size,
+            'home_points_per_match' => round($home['points'] / $home['played'], 4),
+            'away_points_per_match' => round($away['points'] / $away['played'], 4),
+            'home_goal_diff_per_match' => round(($home['gf'] - $home['ga']) / $home['played'], 4),
+            'away_goal_diff_per_match' => round(($away['gf'] - $away['ga']) / $away['played'], 4),
+            'points_gap' => $home['points'] - $away['points'],
+            'min_played' => min($home['played'], $away['played']),
+            'home_home_points_per_match' => round($home['home_points'] / $home['home_played'], 4),
+            'away_away_points_per_match' => round($away['away_points'] / $away['away_played'], 4),
+        ];
+
+        return [
+            'home_rank' => $homeRank,
+            'away_rank' => $awayRank,
+            'league_size' => $size,
+            'standings' => $standings,
+        ];
+    }
+
     private function stripRetiredMarkets(array $result): array
     {
         $retired = static fn ($market, $family = null): bool => MarketNormalizationService::isRetiredMarket(
@@ -525,6 +753,9 @@ class GeneratePredictionsCommand extends Command
                 unset($result['markets'][$key]);
             }
         }
+        if (isset($result['markets']['btts']) && is_array($result['markets']['btts'])) {
+            unset($result['markets']['btts']['no']);
+        }
 
         foreach (($result['market_categories'] ?? []) as $risk => $items) {
             if (! is_array($items)) {
@@ -532,14 +763,20 @@ class GeneratePredictionsCommand extends Command
             }
             $result['market_categories'][$risk] = array_values(array_filter(
                 $items,
-                fn ($item): bool => ! is_array($item) || ! $retired($item['market_id'] ?? null, $item['family'] ?? null)
+                fn ($item): bool => ! is_array($item)
+                    || (! $retired($item['market_id'] ?? null, $item['family'] ?? null)
+                        && ! (strtolower((string) ($item['market_id'] ?? '')) === 'btts'
+                            && strtolower((string) ($item['selection'] ?? '')) === 'no'))
             ));
         }
 
         if (is_array($result['market_predictions'] ?? null)) {
             $result['market_predictions'] = array_values(array_filter(
                 $result['market_predictions'],
-                fn ($item): bool => ! is_array($item) || ! $retired($item['market_id'] ?? null, $item['family'] ?? null)
+                fn ($item): bool => ! is_array($item)
+                    || (! $retired($item['market_id'] ?? null, $item['family'] ?? null)
+                        && ! (strtolower((string) ($item['market_id'] ?? '')) === 'btts'
+                            && strtolower((string) ($item['selection'] ?? '')) === 'no'))
             ));
         }
 

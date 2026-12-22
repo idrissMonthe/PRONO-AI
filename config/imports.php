@@ -157,6 +157,12 @@ return [
             'dfbpokal-2023-24' => ['path'=>'2023-24/cup.txt','base_url'=>'https://raw.githubusercontent.com/openfootball/deutschland/master','code'=>'DFBP','name'=>'DFB-Pokal','country'=>'Germany','season'=>'2023-2024','cross_league_teams'=>true],
             'dfbpokal-2024-25' => ['path'=>'2024-25/cup.txt','base_url'=>'https://raw.githubusercontent.com/openfootball/deutschland/master','code'=>'DFBP','name'=>'DFB-Pokal','country'=>'Germany','season'=>'2024-2025','cross_league_teams'=>true],
             'dfbpokal-2025-26' => ['path'=>'2025-26/cup.txt','base_url'=>'https://raw.githubusercontent.com/openfootball/deutschland/master','code'=>'DFBP','name'=>'DFB-Pokal','country'=>'Germany','season'=>'2025-2026','cross_league_teams'=>true],
+            // Coupes et championnats Super League / Süper Lig disponibles dans openfootball/europe
+            'turkey-cup-2024-25' => ['path'=>'turkey/2024-25_trcup.txt','base_url'=>'https://raw.githubusercontent.com/openfootball/europe/master','code'=>'TRCUP','name'=>'Türkiye Kupası','country'=>'Turkey','season'=>'2024-2025','timezone'=>'Europe/Istanbul','cross_league_teams'=>true],
+            'switzerland-cup-2023-24' => ['path'=>'switzerland/2023-24_chcup.txt','base_url'=>'https://raw.githubusercontent.com/openfootball/europe/master','code'=>'CHCUP','name'=>'Schweizer Cup','country'=>'Switzerland','season'=>'2023-2024','timezone'=>'Europe/Zurich','cross_league_teams'=>true],
+            'switzerland-cup-2024-25' => ['path'=>'switzerland/2024-25_chcup.txt','base_url'=>'https://raw.githubusercontent.com/openfootball/europe/master','code'=>'CHCUP','name'=>'Schweizer Cup','country'=>'Switzerland','season'=>'2024-2025','timezone'=>'Europe/Zurich','cross_league_teams'=>true],
+            'turkey-super-2026-27' => ['path'=>'turkey/2026-27_tr1.txt','base_url'=>'https://raw.githubusercontent.com/openfootball/europe/master','code'=>'OF-TR1','name'=>'Süper Lig','country'=>'Turkey','season'=>'2026-2027','timezone'=>'Europe/Istanbul'],
+            'switzerland-super-2026-27' => ['path'=>'switzerland/2026-27_ch1.txt','base_url'=>'https://raw.githubusercontent.com/openfootball/europe/master','code'=>'OF-CH1','name'=>'Super League (Suisse)','country'=>'Switzerland','season'=>'2026-2027','timezone'=>'Europe/Zurich'],
 
             // Calendrier complet du Championship 2026-27 (552 matchs, joués et
             // à venir, avec l'heure de coup d'envoi). C'est la source de
@@ -504,6 +510,14 @@ return [
                     '2026-11-14', '2026-11-15', '2026-11-27', '2026-11-28',
                     '2026-11-29',
                 ],
+            ],
+            'EFLT' => [
+                'slug' => 'eng.trophy',
+                'code' => 'EFLT',
+                'name' => 'EFL Trophy',
+                'country' => 'England',
+                'season' => '2026-2027',
+                'cross_league_teams' => true,
             ],
         ],
     ],

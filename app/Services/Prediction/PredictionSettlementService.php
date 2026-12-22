@@ -21,7 +21,12 @@ class PredictionSettlementService
             // datée dans le futur ne règle pas un pronostic avant la
             // rencontre (l'import remet déjà ces lignes en SCHEDULED).
             ->where('match_date_utc', '<=', now()->utc())
-            ->whereHas('officialPrediction', fn ($query) => $query->where('is_official', true))
+            // Le marqueur porte sur le règlement complet, pas seulement sur le
+            // marché publié : les prédictions historiques ou abstentionnistes
+            // peuvent aussi avoir des marchés dérivés à évaluer.
+            ->whereHas('officialPrediction', fn ($query) => $query
+                ->where('is_official', true)
+                ->whereNull('settled_at_utc'))
             ->orderBy('id')
             ->chunkById(100, function (Collection $matches) use (&$count): void {
                 foreach ($matches as $match) {
@@ -251,6 +256,8 @@ class PredictionSettlementService
                 );
             }
         }
+
+        $prediction->forceFill(['settled_at_utc' => now()->utc()])->save();
 
         return count($rows);
     }

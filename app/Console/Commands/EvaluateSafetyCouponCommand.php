@@ -156,14 +156,14 @@ class EvaluateSafetyCouponCommand extends Command
             if (isset($marketIds['btts'])) {
                 foreach ($odds->where('market_id', $marketIds['btts']) as $quote) {
                     $pick = strtoupper((string) $quote->selection);
-                    if (! in_array($pick, ['YES', 'NO'], true)) {
+                    if ($pick !== 'YES') {
                         continue;
                     }
-                    $probability = (float) ($derived['btts'][strtolower($pick)] ?? 0);
+                    $probability = (float) ($derived['btts']['yes'] ?? 0);
 
                     $this->addMeasuredCandidate(
                         $candidates, $base, $results, $match,
-                        'BTTS', $pick === 'YES' ? 'Les deux équipes marquent' : 'Au moins une équipe ne marque pas',
+                        'BTTS', 'Les deux équipes marquent',
                         $probability, (float) $quote->decimal_odds,
                         'BTTS_'.$pick, 'BTTS'
                     );
@@ -590,7 +590,7 @@ class EvaluateSafetyCouponCommand extends Command
             '1X2' => '1X2',
             'Over/Under' => 'Over/Under',
             'Double chance' => str_contains($pick, '12') ? '12' : '1X2',
-            'BTTS' => str_ends_with($pick, 'NO') ? 'BTTS Non' : 'BTTS Oui',
+            'BTTS' => 'BTTS Oui',
             'Handicap' => 'Ligne asiatique',
             default => $group,
         };

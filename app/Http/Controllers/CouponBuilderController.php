@@ -256,46 +256,149 @@ class CouponBuilderController extends Controller
         // Cote du ticket affichée au centième : le plafond est lui aussi
         // ramené au centième inférieur pour ne jamais dépasser les 5 % annoncés.
         $upperOdds = $this->maximumCouponOdds($target);
-        $states = [0 => [0 => [[
-            'odds' => 1.0,
-            'log_probability' => 0.0,
-            'calibrated_count' => 0,
-            'market_group_counts' => [],
-            'selections' => [],
-        ]]]];
 
-        foreach ($candidates->groupBy('match_id') as $matchOptions) {
-            $next = $states;
-            foreach ($states as $count => $buckets) {
-                if ($count >= $matchCount) {
+        // Préparer les options une fois : le calcul ne doit pas refaire de
+        // conversions ni de hachages à chaque transition (dépassement des
+        // 30 s de PHP-FPM les jours à beaucoup de matchs).
+        $matchesOptions = [];
+        $minLogOddsByMatch = [];
+        $maxLogOddsByMatch = [];
+        $groupBits = [];
+        foreach ($candidates->groupBy('match_id')->values() as $options) {
+            $prepared = [];
+            foreach ($options as $option) {
+                $odds = (float) ($option['odds'] ?? 0);
+                $probability = (float) ($option['model_prob'] ?? 0);
+                if ($odds <= 1.0 || $probability <= 0.0 || $probability >= 1.0) {
                     continue;
                 }
-                foreach ($buckets as $bucketStates) {
+                $marketGroup = (string) ($option['market_group'] ?? 'Autre');
+                $groupBits[$marketGroup] ??= 1 << count($groupBits);
+                $prepared[] = [
+                    'odds' => $odds,
+                    'log_odds' => log($odds),
+                    'log_probability' => log($probability),
+                    'calibrated' => ! empty($option['family_calibrated']) ? 1 : 0,
+                    'group_bit' => $groupBits[$marketGroup],
+                    'option' => $option,
+                    'key' => implode(':', [
+                        $option['match_id'] ?? '',
+                        $option['market_group'] ?? '',
+                        $option['selection'] ?? '',
+                    ]),
+                ];
+            }
+            if ($prepared !== []) {
+                $matchesOptions[] = $prepared;
+                $logOdds = array_column($prepared, 'log_odds');
+                $minLogOddsByMatch[] = min($logOdds);
+                $maxLogOddsByMatch[] = max($logOdds);
+            }
+        }
+        $totalMatches = count($matchesOptions);
+        if ($totalMatches < $matchCount) {
+            return null;
+        }
+
+        // Bornes de suffisance : depuis un état, le produit des cotes restant
+        // à choisir ne peut ni rester sous la cible ni dépasser le plafond.
+        // Sans elles, un jour à 20 matchs dépassait les 30 s de PHP-FPM.
+        $minSuffix = [];
+        $maxSuffix = [];
+        for ($i = $totalMatches; $i >= 0; $i--) {
+            for ($r = 0; $r <= $matchCount; $r++) {
+                if ($i === $totalMatches) {
+                    $minSuffix[$i][$r] = $r === 0 ? 0.0 : INF;
+                    $maxSuffix[$i][$r] = $r === 0 ? 0.0 : -INF;
+                    continue;
+                }
+                $minInclude = $r > 0 && is_finite($minSuffix[$i + 1][$r - 1])
+                    ? $minLogOddsByMatch[$i] + $minSuffix[$i + 1][$r - 1]
+                    : INF;
+                $minExclude = $minSuffix[$i + 1][$r];
+                $minSuffix[$i][$r] = min($minInclude, $minExclude);
+                $maxInclude = $r > 0 && is_finite($maxSuffix[$i + 1][$r - 1])
+                    ? $maxLogOddsByMatch[$i] + $maxSuffix[$i + 1][$r - 1]
+                    : -INF;
+                $maxExclude = $maxSuffix[$i + 1][$r];
+                $maxSuffix[$i][$r] = max($maxInclude, $maxExclude);
+            }
+        }
+        $logTargetSafe = log(max(0.01, $target - 0.01));
+        $logUpperSafe = log($upperOdds + 0.01);
+        $canStillReach = function (float $logOdds, int $nextIndex, int $remaining) use ($minSuffix, $maxSuffix, $logTargetSafe, $logUpperSafe): bool {
+            $minAdd = $minSuffix[$nextIndex][$remaining] ?? INF;
+            $maxAdd = $maxSuffix[$nextIndex][$remaining] ?? -INF;
+            if (! is_finite($minAdd) || ! is_finite($maxAdd)) {
+                return false;
+            }
+
+            return ($logOdds + $maxAdd) >= $logTargetSafe
+                && ($logOdds + $minAdd) <= $logUpperSafe;
+        };
+
+        // Chaque état garde le meilleur score par (nombre de matchs, palier de
+        // cote). La clé de sélections remplace le hachage pour dédoublonner.
+        $states = [0 => [0 => [[
+            'odds' => 1.0,
+            'log_odds' => 0.0,
+            'log_probability' => 0.0,
+            'calibrated_count' => 0,
+            'diversity' => 0,
+            'group_mask' => 0,
+            'selections' => [],
+            'key' => '',
+        ]]]];
+
+        foreach ($matchesOptions as $index => $matchOptions) {
+            $remainingAfter = $totalMatches - $index - 1;
+            $next = [];
+            foreach ($states as $count => $buckets) {
+                // Un état qui ne peut plus atteindre le nombre exact de matchs
+                // est abandonné : cela réduit fortement les jours chargés.
+                if ($count + $remainingAfter + 1 < $matchCount) {
+                    continue;
+                }
+                foreach ($buckets as $bucket => $bucketStates) {
                     foreach ($bucketStates as $state) {
+                        $neededIfSkipped = $matchCount - $count;
+                        if ($count + $remainingAfter >= $matchCount
+                            && $canStillReach($state['log_odds'], $index + 1, $neededIfSkipped)) {
+                            $next[$count][$bucket][] = $state;
+                        }
+                        if ($count >= $matchCount) {
+                            continue;
+                        }
+                        $newCount = $count + 1;
+                        $neededAfterPick = $matchCount - $newCount;
+                        if ($newCount + $remainingAfter < $matchCount) {
+                            continue;
+                        }
                         foreach ($matchOptions as $option) {
-                            $combinedOdds = $state['odds'] * (float) $option['odds'];
+                            $combinedOdds = $state['odds'] * $option['odds'];
                             if (round($combinedOdds, 2) > $upperOdds) {
                                 continue;
                             }
 
-                            $selections = [...$state['selections'], $option];
-                            $marketGroupCounts = $state['market_group_counts'];
-                            $marketGroup = (string) ($option['market_group'] ?? 'Autre');
-                            $marketGroupCounts[$marketGroup] = ($marketGroupCounts[$marketGroup] ?? 0) + 1;
-                            $newState = [
-                                'odds' => $combinedOdds,
-                                'log_probability' => $state['log_probability'] + log((float) $option['model_prob']),
-                                'calibrated_count' => $state['calibrated_count'] + (! empty($option['family_calibrated']) ? 1 : 0),
-                                'market_group_counts' => $marketGroupCounts,
-                                'selections' => $selections,
-                            ];
-                            $newCount = $count + 1;
-                            if ($newCount === $matchCount
-                                && in_array($this->ticketSignature($selections), $excluded, true)) {
+                            // Masque de groupes de marchés (entier) au lieu de
+                            // recopier un tableau à chaque transition.
+                            $isNewGroup = ($state['group_mask'] & $option['group_bit']) === 0;
+                            $logOdds = $state['log_odds'] + $option['log_odds'];
+                            if (! $canStillReach($logOdds, $index + 1, $neededAfterPick)) {
                                 continue;
                             }
-                            $newBucket = (int) round(log($combinedOdds) * self::ODDS_BIN_PRECISION);
-                            $this->retainState($next, $newCount, $newBucket, $newState, $target, $matchCount, $excluded);
+                            $newState = [
+                                'odds' => $combinedOdds,
+                                'log_odds' => $logOdds,
+                                'log_probability' => $state['log_probability'] + $option['log_probability'],
+                                'calibrated_count' => $state['calibrated_count'] + $option['calibrated'],
+                                'diversity' => $state['diversity'] + ($isNewGroup ? 1 : 0),
+                                'group_mask' => $state['group_mask'] | $option['group_bit'],
+                                'selections' => [...$state['selections'], $option['option']],
+                                'key' => $state['key'] === '' ? $option['key'] : $state['key'].'|'.$option['key'],
+                            ];
+                            $newBucket = (int) round($logOdds * self::ODDS_BIN_PRECISION);
+                            $this->retainState($next, $newCount, $newBucket, $newState, $target);
                         }
                     }
                 }
@@ -304,39 +407,32 @@ class CouponBuilderController extends Controller
         }
 
         $best = null;
-        foreach ($states as $count => $buckets) {
-            // Le nombre saisi est le nombre exact de matchs, pas un plafond :
-            // sinon l'optimisation favorise mécaniquement les tickets plus courts.
-            if ($count !== $matchCount) {
-                continue;
-            }
-            foreach ($buckets as $bucketStates) {
-                foreach ($bucketStates as $state) {
-                    $displayOdds = round($state['odds'], 2);
-                    if ($displayOdds < $target || $displayOdds > $upperOdds) {
-                        continue;
-                    }
-                    $signature = $this->ticketSignature($state['selections']);
-                    if (in_array($signature, $excluded, true)) {
-                        continue;
-                    }
+        foreach (($states[$matchCount] ?? []) as $bucketStates) {
+            foreach ($bucketStates as $state) {
+                $displayOdds = round($state['odds'], 2);
+                if ($displayOdds < $target || $displayOdds > $upperOdds) {
+                    continue;
+                }
+                $signature = $this->ticketSignature($state['selections']);
+                if (in_array($signature, $excluded, true)) {
+                    continue;
+                }
 
-                    $score = [
-                        count($state['market_group_counts']),
-                        $state['log_probability'],
-                        $state['calibrated_count'],
-                        -abs($state['odds'] - $target),
+                $score = [
+                    $state['diversity'],
+                    $state['log_probability'],
+                    $state['calibrated_count'],
+                    -abs($state['odds'] - $target),
+                ];
+                if ($best === null || $score > $best['score']) {
+                    $best = [
+                        'selections' => $state['selections'],
+                        'combined_odds' => $displayOdds,
+                        'combined_probability' => exp($state['log_probability']),
+                        'calibrated_count' => $state['calibrated_count'],
+                        'score' => $score,
+                        'signature' => $signature,
                     ];
-                    if ($best === null || $score > $best['score']) {
-                        $best = [
-                            'selections' => $state['selections'],
-                            'combined_odds' => $displayOdds,
-                            'combined_probability' => exp($state['log_probability']),
-                            'calibrated_count' => $state['calibrated_count'],
-                            'score' => $score,
-                            'signature' => $signature,
-                        ];
-                    }
                 }
             }
         }
@@ -367,47 +463,45 @@ class CouponBuilderController extends Controller
         return round($lowestOddsByMatch->reduce(fn (float $product, float $odds): float => $product * $odds, 1.0), 2);
     }
 
-    private function retainState(
-        array &$states,
-        int $count,
-        int $bucket,
-        array $candidate,
-        float $target,
-        int $matchCount,
-        array $excluded
-    ): void
+    private function retainState(array &$states, int $count, int $bucket, array $candidate, float $target): void
     {
         $statesForBucket = $states[$count][$bucket] ?? [];
-        $signature = $this->ticketSignature($candidate['selections']);
-        if ($count === $matchCount && in_array($signature, $excluded, true)) {
-            return;
-        }
-
         foreach ($statesForBucket as $existing) {
-            if ($this->ticketSignature($existing['selections']) === $signature) {
+            if ($existing['key'] === $candidate['key']) {
                 return;
             }
         }
 
+        // Insertion triée dans un faisceau de 8 éléments : pas de usort complet
+        // ni de nouveau hachage à chaque transition.
         $statesForBucket[] = $candidate;
-        usort($statesForBucket, function (array $left, array $right) use ($target): int {
-            $diversityOrder = count($right['market_group_counts']) <=> count($left['market_group_counts']);
-            if ($diversityOrder !== 0) {
-                return $diversityOrder;
+        for ($i = count($statesForBucket) - 1; $i > 0; $i--) {
+            if (! $this->stateIsBetter($statesForBucket[$i], $statesForBucket[$i - 1], $target)) {
+                break;
             }
+            [$statesForBucket[$i - 1], $statesForBucket[$i]] = [$statesForBucket[$i], $statesForBucket[$i - 1]];
+        }
+        if (count($statesForBucket) > self::BEAM_PER_STATE) {
+            array_pop($statesForBucket);
+        }
 
-            $probabilityOrder = $right['log_probability'] <=> $left['log_probability'];
-            if ($probabilityOrder !== 0) {
-                return $probabilityOrder;
-            }
-            $calibrationOrder = $right['calibrated_count'] <=> $left['calibrated_count'];
+        $states[$count][$bucket] = $statesForBucket;
+    }
 
-            return $calibrationOrder !== 0
-                ? $calibrationOrder
-                : abs($left['odds'] - $target) <=> abs($right['odds'] - $target);
-        });
+    /** Même ordre de préférence que l'ancien tri : diversité, probabilité, calibration, proximité de la cible. */
+    private function stateIsBetter(array $left, array $right, float $target): bool
+    {
+        if ($left['diversity'] !== $right['diversity']) {
+            return $left['diversity'] > $right['diversity'];
+        }
+        if ($left['log_probability'] !== $right['log_probability']) {
+            return $left['log_probability'] > $right['log_probability'];
+        }
+        if ($left['calibrated_count'] !== $right['calibrated_count']) {
+            return $left['calibrated_count'] > $right['calibrated_count'];
+        }
 
-        $states[$count][$bucket] = array_slice($statesForBucket, 0, self::BEAM_PER_STATE);
+        return abs($left['odds'] - $target) < abs($right['odds'] - $target);
     }
 
     private function ticketSignature(array $selections): string

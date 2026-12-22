@@ -39,3 +39,6 @@ __pycache__/
 
 # Passation pour les agents : jamais versionnée
 /AGENT_HANDOVER.md
+
+# Environnement Python local (Temporal, ai-service)
+/.venv

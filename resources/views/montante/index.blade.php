@@ -5,10 +5,10 @@
                 <p class="hm-kicker">Sélection quotidienne · Africa/Douala</p>
                 <h1>Montante <span class="mt-serif">un coupon bâti, pas deviné.</span></h1>
                 <p class="mt-deck">
-                    Le modèle recherche 2 à 4 sélections fortes parmi les pronostics publiés sur la page principale,
-                    avec des cotes bookmaker récentes et une cote totale comprise entre 2,02 et 2,80. Un coupon est proposé
-                    chaque matin et enregistré pour la journée. Si aucune combinaison publiée n’est possible, le bassin
-                    des marchés cotés est utilisé et la page le signale.
+                    Le modèle recherche 2 à 4 sélections fortes parmi les pronostics publiés validés sur la page
+                    principale, sur des marchés suffisamment calibrés, avec des cotes bookmaker récentes et une cote
+                    totale comprise entre 2,02 et 2,80. Un coupon est proposé chaque matin et enregistré pour la journée.
+                    Aucun autre marché n’est utilisé en repli : sans deux jambes conformes, aucun coupon n’est proposé.
                 </p>
                 <x-no-odds-note scope="montante" class="mt-no-odds" />
             </div>
@@ -37,12 +37,6 @@
             <a href="{{ route('montante.index', ['date' => $tomorrow->toDateString()]) }}" class="mt-day {{ $date->isSameDay($tomorrow) ? 'is-active' : '' }}">Demain</a>
         </nav>
 
-        @if($offPublished)
-            <section class="mt-callout">
-                <strong>Sélections hors pronostic publié</strong>
-                <p>Aucune combinaison n’était possible avec les seuls pronostics publiés de la page principale. Ce coupon utilise d’autres marchés cotés par le bookmaker pour la même journée.</p>
-            </section>
-        @endif
         @unless($tierIsStrict)
             @if($ticket && $tier)
                 <section class="mt-callout">
@@ -96,7 +90,7 @@
             <section class="mt-empty">
                 <p class="hm-kicker">Journée sans coupon</p>
                 <h2>Pas de combinaison possible pour cette journée</h2>
-                <p>{{ $eligibleLegs }} sélection(s) vérifient les critères de qualité. Il faut au moins deux matchs distincts dont les cotes bookmaker sont récentes et dont la combinaison atteint une cote totale suffisante, y compris avec les critères élargis.</p>
+                <p>{{ $eligibleLegs }} sélection(s) vérifient les critères de qualité publiés, validés et calibrés. Il faut au moins deux matchs distincts dont le pronostic publié est validé, le marché suffisamment calibré et les cotes bookmaker récentes, avec une combinaison atteignant une cote totale suffisante.</p>
                 <p>Sans cote bookmaker récente pour au moins deux matchs, aucun coupon vérifiable ne peut être proposé : le modèle refuse d’inventer un prix.</p>
                 @if($alternativesExhausted)
                     <p class="mt-empty-note">Toutes les variantes disponibles ont été proposées ; la première proposition est de nouveau affichée.</p>

@@ -566,13 +566,13 @@ class ParlayService
 
             // D. Marché BTTS si cote disponible
             $bttsOdds = $this->oddsFor($match, 'btts')
-                ->filter(fn ($odd) => in_array($odd->selection, ['YES', 'NO'], true));
+                ->filter(fn ($odd) => $odd->selection === 'YES');
             foreach ($bttsOdds as $bOdd) {
-                $key = strtolower($bOdd->selection) === 'yes' ? 'yes' : 'no';
+                $key = 'yes';
                 $p = (float) ($derived['btts'][$key] ?? 0);
                 if ($p >= 0.40 && (float)$bOdd->decimal_odds > 1.15 && $this->modelAgreesWithMarket($p, (float) $bOdd->decimal_odds)) {
                     $o = (float) $bOdd->decimal_odds;
-                    $label = $key === 'yes' ? 'Les 2 équipes marquent' : 'Au moins une équipe ne marque pas';
+                    $label = 'Les 2 équipes marquent';
                     $candidates[] = [
                         'match_id'        => $match->id,
                         'match_label'     => $matchLabel,
@@ -739,7 +739,6 @@ class ParlayService
         };
 
         // Le coupon présenté comme le plus fiable exige une calibration historique.
-        // Une probabilité élevée, y compris sur le BTTS Non, ne suffit pas.
         $moderatePool = collect($candidates)
             ->where('model_prob', '>=', 0.60)
             ->filter(fn (array $candidate): bool => $this->revisionService->familyCalibrated((string) ($candidate['market_family'] ?? '')))
@@ -1019,7 +1018,6 @@ class ParlayService
         }
 
         $add('btts_yes', 'Les deux équipes marquent', 'BTTS', $markets['btts']['yes'] ?? null);
-        $add('btts_no', 'Au moins une équipe ne marque pas', 'BTTS', $markets['btts']['no'] ?? null);
 
         foreach ([
             '1X' => "{$home} ou nul",
@@ -1506,7 +1504,7 @@ class ParlayService
             'Double chance' => str_contains($selection, '12') ? '12' : '1X2',
             'Total buts' => 'Over/Under',
             'Buts par équipe' => 'Buts équipe',
-            'BTTS' => str_ends_with($selection, 'NO') ? 'BTTS Non' : 'BTTS Oui',
+            'BTTS' => str_ends_with($selection, 'YES') ? 'BTTS Oui' : null,
             'Handicap' => 'Ligne asiatique',
             default => $group,
         };

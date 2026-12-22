@@ -98,16 +98,10 @@ class PublishedPickOddsResolver
         }
 
         if ($market === 'btts') {
-            if (in_array($lower, ['yes', 'no'], true)) {
-                return ['code' => 'btts', 'selection' => strtoupper($lower), 'line' => null];
-            }
-            if (str_starts_with($lower, 'btts_')) {
-                $value = substr($lower, 5);
-
-                return in_array($value, ['yes', 'no'], true)
-                    ? ['code' => 'btts', 'selection' => strtoupper($value), 'line' => null]
-                    : null;
-            }
+            $value = str_starts_with($lower, 'btts_') ? substr($lower, 5) : $lower;
+            return $value === 'yes'
+                ? ['code' => 'btts', 'selection' => 'YES', 'line' => null]
+                : null;
 
             return null;
         }

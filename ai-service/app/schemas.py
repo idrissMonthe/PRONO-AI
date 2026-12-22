@@ -47,6 +47,24 @@ class ScorePrediction(BaseModel):
     p: float
 
 
+class StandingsFeatures(BaseModel):
+    """Features de classement d'avant-match, calculées par Laravel uniquement
+    sur les rencontres terminées avant le coup d'envoi. Absent = aucun
+    ajustement par les features de classement."""
+
+    home_position: int = Field(ge=1, le=30)
+    away_position: int = Field(ge=1, le=30)
+    league_size: int = Field(ge=2, le=30)
+    home_points_per_match: float = Field(ge=0.0, le=3.0)
+    away_points_per_match: float = Field(ge=0.0, le=3.0)
+    home_goal_diff_per_match: float = Field(ge=-10.0, le=10.0)
+    away_goal_diff_per_match: float = Field(ge=-10.0, le=10.0)
+    points_gap: int = Field(ge=-100, le=100)
+    min_played: int = Field(ge=1, le=60)
+    home_home_points_per_match: Optional[float] = Field(default=None, ge=0.0, le=3.0)
+    away_away_points_per_match: Optional[float] = Field(default=None, ge=0.0, le=3.0)
+
+
 class PredictRequest(BaseModel):
     match_id: Optional[str] = "demo-match-1"
     home_team: str = Field(min_length=1, max_length=100)
@@ -61,6 +79,15 @@ class PredictRequest(BaseModel):
     rest_days_home: float = Field(default=7.0, ge=0.0, le=60.0)
     rest_days_away: float = Field(default=7.0, ge=0.0, le=60.0)
     is_international: bool = False
+    # Classement courant dans le championnat (1 = premier). Absent = aucun
+    # ajustement de classement n'est appliqué.
+    home_rank: Optional[int] = Field(default=None, ge=1, le=60)
+    away_rank: Optional[int] = Field(default=None, ge=1, le=60)
+    league_size: Optional[int] = Field(default=None, ge=2, le=60)
+    # Features de classement complètes (position, points par match, différence
+    # de buts par match, écart de points, table domicile/extérieur). Quand ce
+    # bloc est fourni, il remplace le prior de classement simple ci-dessus.
+    standings: Optional[StandingsFeatures] = None
     competition_goals_per_match: Optional[float] = Field(default=None, ge=0.4, le=6.0)
     # Code de compétition interne : sert à choisir la bonne référence xG.
     competition: Optional[str] = Field(default=None, max_length=20)

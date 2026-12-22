@@ -133,7 +133,7 @@ MARKETS: List[MarketDefinition] = [
             ["over", "under"], [SCORE_MATRIX], "score_matrix", "supported",
             parameters={"team": "home|away", "line": "0.5..3.5"}),
     _market("btts", "goals", "Les deux équipes marquent", "full",
-            ["yes", "no"], [SCORE_MATRIX], "score_matrix", "supported"),
+            ["yes"], [SCORE_MATRIX], "score_matrix", "supported"),
     _market("exact_score", "goals", "Score exact", "full",
             ["0-0..6-6"], [SCORE_MATRIX], "score_matrix", "conditional",
             notes="Publié uniquement dans la catégorie Audacieux et avec une "

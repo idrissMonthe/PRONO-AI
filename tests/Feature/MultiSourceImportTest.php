@@ -517,4 +517,39 @@ TXT),
         $this->assertEqualsWithDelta(0.40, $stats['home']['xg'], 0.001);
         $this->assertSame(0, $stats['away']['shots']);
     }
+
+    public function test_a_second_source_with_short_team_names_does_not_create_a_second_fixture(): void
+    {
+        $footballData = app(FootballDataService::class);
+        $record = [
+            'league_code' => 'OF-NL1',
+            'league_name' => 'Eredivisie',
+            'country' => 'Netherlands',
+            'season' => '2026-2027',
+            'season_year_start' => 2026,
+            'season_year_end' => 2027,
+            'date' => '2026-12-20T13:30:00+00:00',
+            'status' => 'SCHEDULED',
+        ];
+
+        $footballData->ingestMatchRecord($record + [
+            'external_id' => 'openfootball-world:0fe18c7b',
+            'home_team' => 'Feyenoord Rotterdam',
+            'away_team' => "FC Twente '65",
+        ], 'openfootball-world');
+
+        $footballData->ingestMatchRecord($record + [
+            'external_id' => 'fduk:2627:N1:2026-12-20:feyenoord:twente',
+            'home_team' => 'Feyenoord',
+            'away_team' => 'Twente',
+        ], 'football-data-uk');
+
+        $this->assertSame(1, FootballMatch::count(), 'La même affiche ne doit apparaître qu’une fois.');
+        $this->assertSame('openfootball-world:0fe18c7b', FootballMatch::firstOrFail()->external_id);
+        $this->assertDatabaseHas('provider_entity_maps', [
+            'entity_type' => 'match',
+            'provider' => 'football-data-uk',
+            'internal_id' => FootballMatch::firstOrFail()->id,
+        ]);
+    }
 }

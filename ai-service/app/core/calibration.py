@@ -222,9 +222,76 @@ def _prepare(
     return rows, targets
 
 
+class TemperatureCalibrator:
+    """Single-parameter temperature scaling in log-probability space.
+
+    Transforms ``p'_i ∝ p_i ** (1 / T)``. Keeps the model untouched when the
+    validation window has fewer than ``MIN_CALIBRATION_SAMPLES`` rows.
+    """
+
+    name = "temperature"
+
+    def __init__(self, bounds: Tuple[float, float] = (0.5, 2.5)) -> None:
+        self.temperature = 1.0
+        self.bounds = bounds
+        self.is_fitted = False
+        self.sample_size = 0
+
+    def _scale(self, row: Sequence[float], temperature: float) -> List[float]:
+        t = max(1e-3, float(temperature))
+        logs = [math.log(_clip(value)) / t for value in row]
+        max_log = max(logs)
+        exps = [math.exp(value - max_log) for value in logs]
+        total = float(sum(exps))
+        if total <= 0.0:
+            return [1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0]
+        return [value / total for value in exps]
+
+    def fit(self, probabilities: Sequence[Sequence[float]], outcomes: Sequence[str]) -> "TemperatureCalibrator":
+        from scipy.optimize import minimize_scalar
+
+        rows, targets = _prepare(probabilities, outcomes)
+        if len(rows) < MIN_CALIBRATION_SAMPLES:
+            self.temperature = 1.0
+            self.is_fitted = False
+            self.sample_size = 0
+            return self
+
+        def objective(t: float) -> float:
+            total = 0.0
+            for row, target in zip(rows, targets):
+                scaled = self._scale(row, t)
+                total += -math.log(_clip(scaled[target]))
+            return total / len(rows)
+
+        result = minimize_scalar(objective, bounds=self.bounds, method="bounded")
+        self.temperature = float(result.x) if result.success else 1.0
+        self.is_fitted = True
+        self.sample_size = len(rows)
+        return self
+
+    def transform_row(self, row: Sequence[float]) -> List[float]:
+        if not self.is_fitted:
+            return _normalize_row(row)
+        return self._scale(row, self.temperature)
+
+    def transform(self, probabilities: Sequence[Sequence[float]]) -> List[List[float]]:
+        return [self.transform_row(row) for row in probabilities]
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "method": self.name,
+            "is_fitted": self.is_fitted,
+            "sample_size": self.sample_size,
+            "temperature": round(self.temperature, 6),
+        }
+
+
 def make_calibrator(method: Optional[str]):
     if method == "platt":
         return PlattCalibrator()
     if method == "isotonic":
         return IsotonicCalibrator()
+    if method == "temperature":
+        return TemperatureCalibrator()
     return None

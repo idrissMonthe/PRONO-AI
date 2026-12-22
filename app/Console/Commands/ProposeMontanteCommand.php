@@ -38,7 +38,7 @@ class ProposeMontanteCommand extends Command
 
         $result = $proposals->propose($date);
         if ($result['ticket'] === null || $result['tier_key'] === null) {
-            $this->warn("Aucun coupon Montante possible pour le {$date->toDateString()} : pas assez de sélections avec cote bookmaker récente.");
+            $this->warn("Aucun coupon Montante possible pour le {$date->toDateString()} : pas assez de sélections publiées, validées, calibrées avec cote bookmaker récente.");
 
             return self::SUCCESS;
         }
@@ -57,8 +57,7 @@ class ProposeMontanteCommand extends Command
             ])->all()
         );
         $this->line('Cote totale : '.number_format((float) $result['ticket']['combined_odds'], 2, ',', ' ')
-            .' · probabilité : '.number_format((float) $result['ticket']['combined_probability'] * 100, 1, ',', ' ').' %'
-            .($result['off_published'] ? ' · sélections hors pronostic publié' : ''));
+            .' · probabilité : '.number_format((float) $result['ticket']['combined_probability'] * 100, 1, ',', ' ').' %');
 
         return self::SUCCESS;
     }

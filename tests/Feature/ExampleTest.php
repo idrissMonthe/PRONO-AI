@@ -32,7 +32,7 @@ class ExampleTest extends TestCase
     {
         $response = $this->get('/');
         $response->assertStatus(200);
-        $response->assertSee('Tableau de Bord Analytique', false);
+        $response->assertSee('Des probabilités,', false);
     }
 
     public function test_dashboard_includes_timed_matches_as_upcoming(): void
@@ -99,7 +99,7 @@ class ExampleTest extends TestCase
     {
         $response = $this->get('/comparator');
         $response->assertStatus(200);
-        $response->assertSee('Comparateur de Performances', false);
+        $response->assertSee('Comparer deux équipes', false);
     }
 
     public function test_odds_and_markets_page_loads(): void
@@ -150,7 +150,7 @@ class ExampleTest extends TestCase
     {
         $response = $this->get('/settings');
         $response->assertStatus(200);
-        $response->assertSee('Centre de Diagnostic', false);
+        $response->assertSee('Centre de diagnostic', false);
     }
 
     public function test_hash_chain_verification_route(): void

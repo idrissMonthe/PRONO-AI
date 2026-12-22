@@ -12,8 +12,10 @@ use App\Console\Commands\SyncMatchesCommand;
 use App\Console\Commands\TrainPredictionModelCommand;
 use App\Console\Commands\GeneratePredictionsCommand;
 use App\Console\Commands\SyncOddsCommand;
+use App\Console\Commands\SyncBzzoiroOddsCommand;
 use App\Console\Commands\SyncFootballDataUkFixturesCommand;
 use App\Console\Commands\SyncLiveScoresCommand;
+use App\Console\Commands\SyncEspnResultsCommand;
 use App\Console\Commands\SyncTheSportsDbKickoffsCommand;
 use App\Console\Commands\SyncApiFootballCommand;
 use App\Console\Commands\SettleParlaysCommand;
@@ -139,15 +141,51 @@ $task(Schedule::command(SyncOddsCommand::class,     [
     ->then($generatePredictionsAfterImport)
     ->appendOutputTo(storage_path('logs/oracle-odds-uecl.log'));
 
+// Coupes absentes de fixtures.csv (Coupe de France, EFL Cup) : relevé ciblé
+// tous les deux jours, uniquement pour les matchs proches et le marché publié.
+// Coût plafonné : 2 sports × 3 marchés + 10 événements × 1 marché = 16 crédits.
+$task(Schedule::command(SyncOddsCommand::class, [
+        '--sport' => ['soccer_france_coupe_de_france', 'soccer_england_efl_cup'],
+        '--targeted-event-markets',
+        '--event-budget' => 10,
+        '--event-horizon-hours' => 36,
+    ])
+    ->cron('0 11 */2 * *')
+    ->timezone('Africa/Douala')
+    ->when(fn (): bool => (bool) config('services.the_odds_api.enabled', false))
+    ->withoutOverlapping())
+    ->then($generatePredictionsAfterImport)
+    ->appendOutputTo(storage_path('logs/oracle-odds-cups.log'));
+
+// Bzzoiro (optionnel) : cotes consensus gratuites quand BZZOIRO_API_KEY est
+// renseignée. Sans clé, la tâche et la commande ne font aucun appel.
+$task(Schedule::command(SyncBzzoiroOddsCommand::class)
+    ->dailyAt('12:10')
+    ->timezone('Africa/Douala')
+    ->when(fn (): bool => (bool) config('services.bzzoiro.enabled', true)
+        && filled((string) config('services.bzzoiro.api_key')))
+    ->withoutOverlapping())
+    ->then($generatePredictionsAfterImport)
+    ->appendOutputTo(storage_path('logs/oracle-bzzoiro.log'));
+
 // Taça de Portugal, Coupe de France et Conference League : calendrier et
 // résultats publiés par l'API ESPN (sans clé). L'UECL n'est couverte par
 // aucune autre source de scores (The Odds API ne fournit que les cotes).
-$task(Schedule::command(ImportEspnCupsCommand::class, ['--cup' => ['TDP', 'CDF', 'UECL']])
+$task(Schedule::command(ImportEspnCupsCommand::class, ['--cup' => ['TDP', 'CDF', 'UECL', 'EFLT']])
     ->dailyAt('05:50')
     ->timezone('Africa/Douala')
     ->when(fn (): bool => (bool) config('imports.espn_cups.enabled', true))
     ->withoutOverlapping())
     ->then($generatePredictionsAfterImport)
+    ->appendOutputTo(storage_path('logs/oracle-espn-cups.log'));
+
+// Second passage ESPN en soirée : les résultats des matchs de coupe terminés
+// dans l'après-midi sont disponibles sans attendre le lendemain.
+$task(Schedule::command(ImportEspnCupsCommand::class, ['--cup' => ['TDP', 'CDF', 'UECL', 'EFLT']])
+    ->dailyAt('22:30')
+    ->timezone('Africa/Douala')
+    ->when(fn (): bool => (bool) config('imports.espn_cups.enabled', true))
+    ->withoutOverlapping())
     ->appendOutputTo(storage_path('logs/oracle-espn-cups.log'));
 
 // Cotes 1N2 des matchs à venir, sans clé ni quota : `fixtures.csv` est publié
@@ -258,6 +296,15 @@ $task(Schedule::command(ImportFootballDataUkCommand::class, ['--season' => ['262
     ->withoutOverlapping())
     ->appendOutputTo(storage_path('logs/oracle-football-data-uk.log'));
 
+// Rattrapage du matin : les rencontres de la veille sont relues pour passer
+// de SCHEDULED à FINISHED, même si le passage du soir a eu lieu avant la fin
+// des matchs. Sans lui, les coupons et pronostics restaient en attente.
+$task(Schedule::command(ImportFootballDataUkCommand::class, ['--season' => ['2627']])
+    ->dailyAt('06:20')
+    ->timezone('Europe/London')
+    ->withoutOverlapping())
+    ->appendOutputTo(storage_path('logs/oracle-football-data-uk.log'));
+
 $task(Schedule::command(UpdateOddsMovementCommand::class)
     ->everyTenMinutes()
     ->timezone('Africa/Douala')
@@ -278,6 +325,24 @@ $task(Schedule::command(SyncLiveScoresCommand::class)
     // Verrou court : un conteneur tué ne bloque pas le live pendant 24 h.
     ->withoutOverlapping(5))
     ->appendOutputTo(storage_path('logs/oracle-live.log'));
+
+// Rattrapage quotidien des résultats sur 7 jours : récupère les matchs dont
+// le score n'était pas encore publié ou dont la synchronisation a été coupée.
+$task(Schedule::command(SyncLiveScoresCommand::class, ['--days-back' => 7])
+    ->dailyAt('06:10')
+    ->timezone('Africa/Douala')
+    ->withoutOverlapping())
+    ->appendOutputTo(storage_path('logs/oracle-live-catchup.log'));
+
+// Clôture ESPN : plusieurs sources (football-data-uk, TheSportsDB,
+// openfootball) ne publient jamais le score final. Sans ce passage, les
+// verdicts des jambes Montante restaient « En attente » et l'apprentissage
+// n'avait aucune jambe réglée à lire.
+$task(Schedule::command(SyncEspnResultsCommand::class, ['--days' => 2])
+    ->everyFifteenMinutes()
+    ->timezone('Africa/Douala')
+    ->withoutOverlapping(10))
+    ->appendOutputTo(storage_path('logs/oracle-espn-results.log'));
 
 // Scores OpenLigaDB des matchs proches du coup d'envoi : une requête par
 // rencontre toutes les deux minutes, avec un plafond prudent pour respecter
