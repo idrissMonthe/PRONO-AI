@@ -1275,6 +1275,21 @@ import réel simulé, dry-run sans écriture, match sans cotes laissé vide).
   règle 25 % / 60 %.
 - Rapport : `docs/backtests/market-weight-by-competition.md`.
 
+### Poids du marché par compétition : cotes pré-match (22/12/2026)
+
+- Même mesure avec les **cotes pré-coup d'envoi** réellement utilisées en
+  production : 576 matchs avec cote (28/10–21/12/2026), poids repris de la
+  mesure de clôture (`market-weight-choices.json`). Test A 01/01–30/11/2026
+  (164 lignes), test B à partir du 01/12/2026 (411 lignes).
+- Poids par compétition : test A Δ −0,0158 (p = 0,12), test B Δ −0,0046
+  (p = 0,35) → non significatif sur les deux fenêtres.
+- PD seul (1,0) : test A Δ −0,0033 (p = 0,53), test B Δ −0,0032 (p = 0,045)
+  → significatif sur test B seulement.
+- Par compétition, seul PD est significatif (test B, p = 0,021) ; ELC, FL1 et
+  SA augmentent sur une fenêtre. **Décision : non retenu**, rien de nouveau
+  n'est appliqué. La limite de puissance est réelle (164 et 411 lignes).
+- Rapport : `docs/backtests/market-weight-by-competition-prematch.md`.
+
 ### Features de classement : fenêtres regroupées (22/12/2026)
 
 - `backtest_standings_features.py --test-seasons 2025-2026,last20` regroupe la

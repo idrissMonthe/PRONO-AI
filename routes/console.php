@@ -236,7 +236,7 @@ $task(Schedule::command(ImportOpenFootballWorldCommand::class, ['--league' => $o
 // Calendrier des coupes absentes des dépôts openfootball (Copa del Rey,
 // Coppa Italia) : TheSportsDB fournit les tours publiés, puis les pronostics
 // des rencontres à venir sont générés immédiatement.
-$task(Schedule::command(ImportTheSportsDbCupsCommand::class, ['--league' => ['CDR', 'CI']])
+$task(Schedule::command(ImportTheSportsDbCupsCommand::class, ['--league' => ['CDR', 'CI', 'TRCUP', 'GRCUP']])
     ->dailyAt('05:40')
     ->timezone('Africa/Douala')
     ->when(fn (): bool => (bool) config('imports.thesportsdb.enabled', false))
@@ -260,7 +260,7 @@ $task(Schedule::command(ImportTheSportsDbLeaguesCommand::class)
 // commencer, pour respecter le quota de la clé publique TheSportsDB.
 // Option booléenne : la passer comme clé associative (`'--live' => true`)
 // produit `--live=1`, que Symfony refuse. Elle doit être une valeur simple.
-$task(Schedule::command(ImportTheSportsDbCupsCommand::class, ['--league' => ['CDR', 'CI'], '--live'])
+$task(Schedule::command(ImportTheSportsDbCupsCommand::class, ['--league' => ['CDR', 'CI', 'TRCUP', 'GRCUP'], '--live'])
     ->everyFiveMinutes()
     ->timezone('Africa/Douala')
     ->when(fn (): bool => (bool) config('imports.thesportsdb.enabled', false))

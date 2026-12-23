@@ -210,22 +210,51 @@ class TheSportsDbConnector
         $key = (string) ($this->config['api_key'] ?? '123');
         $pause = (int) ($this->config['pause_ms'] ?? 2500);
         $season = (string) ($league['season'] ?? '');
-        $rounds = array_values(array_unique(array_filter(array_map(
+        $rounds = array_values(array_unique(array_map(
             'intval',
-            (array) ($league['rounds'] ?? [])
-        ))));
+            array_filter(
+                (array) ($league['rounds'] ?? []),
+                static fn ($round): bool => $round !== null && $round !== ''
+            )
+        )));
+        $discoverUntil = array_key_exists('discover_rounds_until', $league)
+            ? max(-1, (int) $league['discover_rounds_until'])
+            : null;
+        $probeLimit = max(0, (int) ($this->config['discover_max_probes'] ?? 8));
+        $probeRetryHours = max(1, (int) ($this->config['discover_retry_hours'] ?? 6));
+        $roundRefreshHours = max(1, (int) ($this->config['round_refresh_hours'] ?? 24));
         $cachePath = $this->cupCachePath($league);
 
         $cached = $refresh ? [] : $this->loadCache($cachePath);
         $stored = (array) ($cached['rounds'] ?? []);
+        $probed = (array) ($cached['probed'] ?? []);
+        $checked = (array) ($cached['checked'] ?? []);
 
-        foreach ($rounds as $round) {
+        // Tous les tours en cache sont relus une fois par jour : les tours
+        // configurés comme les tours trouvés par découverte (ex. tour 0 de
+        // TRCUP). Sans cela, un match ajouté plus tard à un tour découvert ne
+        // serait jamais importé.
+        $refreshRounds = $rounds;
+        foreach (array_keys($stored) as $cachedKey) {
+            $cachedRound = (int) $cachedKey;
+            if (! in_array($cachedRound, $refreshRounds, true)) {
+                $refreshRounds[] = $cachedRound;
+            }
+        }
+
+        foreach ($refreshRounds as $round) {
             $cachedRound = (string) $round;
             $hasCache = array_key_exists($cachedRound, $stored);
             $needsLiveRefresh = $refreshLive && ! $refresh && $hasCache
                 && $this->roundNeedsLiveRefresh((array) $stored[$cachedRound]);
+            $isStale = false;
+            if ($hasCache && ! $refresh && ! $refreshLive && ! $needsLiveRefresh) {
+                $lastChecked = $this->parseIsoDate($checked[$cachedRound] ?? null);
+                $isStale = $lastChecked === null
+                    || $lastChecked->lte(CarbonImmutable::now('UTC')->subHours($roundRefreshHours));
+            }
 
-            if (! $refresh && $hasCache && ! $needsLiveRefresh) {
+            if (! $refresh && $hasCache && ! $needsLiveRefresh && ! $isStale) {
                 continue;
             }
 
@@ -244,7 +273,13 @@ class TheSportsDbConnector
             }
 
             $stored[$cachedRound] = $rows;
-            $this->saveCache($cachePath, ['season' => $season, 'rounds' => $stored]);
+            $checked[$cachedRound] = CarbonImmutable::now('UTC')->toIso8601String();
+            $this->saveCache($cachePath, [
+                'season' => $season,
+                'rounds' => $stored,
+                'probed' => $probed,
+                'checked' => $checked,
+            ]);
             if ($progress !== null) {
                 $progress($round, count($rows));
             }
@@ -252,8 +287,82 @@ class TheSportsDbConnector
             usleep($pause * 1000);
         }
 
+        // Découverte des tours publiés plus tard : les tours compris entre 0
+        // et `discover_rounds_until` qui ne sont ni configurés ni déjà en
+        // cache sont sondés par petits lots. Un tour vide n'est réessayé
+        // qu'après `discover_retry_hours` : les tours non publiés ne coûtent
+        // donc pas d'appel à chaque passage. Le rafraîchissement live ne
+        // sonde aucun tour. Quand un tour est publié, ses matchs sont mis en
+        // cache, traités et importés comme les tours configurés.
+        if ($discoverUntil !== null && ! $refreshLive && $probeLimit > 0) {
+            $candidates = [];
+            for ($round = 0; $round <= $discoverUntil; $round++) {
+                if (in_array($round, $rounds, true)) {
+                    continue;
+                }
+                $roundKey = (string) $round;
+                if (array_key_exists($roundKey, $stored)) {
+                    continue;
+                }
+                if (! $refresh && isset($probed[$roundKey])) {
+                    $lastProbe = $this->parseIsoDate($probed[$roundKey]);
+                    if ($lastProbe !== null && $lastProbe->gt(CarbonImmutable::now('UTC')->subHours($probeRetryHours))) {
+                        continue;
+                    }
+                }
+                $candidates[] = $round;
+            }
+
+            // Les tours jamais sondés passent en premier, puis les plus
+            // anciennement sondés : tous les tours sont couverts en quelques
+            // passages, sans privilégier toujours les mêmes.
+            usort($candidates, static function (int $a, int $b) use ($probed): int {
+                $left = (string) ($probed[(string) $a] ?? '');
+                $right = (string) ($probed[(string) $b] ?? '');
+
+                return strcmp($left, $right);
+            });
+
+            foreach (array_slice($candidates, 0, $probeLimit) as $round) {
+                $url = sprintf(
+                    '%s/%s/eventsround.php?id=%d&r=%d&s=%s',
+                    $base,
+                    $key,
+                    (int) ($league['id'] ?? 0),
+                    $round,
+                    urlencode($season),
+                );
+
+                $rows = $this->request($url);
+                if ($rows === []) {
+                    $probed[(string) $round] = CarbonImmutable::now('UTC')->toIso8601String();
+                } else {
+                    $stored[(string) $round] = $rows;
+                    $checked[(string) $round] = CarbonImmutable::now('UTC')->toIso8601String();
+                    unset($probed[(string) $round]);
+                    if ($progress !== null) {
+                        $progress($round, count($rows));
+                    }
+                }
+
+                $this->saveCache($cachePath, [
+                    'season' => $season,
+                    'rounds' => $stored,
+                    'probed' => $probed,
+                    'checked' => $checked,
+                ]);
+
+                usleep($pause * 1000);
+            }
+        }
+
         if ($stored !== []) {
-            $this->saveCache($cachePath, ['season' => $season, 'rounds' => $stored]);
+            $this->saveCache($cachePath, [
+                'season' => $season,
+                'rounds' => $stored,
+                'probed' => $probed,
+                'checked' => $checked,
+            ]);
         }
 
         $events = [];
@@ -420,6 +529,19 @@ class TheSportsDbConnector
         $name = strtolower((string) $league['key']).'-'.preg_replace('/[^0-9A-Za-z-]+/', '-', (string) ($league['season'] ?? ''));
 
         return rtrim($directory, '/\\').DIRECTORY_SEPARATOR.$name.'.json';
+    }
+
+    private function parseIsoDate(mixed $value): ?CarbonImmutable
+    {
+        if (! is_string($value) || trim($value) === '') {
+            return null;
+        }
+
+        try {
+            return CarbonImmutable::parse($value)->utc();
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     /** @return array<string, mixed> */

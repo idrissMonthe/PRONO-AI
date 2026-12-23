@@ -17,7 +17,7 @@ class ImportTheSportsDbCupsCommand extends Command
                             {--live : Ne relit que les tours avec un match en direct ou dont le coup d\'envoi vient de passer}
                             {--dry-run : Simule sans écrire en base}';
 
-    protected $description = 'Importe le calendrier des coupes nationales (Copa del Rey, Coppa Italia) depuis TheSportsDB';
+    protected $description = 'Importe le calendrier des coupes nationales (Copa del Rey, Coppa Italia, Türkiye Kupası, Greek Football Cup) depuis TheSportsDB';
 
     public function handle(MultiSourceImporter $importer): int
     {

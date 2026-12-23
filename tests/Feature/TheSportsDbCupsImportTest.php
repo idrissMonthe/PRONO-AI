@@ -270,4 +270,143 @@ class TheSportsDbCupsImportTest extends TestCase
         $this->assertSame('FINISHED', $fresh->status);
         $this->assertSame([0, 3], [$fresh->home_score, $fresh->away_score]);
     }
+
+    public function test_new_rounds_published_later_are_discovered_and_imported(): void
+    {
+        config(['imports.thesportsdb.cups' => [
+            'GRCUP' => [
+                'id' => 5830,
+                'season' => '2026-2027',
+                'rounds' => [1],
+                'discover_rounds_until' => 3,
+                'code' => 'GRCUP',
+                'name' => 'Greek Football Cup',
+                'country' => 'Greece',
+            ],
+        ]]);
+
+        Http::fake([
+            'www.thesportsdb.com/api/v1/json/123/eventsround.php*' => function ($request) {
+                parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
+                $round = (int) ($query['r'] ?? 0);
+                $events = match ($round) {
+                    1 => [[
+                        'idEvent' => 'gr-1',
+                        'strHomeTeam' => 'Volos',
+                        'strAwayTeam' => 'Kalamata',
+                        'strTimestamp' => '2026-09-01T15:00:00',
+                        'dateEvent' => '2026-09-01',
+                        'intRound' => '1',
+                        'strStatus' => 'FT',
+                        'intHomeScore' => '1',
+                        'intAwayScore' => '0',
+                    ]],
+                    3 => [[
+                        'idEvent' => 'gr-3',
+                        'strHomeTeam' => 'OFI Crete',
+                        'strAwayTeam' => 'Asteras Tripolis',
+                        'strTimestamp' => '2027-01-14T15:00:00',
+                        'dateEvent' => '2027-01-14',
+                        'intRound' => '3',
+                        'strStatus' => 'NS',
+                    ]],
+                    default => [],
+                };
+
+                return Http::response(['events' => $events]);
+            },
+        ]);
+
+        $this->artisan('oracle:import-thesportsdb-cups', ['--league' => ['GRCUP']])
+            ->assertExitCode(0);
+
+        $this->assertSame(2, FootballMatch::count());
+        $discovered = FootballMatch::where('external_id', 'thesportsdb:gr-3')->firstOrFail();
+        $this->assertSame('SCHEDULED', $discovered->status);
+
+        // r=1 (configuré) + r=0, r=2, r=3 (découverte) = 4 appels.
+        Http::assertSentCount(4);
+
+        // Second passage : les tours vides récents ne sont pas rappelés.
+        $this->artisan('oracle:import-thesportsdb-cups', ['--league' => ['GRCUP']])
+            ->assertExitCode(0);
+        Http::assertSentCount(4);
+        $this->assertSame(2, FootballMatch::count());
+    }
+
+    public function test_cached_discovered_round_is_reloaded_daily_to_catch_added_matches(): void
+    {
+        config(['imports.thesportsdb.cups' => [
+            'GRCUP' => [
+                'id' => 5830,
+                'season' => '2026-2027',
+                'rounds' => [1],
+                'discover_rounds_until' => 2,
+                'code' => 'GRCUP',
+                'name' => 'Greek Football Cup',
+                'country' => 'Greece',
+            ],
+        ]]);
+
+        $round2Events = [[
+            'idEvent' => 'gr-2a',
+            'strHomeTeam' => 'Aris',
+            'strAwayTeam' => 'Niki Volos',
+            'strTimestamp' => '2027-01-14T13:00:00',
+            'dateEvent' => '2027-01-14',
+            'intRound' => '2',
+            'strStatus' => 'NS',
+        ]];
+
+        Http::fake([
+            'www.thesportsdb.com/api/v1/json/123/eventsround.php*' => function ($request) use (&$round2Events) {
+                parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
+                $round = (int) ($query['r'] ?? 0);
+                $events = match ($round) {
+                    1 => [[
+                        'idEvent' => 'gr-1',
+                        'strHomeTeam' => 'Volos',
+                        'strAwayTeam' => 'Kalamata',
+                        'strTimestamp' => '2026-09-01T15:00:00',
+                        'dateEvent' => '2026-09-01',
+                        'intRound' => '1',
+                        'strStatus' => 'FT',
+                        'intHomeScore' => '1',
+                        'intAwayScore' => '0',
+                    ]],
+                    2 => $round2Events,
+                    default => [],
+                };
+
+                return Http::response(['events' => $events]);
+            },
+        ]);
+
+        // Premier passage : le tour 2 n'est pas configuré, il est trouvé par
+        // découverte et mis en cache (1 match).
+        $this->artisan('oracle:import-thesportsdb-cups', ['--league' => ['GRCUP']])
+            ->assertExitCode(0);
+        $this->assertSame(2, FootballMatch::count());
+
+        // TheSportsDB ajoute un second match au tour 2 déjà en cache.
+        $round2Events[] = [
+            'idEvent' => 'gr-2b',
+            'strHomeTeam' => 'PAOK',
+            'strAwayTeam' => 'AEL',
+            'strTimestamp' => '2027-01-15T17:00:00',
+            'dateEvent' => '2027-01-15',
+            'intRound' => '2',
+            'strStatus' => 'NS',
+        ];
+
+        // Plus de 24 h après : le tour 2 en cache est relu et le match ajouté
+        // est importé, même s'il n'est pas dans la liste `rounds` configurée.
+        $this->travel(25)->hours();
+        $this->artisan('oracle:import-thesportsdb-cups', ['--league' => ['GRCUP']])
+            ->assertExitCode(0);
+
+        $this->assertSame(3, FootballMatch::count());
+        $added = FootballMatch::where('external_id', 'thesportsdb:gr-2b')->firstOrFail();
+        $this->assertSame('SCHEDULED', $added->status);
+    }
 }

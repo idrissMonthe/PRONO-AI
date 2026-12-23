@@ -377,6 +377,31 @@ return [
                     'Hellas Verona' => 'Verona',
                 ],
             ],
+            // Türkiye Kupası : seules les saisons publiées par TheSportsDB
+            // sont lues, tour par tour. Le tour 0 (préliminaire) est permis.
+            'TRCUP' => [
+                'id' => 4960,
+                'season' => '2026-2027',
+                'rounds' => [1, 2, 3],
+                // Les tours absents (4 à 30) sont sondés automatiquement :
+                // un tour publié par TheSportsDB est repris sans modifier
+                // ce fichier. Un tour vide est re-testé après quelques heures.
+                'discover_rounds_until' => 30,
+                'code' => 'TRCUP',
+                'name' => 'Türkiye Kupası',
+                'country' => 'Turkey',
+            ],
+            // Greek Football Cup (Kypello Elladas) : tours 0 à 5 et tour 16
+            // (quarts de finale du 23/12/2026).
+            'GRCUP' => [
+                'id' => 5830,
+                'season' => '2026-2027',
+                'rounds' => [0, 1, 2, 3, 4, 5, 16],
+                'discover_rounds_until' => 30,
+                'code' => 'GRCUP',
+                'name' => 'Greek Football Cup',
+                'country' => 'Greece',
+            ],
         ],
     ],
 
