@@ -53,22 +53,23 @@
 
             <form method="GET" action="{{ route('odds.index') }}" class="grid grid-cols-1 sm:grid-cols-4 gap-4 items-end text-xs">
                 <div>
-                    <label class="block text-ink-muted mb-1">Cote 1 (Domicile)</label>
-                    <input type="number" step="0.01" min="1.01" name="odds_home" value="{{ request('odds_home', '2.15') }}" required class="w-full bg-element border border-line rounded px-3 py-2 text-ink mono focus:border-bronze focus:outline-none">
+                    <label for="odds_home" class="block text-ink-muted mb-1">Cote 1 (Domicile)</label>
+                    <input id="odds_home" type="number" step="0.01" min="1.01" name="odds_home" value="{{ request('odds_home', '2.15') }}" required class="w-full bg-element border border-line rounded px-3 py-2 text-ink mono focus:border-bronze focus:outline-none">
                 </div>
                 <div>
-                    <label class="block text-ink-muted mb-1">Cote N (Nul)</label>
-                    <input type="number" step="0.01" min="1.01" name="odds_draw" value="{{ request('odds_draw', '3.45') }}" required class="w-full bg-element border border-line rounded px-3 py-2 text-ink mono focus:border-bronze focus:outline-none">
+                    <label for="odds_draw" class="block text-ink-muted mb-1">Cote N (Nul)</label>
+                    <input id="odds_draw" type="number" step="0.01" min="1.01" name="odds_draw" value="{{ request('odds_draw', '3.45') }}" required class="w-full bg-element border border-line rounded px-3 py-2 text-ink mono focus:border-bronze focus:outline-none">
                 </div>
                 <div>
-                    <label class="block text-ink-muted mb-1">Cote 2 (Extérieur)</label>
-                    <input type="number" step="0.01" min="1.01" name="odds_away" value="{{ request('odds_away', '3.60') }}" required class="w-full bg-element border border-line rounded px-3 py-2 text-ink mono focus:border-bronze focus:outline-none">
+                    <label for="odds_away" class="block text-ink-muted mb-1">Cote 2 (Extérieur)</label>
+                    <input id="odds_away" type="number" step="0.01" min="1.01" name="odds_away" value="{{ request('odds_away', '3.60') }}" required class="w-full bg-element border border-line rounded px-3 py-2 text-ink mono focus:border-bronze focus:outline-none">
                 </div>
                 <div>
                     <div class="flex gap-2 items-end">
                         <details class="flex-1">
                             <summary class="cursor-pointer text-ink-muted mb-1">Méthode avancée</summary>
-                            <select name="devig_method" class="w-full bg-element border border-line rounded px-2 py-2 text-ink mono focus:border-bronze focus:outline-none">
+                            <label for="devig_method" class="block text-ink-muted mb-1">Méthode de calcul</label>
+                            <select id="devig_method" name="devig_method" class="w-full bg-element border border-line rounded px-2 py-2 text-ink mono focus:border-bronze focus:outline-none">
                                 <option value="shin" {{ request('devig_method', 'shin') === 'shin' ? 'selected' : '' }}>Shin</option>
                                 <option value="power" {{ request('devig_method') === 'power' ? 'selected' : '' }}>Puissance</option>
                                 <option value="proportional" {{ request('devig_method') === 'proportional' ? 'selected' : '' }}>Proportionnelle</option>
@@ -282,6 +283,11 @@
                     </tbody>
                 </table>
             </div>
+            @if($paperBets->hasPages())
+                <div class="pt-4">
+                    {{ $paperBets->links() }}
+                </div>
+            @endif
 
             <div class="text-[11px] text-ink-muted italic text-center pt-2">
                 Rappel méthodologique (CDC 25.7) : Un échantillon de moins de 1 000 pronostics n'est pas statistiquement concluant pour valider un rendement financier.

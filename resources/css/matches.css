@@ -321,7 +321,6 @@ body.matches-page .mc-labels span:last-child {
 body.matches-page .mc-match {
     padding: 16px 0 15px;
     border-bottom: 1px solid var(--hm-rule);
-    cursor: pointer;
     transition: border-color .16s ease, background-color .16s ease;
 }
 
@@ -599,6 +598,11 @@ body.matches-page .mc-open span {
 body.matches-page .mc-open:hover {
     background-color: var(--hm-ink);
     color: var(--hm-paper);
+}
+
+body.matches-page .mc-open:focus-visible {
+    outline: 2px solid var(--hm-brick-ink);
+    outline-offset: 3px;
 }
 
 body.matches-page .mc-open:hover span {

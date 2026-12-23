@@ -121,53 +121,54 @@
                         // N'afficher qu'une cote attachée à la sélection publiée.
                         $pickOdds = $todayPick['odds'] ?? null;
                     @endphp
-                    <div role="link" tabindex="0"
-                         onclick="openMatchModal({{ $match->id }})"
-                         onkeydown="if (event.key === 'Enter') openMatchModal({{ $match->id }})"
-                         class="hm-fixture {{ $todayPick ? '' : 'hm-fixture--plain' }}">
+                    <article class="hm-fixture {{ $todayPick ? '' : 'hm-fixture--plain' }}">
                         <div class="hm-fixture-when">
-                            <span class="hm-fixture-time">{{ $kickoff->format('H:i') }}</span>
-                            <span class="hm-fixture-league">{{ $match->league->name ?? 'Football' }} · {{ $kickoff->translatedFormat('d M') }}</span>
+                            <a href="{{ route('matches.show', $match->id) }}" class="hm-fixture-link" onclick="if (typeof openMatchModal === 'function') { event.preventDefault(); openMatchModal({{ $match->id }}); }">
+                                <span class="hm-fixture-time">{{ $kickoff->format('H:i') }}</span>
+                                <span class="hm-fixture-league">{{ $match->league->name ?? 'Football' }} · {{ $kickoff->translatedFormat('d M') }}</span>
+                            </a>
                         </div>
 
                         <div class="hm-fixture-main">
-                            <p class="hm-fixture-teams">
-                                <strong>{{ $match->homeTeam->name }}</strong>
-                                <i>vs</i>
-                                <strong>{{ $match->awayTeam->name }}</strong>
-                            </p>
-                            <div class="hm-fixture-status">
-                                @if($match->status === 'FINISHED' && $match->home_score !== null)
-                                    <p class="hm-fixture-flag">Terminé · {{ $match->home_score }}–{{ $match->away_score }}</p>
-                                @elseif(in_array($match->status, ['LIVE', 'IN_PLAY', 'PAUSED'], true) && $match->home_score !== null)
-                                    <p class="hm-fixture-flag hm-fixture-flag--live">En direct · {{ $match->home_score }}–{{ $match->away_score }}</p>
-                                @elseif($kickoffPassed && in_array($match->status, ['SCHEDULED', 'TIMED'], true))
-                                    <p class="hm-fixture-flag">Coup d’envoi passé · statut live à confirmer</p>
-                                @endif
+                            <a href="{{ route('matches.show', $match->id) }}" class="hm-fixture-link" onclick="if (typeof openMatchModal === 'function') { event.preventDefault(); openMatchModal({{ $match->id }}); }">
+                                <p class="hm-fixture-teams">
+                                    <strong>{{ $match->homeTeam->name }}</strong>
+                                    <i>vs</i>
+                                    <strong>{{ $match->awayTeam->name }}</strong>
+                                </p>
+                                <div class="hm-fixture-status">
+                                    @if($match->status === 'FINISHED' && $match->home_score !== null)
+                                        <p class="hm-fixture-flag">Terminé · {{ $match->home_score }}–{{ $match->away_score }}</p>
+                                    @elseif(in_array($match->status, ['LIVE', 'IN_PLAY', 'PAUSED'], true) && $match->home_score !== null)
+                                        <p class="hm-fixture-flag hm-fixture-flag--live">En direct · {{ $match->home_score }}–{{ $match->away_score }}</p>
+                                    @elseif($kickoffPassed && in_array($match->status, ['SCHEDULED', 'TIMED'], true))
+                                        <p class="hm-fixture-flag">Coup d’envoi passé · statut live à confirmer</p>
+                                    @endif
 
-                                @if($pred)
-                                    @if($todayPick)
-                                        <span class="hm-fixture-market">{{ $todayPick['market'] ?? 'Pronostic' }}</span>
-                                        <strong class="hm-fixture-pick">{{ $todayPick['label'] }}</strong>
+                                    @if($pred)
+                                        @if($todayPick)
+                                            <span class="hm-fixture-market">{{ $todayPick['market'] ?? 'Pronostic' }}</span>
+                                            <strong class="hm-fixture-pick">{{ $todayPick['label'] }}</strong>
+                                        @else
+                                            <span class="hm-one-two">
+                                                <span>1 <b>{{ round($pred->prob_home * 100) }}%</b></span>
+                                                <span>N <b>{{ round($pred->prob_draw * 100) }}%</b></span>
+                                                <span>2 <b>{{ round($pred->prob_away * 100) }}%</b></span>
+                                            </span>
+                                        @endif
                                     @else
-                                        <span class="hm-one-two">
-                                            <span>1 <b>{{ round($pred->prob_home * 100) }}%</b></span>
-                                            <span>N <b>{{ round($pred->prob_draw * 100) }}%</b></span>
-                                            <span>2 <b>{{ round($pred->prob_away * 100) }}%</b></span>
+                                        <span class="hm-fixture-note">
+                                            @if($match->status === 'FINISHED')
+                                                Aucun pronostic pré-match enregistré
+                                            @elseif($kickoffPassed)
+                                                En attente d’une mise à jour live
+                                            @else
+                                                Pronostic pas encore généré
+                                            @endif
                                         </span>
                                     @endif
-                                @else
-                                    <span class="hm-fixture-note">
-                                        @if($match->status === 'FINISHED')
-                                            Aucun pronostic pré-match enregistré
-                                        @elseif($kickoffPassed)
-                                            En attente d’une mise à jour live
-                                        @else
-                                            Pronostic pas encore généré
-                                        @endif
-                                    </span>
-                                @endif
-                            </div>
+                                </div>
+                            </a>
                         </div>
 
                         @if($todayPick)
@@ -193,7 +194,7 @@
                                 />
                             </div>
                         @endif
-                    </div>
+                    </article>
                 @endforeach
             </div>
         </section>
@@ -349,10 +350,8 @@
                             <div class="hm-watch-list">
                                 @foreach($dailyPicks[$risk] as $pick)
                                     @php $match = $pick['match']; @endphp
-                                    <div role="link" tabindex="0"
-                                         onclick="openMatchModal({{ $match->id }})"
-                                         onkeydown="if (event.key === 'Enter') openMatchModal({{ $match->id }})"
-                                         class="hm-watch-item">
+                                    <article class="hm-watch-item">
+                                        <a href="{{ route('matches.show', $match->id) }}" class="hm-watch-item-link" onclick="if (typeof openMatchModal === 'function') { event.preventDefault(); openMatchModal({{ $match->id }}); }">
                                         <div class="hm-watch-meta">
                                             <span>{{ $match->league->name ?? 'Football' }}</span>
                                             <span>{{ $match->match_date_utc->timezone('Africa/Douala')->format('d M · H:i') }}</span>
@@ -374,6 +373,7 @@
                                                 @endif
                                             </div>
                                         </div>
+                                        </a>
                                         <x-add-to-coupon
                                             :match-id="$match->id"
                                             :match-label="$match->homeTeam->name.' vs '.$match->awayTeam->name"
@@ -386,7 +386,7 @@
                                             :odds="$pick['odds'] ?? null"
                                             compact
                                         />
-                                    </div>
+                                    </article>
                                 @endforeach
                             </div>
                         </div>
@@ -468,7 +468,25 @@
                 <div class="hm-empty">Des matchs sont en direct, mais aucun scénario ne dépasse actuellement les seuils de fiabilité du modèle.</div>
             @endif
         </section>
-        <script>window.setTimeout(() => window.location.reload(), 60000);</script>
+        <script>
+            window.setTimeout(function refreshLiveDashboard() {
+                const main = document.querySelector('main');
+                const editing = ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName);
+                const interactionOpen = document.querySelector('details[open], [role="dialog"]:not([hidden]):not([aria-hidden="true"])');
+
+                if (
+                    document.visibilityState !== 'visible'
+                    || editing
+                    || interactionOpen
+                    || (main && main.scrollTop > 0)
+                ) {
+                    window.setTimeout(refreshLiveDashboard, 10000);
+                    return;
+                }
+
+                window.location.reload();
+            }, 60000);
+        </script>
     @endif
 
     {{-- Gros combinés : tables de sélection --}}

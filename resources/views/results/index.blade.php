@@ -233,13 +233,27 @@
         @endif
     </div>
 
-    {{-- La page reste souvent ouverte pendant les journées de match : un
-         rafraîchissement silencieux évite d'afficher un historique figé de la
-         veille. Il est suspendu pendant la saisie d'un filtre. --}}
+    {{-- L'actualisation attend la fin d'une interaction pour ne pas fermer un
+         détail ouvert, effacer un filtre ou déplacer la lecture en cours. --}}
     <script>
         window.setInterval(() => {
             const editing = ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName);
-            if (document.visibilityState === 'visible' && !editing) {
+            const filters = document.querySelector('.rs-filters');
+            const filtersChanged = filters && Array.from(filters.querySelectorAll('input, select, textarea'))
+                .some(field => field.value !== field.defaultValue);
+            const dialogOpen = document.querySelector('[role="dialog"]:not([hidden]):not([aria-hidden="true"])');
+            const main = document.querySelector('main');
+            const readingPosition = main && main.scrollTop > 0;
+            const detailOpen = document.querySelector('details[open]');
+
+            if (
+                document.visibilityState === 'visible'
+                && !editing
+                && !filtersChanged
+                && !dialogOpen
+                && !readingPosition
+                && !detailOpen
+            ) {
                 window.location.reload();
             }
         }, 60000);

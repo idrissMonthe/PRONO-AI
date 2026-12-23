@@ -119,9 +119,7 @@
                         ? ($p->is_abstained ? 'Données limitées' : ($p->prediction_origin === 'AI_ESTIMATE' ? 'Analyse IA' : ($p->prediction_origin === 'AI_ASSISTED_PYTHON' ? 'Hybride' : 'Statistiques Python')))
                         : null;
                 @endphp
-                <article class="mc-match" data-match-id="{{ $m->id }}" role="button" tabindex="0"
-                    onclick="openMatchModal({{ $m->id }})"
-                    onkeydown="if (event.key === 'Enter') { openMatchModal({{ $m->id }}); }">
+                <article class="mc-match" data-match-id="{{ $m->id }}">
                     <div class="mc-when">
                         <span class="mc-time">{{ $mDateWat->format('H:i') }}</span>
                         <span class="mc-date">{{ $mDateWat->translatedFormat('d M Y') }}</span>
@@ -188,8 +186,8 @@
                         </span>
                     </div>
 
-                    <div class="mc-actions" onclick="event.stopPropagation()">
-                        <button type="button" class="mc-open" onclick="openMatchModal({{ $m->id }})">
+                    <div class="mc-actions">
+                        <button type="button" class="mc-open" aria-label="Analyser {{ $m->homeTeam->name }} contre {{ $m->awayTeam->name }}" onclick="openMatchModal({{ $m->id }})">
                             Analyse <span aria-hidden="true">→</span>
                         </button>
                         @if($pick)

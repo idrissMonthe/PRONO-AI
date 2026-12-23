@@ -5,7 +5,7 @@
                 <p class="hm-kicker">Coupon personnalisé · Africa/Douala</p>
                 <h1>Créer un coupon <span class="cb-serif">une cible, des cotes réelles.</span></h1>
                 <p class="cb-deck">
-                    Choisis une cote cible et un nombre exact de matchs. Le modèle recherche les sélections parmi
+                    Choisissez une cote cible et un nombre exact de matchs. Le modèle recherche les sélections parmi
                     les rencontres du jour choisi, avec des cotes bookmaker réelles et récentes.
                 </p>
                 <x-no-odds-note scope="coupon-builder" class="cb-no-odds" />
@@ -70,7 +70,7 @@
 
             @if($errors->any())
                 <div class="cb-errors" role="alert" aria-live="assertive">
-                    <p>Vérifie les paramètres du coupon :</p>
+                    <p>Vérifiez les paramètres du coupon :</p>
                     <ul>
                         @foreach($errors->all() as $error)
                             <li>{{ $error }}</li>
@@ -122,7 +122,7 @@
                 </ol>
 
                 <div class="cb-ticket-foot">
-                    <p>La probabilité combinée multiplie les probabilités individuelles et suppose que les matchs sont indépendants. Les cotes peuvent changer chez le bookmaker ; vérifie-les avant toute décision.</p>
+                    <p>La probabilité combinée multiplie les probabilités individuelles et suppose que les matchs sont indépendants. Les cotes peuvent changer chez le bookmaker ; vérifiez-les avant toute décision.</p>
                     <form method="POST" action="{{ route('coupon-builder.regenerate') }}">
                         @csrf
                         <input type="hidden" name="date" value="{{ $date->toDateString() }}">
@@ -138,7 +138,7 @@
                 @if($alternativesExhausted)
                     <p class="hm-kicker">Variantes épuisées</p>
                     <h2>Toutes les variantes ont été proposées</h2>
-                    <p>Aucun nouveau coupon distinct ne respecte ces paramètres et les cotes disponibles. Tu peux modifier la cible, le nombre de matchs ou la journée, ou relancer la recherche pour réinitialiser les variantes.</p>
+                    <p>Aucun nouveau coupon distinct ne respecte ces paramètres et les cotes disponibles. Vous pouvez modifier la cible, le nombre de matchs ou la journée, ou relancer la recherche pour réinitialiser les variantes.</p>
                 @else
                     <p class="hm-kicker">Aucun résultat</p>
                     <h2>Aucun coupon conforme trouvé</h2>
@@ -160,7 +160,7 @@
                             <input type="hidden" name="target_odds" value="{{ $targetOdds }}">
                             <input type="hidden" name="max_matches" value="{{ $candidateMatchCount }}">
                             <input type="hidden" name="date" value="{{ $date->toDateString() }}">
-                            <p>Tu peux conserver la cote cible et essayer avec tous les matchs distincts actuellement disponibles.</p>
+                            <p>Vous pouvez conserver la cote cible et essayer avec tous les matchs distincts actuellement disponibles.</p>
                             <button type="submit" class="cb-regen-btn">Essayer avec {{ $candidateMatchCount }} matchs disponibles</button>
                         </form>
                     @elseif($minimumCombinedOdds !== null && $minimumCombinedOdds > (float) $maximumOdds)
@@ -169,7 +169,7 @@
                             <input type="hidden" name="target_odds" value="{{ number_format((float) $minimumCombinedOdds, 2, '.', '') }}">
                             <input type="hidden" name="max_matches" value="{{ $maxMatches }}">
                             <input type="hidden" name="date" value="{{ $date->toDateString() }}">
-                            <p>Tu peux conserver le nombre de matchs et relancer à partir de la cote minimale calculée sur les prix disponibles.</p>
+                            <p>Vous pouvez conserver le nombre de matchs et relancer à partir de la cote minimale calculée sur les prix disponibles.</p>
                             <button type="submit" class="cb-regen-btn">Réessayer avec une cible de {{ number_format((float) $minimumCombinedOdds, 2, ',', ' ') }}</button>
                         </form>
                     @endif
@@ -181,7 +181,7 @@
 
         <p class="cb-responsible">
             <strong>À retenir</strong>
-            <span>Estimation expérimentale, sans garantie de résultat. Vérifie les cotes auprès du bookmaker avant toute décision.</span>
+            <span>Estimation expérimentale, sans garantie de résultat. Vérifiez les cotes auprès du bookmaker avant toute décision.</span>
         </p>
     </div>
 </x-app-layout>

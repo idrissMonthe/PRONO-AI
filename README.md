@@ -1290,6 +1290,23 @@ import réel simulé, dry-run sans écriture, match sans cotes laissé vide).
   n'est appliqué. La limite de puissance est réelle (164 et 411 lignes).
 - Rapport : `docs/backtests/market-weight-by-competition-prematch.md`.
 
+### Poids du marché par compétition : cotes pré-match, mise à jour (23/12/2026)
+
+- Nouvel export `oracle:export-xg-dataset --market-odds=prematch` : 13 189
+  matchs, dont 582 avec une cote pré-coup d'envoi (05/12/2025 → 22/12/2026),
+  soit 6 de plus que la mesure du 22/12.
+- Mesure refaite avec les poids de clôture (`market-weight-choices.json`),
+  découpe inchangée : test A 164 lignes, test B 417.
+- Variante par compétition : test A Δ −0,0155 (p = 0,13), test B Δ −0,0038
+  (p = 0,45). PD seul : test A Δ −0,0032 (p = 0,55), test B Δ −0,0031
+  (p = 0,044).
+- Par compétition, seul PD est significatif, et sur test B seulement (p = 0,022 ;
+  test A p = 0,55). BL1 baisse sur les deux fenêtres sans significativité.
+- **Décision : non retenu**, même conclusion que le 22/12. Les poids restent
+  inchangés. Prochaine mesure quand `oracle:odds-sample` atteindra 1 000 matchs
+  avec une série 1N2 pré-match.
+- Rapport : `docs/backtests/market-weight-by-competition-prematch.md`.
+
 ### Features de classement : fenêtres regroupées (22/12/2026)
 
 - `backtest_standings_features.py --test-seasons 2025-2026,last20` regroupe la
@@ -1417,3 +1434,33 @@ npm run test:coupon
 ~~~
 
 Les tests couvrent notamment la convergence réelle de l'optimiseur, la conservation d'un modèle valide après un échec, l'ECE multiclasses et les contrats de synchronisation football-data.org.
+
+## Correctifs de l’audit frontend (23/12/2026)
+
+- **Cotes et mémoire** : `/odds` ne charge plus les prédictions complètes et
+  leurs JSON volumineux. La page ne récupère que les champs utilisés pour le
+  calcul, limite les snapshots au marché 1N2 et calcule les indicateurs du
+  registre en base. L’historique des pronostics virtuels est paginé par
+  50 lignes. Sur la base locale, la route est passée de HTTP 500 à HTTP 200.
+- **Interactions clavier** : les lignes Matchs et les sélections du tableau de
+  bord n’imbriquent plus un bouton dans un élément lui-même présenté comme
+  bouton/lien. Les actions d’analyse et d’ajout au coupon restent séparées.
+  Le tiroir mobile expose son état, se ferme avec Échap, piège le focus pendant
+  son ouverture et le rend au bouton d’origine à la fermeture.
+- **Modale d’analyse** : son titre accessible est présent et mis à jour avec
+  les équipes ; le focus reste dans la modale, revient au déclencheur à la
+  fermeture et les onglets exposent leur état, avec navigation par flèches.
+- **Formulaires et comparateur** : chaque cote et la méthode de calcul ont un
+  libellé relié à leur champ. Le comparateur n’invente plus de valeurs de
+  rating ou de score probable lorsque les données manquent ; l’indisponibilité
+  du service de prédiction est signalée à l’écran et consignée.
+- **Actualisation** : l’accueil en direct et l’historique des résultats
+  attendent que l’utilisateur ait terminé une saisie, fermé les détails ou la
+  modale et quitté la position de lecture avant de recharger la page.
+- **Lisibilité et textes** : les couleurs de texte à faible contraste ont été
+  assombries pour atteindre le seuil WCAG AA (4,5:1) sur les surfaces claires.
+  Les formulations à la deuxième personne ont été harmonisées au vouvoiement.
+- **Validation** : tests ciblés cotes/comparateur (4 tests, 41 assertions),
+  `npm run build`, `npm run test:coupon` (12 tests), contrôle HTTP de `/odds`
+  (200) et vérification clavier dans le navigateur : focus du menu piégé,
+  fermeture par Échap, retour du focus et ouverture/fermeture de la modale.

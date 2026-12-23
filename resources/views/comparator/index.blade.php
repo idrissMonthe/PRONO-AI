@@ -4,7 +4,7 @@
             <div class="lab-masthead-copy">
                 <p class="hm-kicker">Comparateur · Africa/Douala</p>
                 <h1>Comparer deux équipes <span class="lab-serif">forme récente, forces et confrontation.</span></h1>
-                <p class="lab-deck">Compare leurs résultats récents ou essaye un match simulé. La simulation est temporaire et ne modifie pas les analyses enregistrées.</p>
+                <p class="lab-deck">Comparez leurs résultats récents ou lancez une simulation. Celle-ci est temporaire et ne modifie pas les analyses enregistrées.</p>
             </div>
             <aside class="lab-masthead-meta" aria-label="Sélection courante">
                 <dl class="lab-meta-list">
@@ -64,6 +64,10 @@
         </section>
 
         @if($teamA && $teamB)
+            @php
+                $teamARating = $teamA->ratings->first();
+                $teamBRating = $teamB->ratings->first();
+            @endphp
             <section aria-label="Comparaison des équipes" class="lab-grid-3">
                 <!-- Carte Équipe A -->
                 <article class="lab-panel">
@@ -74,15 +78,15 @@
                     <div style="margin-top:8px">
                         <div class="cmp-stat">
                             <span>Rating Élo</span>
-                            <strong>{{ $teamA->ratings->first()->elo_rating ?? 1750 }}</strong>
+                            <strong>{{ $teamARating?->elo_rating !== null ? number_format((float) $teamARating->elo_rating, 0) : 'Non renseigné' }}</strong>
                         </div>
                         <div class="cmp-stat">
                             <span>Force offensive (att)</span>
-                            <strong class="lab-pos">+{{ round(($teamA->ratings->first()->attack_strength ?? 1.25) * 10, 1) }}%</strong>
+                            <strong class="lab-pos">{{ $teamARating?->attack_strength !== null ? '+'.number_format((float) $teamARating->attack_strength * 10, 1).'%' : 'Non renseignée' }}</strong>
                         </div>
                         <div class="cmp-stat">
                             <span>Solidité défensive (def)</span>
-                            <strong class="lab-pos">{{ $teamA->ratings->first()->defense_strength ?? 0.85 }}</strong>
+                            <strong class="lab-pos">{{ $teamARating?->defense_strength !== null ? number_format((float) $teamARating->defense_strength, 2) : 'Non renseignée' }}</strong>
                         </div>
                     </div>
                 </article>
@@ -111,11 +115,16 @@
 
                         <p class="lab-sub" style="margin-top:16px">
                             Score le plus probable :
-                            <strong class="lab-ochre" style="font-family:'Archivo',sans-serif">{{ $simulation['top_scores'][0]['score'] ?? '1-1' }}</strong>
+                            <strong class="lab-ochre" style="font-family:'Archivo',sans-serif">{{ $simulation['top_scores'][0]['score'] ?? 'Non disponible' }}</strong>
                         </p>
                     @endif
 
                     <p class="lab-kicker-meta" style="margin-top:16px">Cette simulation ne modifie pas l’analyse enregistrée.</p>
+                    @if($simulationError)
+                        <p class="lab-sub" role="alert" style="margin-top:12px">{{ $simulationError }}</p>
+                    @elseif(!$simulation)
+                        <p class="lab-sub" role="status" style="margin-top:12px">Aucun résultat de simulation n’a été renvoyé.</p>
+                    @endif
                 </article>
 
                 <!-- Carte Équipe B -->
@@ -127,15 +136,15 @@
                     <div style="margin-top:8px">
                         <div class="cmp-stat">
                             <span>Rating Élo</span>
-                            <strong>{{ $teamB->ratings->first()->elo_rating ?? 1720 }}</strong>
+                            <strong>{{ $teamBRating?->elo_rating !== null ? number_format((float) $teamBRating->elo_rating, 0) : 'Non renseigné' }}</strong>
                         </div>
                         <div class="cmp-stat">
                             <span>Force offensive (att)</span>
-                            <strong class="lab-neg">+{{ round(($teamB->ratings->first()->attack_strength ?? 1.15) * 10, 1) }}%</strong>
+                            <strong class="lab-neg">{{ $teamBRating?->attack_strength !== null ? '+'.number_format((float) $teamBRating->attack_strength * 10, 1).'%' : 'Non renseignée' }}</strong>
                         </div>
                         <div class="cmp-stat">
                             <span>Solidité défensive (def)</span>
-                            <strong class="lab-neg">{{ $teamB->ratings->first()->defense_strength ?? 1.05 }}</strong>
+                            <strong class="lab-neg">{{ $teamBRating?->defense_strength !== null ? number_format((float) $teamBRating->defense_strength, 2) : 'Non renseignée' }}</strong>
                         </div>
                     </div>
                 </article>
@@ -165,7 +174,7 @@
 
         <p class="lab-note">
             <strong>À retenir</strong>
-            <span>Une probabilité est une estimation, jamais une certitude. Vérifie les cotes auprès du bookmaker avant toute décision.</span>
+            <span>Une probabilité est une estimation, jamais une certitude. Vérifiez les cotes auprès du bookmaker avant toute décision.</span>
         </p>
     </div>
 </x-app-layout>

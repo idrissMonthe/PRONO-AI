@@ -223,7 +223,7 @@
 
         <p class="mt-responsible">
             <strong>À retenir</strong>
-            <span>Estimation expérimentale, sans garantie de résultat. La probabilité combinée multiplie les probabilités du modèle et suppose les matchs indépendants. Vérifie les cotes auprès du bookmaker avant toute décision.</span>
+            <span>Estimation expérimentale, sans garantie de résultat. La probabilité combinée multiplie les probabilités du modèle et suppose les matchs indépendants. Vérifiez les cotes auprès du bookmaker avant toute décision.</span>
         </p>
     </div>
 </x-app-layout>

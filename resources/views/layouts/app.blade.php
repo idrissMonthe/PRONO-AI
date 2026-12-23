@@ -17,6 +17,8 @@
     </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="{{ csrf_token() }}">
+    <link rel="icon" type="image/svg+xml" href="{{ asset('favicon.svg') }}">
+    <meta name="theme-color" content="#101820">
     <style>
         /* Opt-in aux transitions entre pages : doit être inline dans <head>.
            Depuis une feuille externe, Chrome ne le voit pas au pagereveal
@@ -72,7 +74,7 @@
     <header class="site-header border-b border-line bg-card sticky top-0 z-30 px-4 sm:px-6 py-2.5 flex items-center justify-between">
         <div class="flex items-center space-x-3">
             <!-- Bouton Hamburger Mobile (< lg) -->
-            <button id="mobile-menu-toggle" type="button" class="lg:hidden p-2 rounded-md border border-line bg-panel hover:border-bronze text-ink-muted hover:text-ink transition-colors focus:outline-none" aria-label="Ouvrir le menu">
+            <button id="mobile-menu-toggle" type="button" class="lg:hidden p-2 rounded-md border border-line bg-panel hover:border-bronze text-ink-muted hover:text-ink transition-colors focus:outline-none" aria-label="Ouvrir le menu" aria-controls="mobile-drawer" aria-expanded="false">
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path>
                 </svg>
@@ -119,9 +121,9 @@
     </header>
 
     <!-- Tiroir Mobile (Drawer) pour écrans < lg -->
-    <div id="mobile-drawer-backdrop" class="fixed inset-0 bg-black/75 backdrop-blur-sm z-40 hidden transition-opacity duration-300 opacity-0 lg:hidden"></div>
+    <div id="mobile-drawer-backdrop" aria-hidden="true" class="fixed inset-0 bg-black/75 backdrop-blur-sm z-40 hidden transition-opacity duration-300 opacity-0 lg:hidden"></div>
 
-    <aside id="mobile-drawer" class="fixed inset-y-0 left-0 w-72 max-w-[85vw] bg-card border-r border-line z-50 flex flex-col justify-between p-4 shadow-2xl -translate-x-full transition-transform duration-300 ease-in-out lg:hidden">
+    <aside id="mobile-drawer" aria-hidden="true" inert class="fixed inset-y-0 left-0 w-72 max-w-[85vw] bg-card border-r border-line z-50 flex flex-col justify-between p-4 shadow-2xl -translate-x-full transition-transform duration-300 ease-in-out lg:hidden">
         <div>
             <!-- Header du tiroir -->
             <div class="flex items-center justify-between pb-3 mb-3 border-b border-line">
@@ -139,7 +141,7 @@
             </div>
 
             <!-- Liens de navigation mobile -->
-            <nav class="space-y-1">
+            <nav aria-label="Navigation principale" class="space-y-1">
                 <a href="{{ route('dashboard') }}" class="flex items-center space-x-3 px-3 py-2.5 rounded-md text-sm font-medium transition-colors {{ request()->routeIs('dashboard') ? 'bg-element text-bronze border border-line' : 'text-ink-muted hover:text-ink hover:bg-panel' }}">
                     <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"></path></svg>
                     <span>Aujourd'hui</span>
@@ -300,8 +302,16 @@
             const closeBtn = document.getElementById('mobile-drawer-close');
             const drawer = document.getElementById('mobile-drawer');
             const backdrop = document.getElementById('mobile-drawer-backdrop');
+            let drawerCloseTimer = null;
 
             function openDrawer() {
+                if (!toggleBtn || !drawer || !backdrop) return;
+
+                clearTimeout(drawerCloseTimer);
+                drawer.inert = false;
+                drawer.setAttribute('aria-hidden', 'false');
+                toggleBtn.setAttribute('aria-expanded', 'true');
+                toggleBtn.setAttribute('aria-label', 'Fermer le menu');
                 backdrop.classList.remove('hidden');
                 requestAnimationFrame(() => {
                     backdrop.classList.remove('opacity-0');
@@ -310,22 +320,62 @@
                     drawer.classList.add('translate-x-0');
                 });
                 document.body.classList.add('overflow-hidden');
+                closeBtn?.focus();
             }
 
             function closeDrawer() {
+                if (!toggleBtn || !drawer || !backdrop || toggleBtn.getAttribute('aria-expanded') !== 'true') return;
+
+                clearTimeout(drawerCloseTimer);
+                drawer.inert = true;
+                drawer.setAttribute('aria-hidden', 'true');
+                toggleBtn.setAttribute('aria-expanded', 'false');
+                toggleBtn.setAttribute('aria-label', 'Ouvrir le menu');
                 backdrop.classList.remove('opacity-100');
                 backdrop.classList.add('opacity-0');
                 drawer.classList.remove('translate-x-0');
                 drawer.classList.add('-translate-x-full');
-                setTimeout(() => {
+                drawerCloseTimer = setTimeout(() => {
                     backdrop.classList.add('hidden');
                     document.body.classList.remove('overflow-hidden');
                 }, 300);
+                const focusTarget = window.matchMedia('(max-width: 1023px)').matches
+                    ? toggleBtn
+                    : document.querySelector('.brand-lockup');
+                focusTarget?.focus();
             }
 
             if (toggleBtn) toggleBtn.addEventListener('click', openDrawer);
             if (closeBtn) closeBtn.addEventListener('click', closeDrawer);
             if (backdrop) backdrop.addEventListener('click', closeDrawer);
+
+            document.addEventListener('keydown', function(event) {
+                if (!drawer || toggleBtn?.getAttribute('aria-expanded') !== 'true') return;
+
+                if (event.key === 'Escape') {
+                    event.preventDefault();
+                    closeDrawer();
+                    return;
+                }
+
+                if (event.key !== 'Tab') return;
+
+                const focusable = Array.from(drawer.querySelectorAll('a[href], button:not(:disabled), [tabindex]:not([tabindex="-1"])'));
+                if (focusable.length === 0) {
+                    event.preventDefault();
+                    return;
+                }
+
+                const first = focusable[0];
+                const last = focusable[focusable.length - 1];
+                if (!drawer.contains(document.activeElement) || (event.shiftKey && document.activeElement === first)) {
+                    event.preventDefault();
+                    (event.shiftKey ? last : first).focus();
+                } else if (!event.shiftKey && document.activeElement === last) {
+                    event.preventDefault();
+                    first.focus();
+                }
+            });
 
             // Bascule clair / sombre instantanée, mémorisée et sans rechargement.
             const root = document.documentElement;

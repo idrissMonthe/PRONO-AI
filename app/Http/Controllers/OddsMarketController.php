@@ -15,19 +15,55 @@ class OddsMarketController extends Controller
     public function index(Request $request, OddsService $oddsService)
     {
         // 1. Paper bets ledger
-        $paperBets = PaperBet::with('match.homeTeam', 'match.awayTeam')->orderBy('placed_at_utc', 'desc')->get();
-
-        $totalBets = $paperBets->count();
-        $settled = $paperBets->whereIn('status', ['WON', 'LOST']);
-        $totalProfit = $settled->sum('virtual_profit');
-        $totalStaked = $settled->sum('stake_units');
+        $totalBets = PaperBet::count();
+        $settledTotals = PaperBet::whereIn('status', ['WON', 'LOST'])
+            ->selectRaw('SUM(virtual_profit) as total_profit, SUM(stake_units) as total_staked')
+            ->first();
+        $totalProfit = (float) (data_get($settledTotals, 'total_profit') ?? 0);
+        $totalStaked = (float) (data_get($settledTotals, 'total_staked') ?? 0);
         $yield = $totalStaked > 0 ? round(($totalProfit / $totalStaked) * 100, 2) : null;
-        $avgOdds = $paperBets->isEmpty() ? null : round($paperBets->avg('placed_odds'), 2);
-        $clvValues = $paperBets->pluck('clv')->filter(fn ($value) => $value !== null);
-        $avgClv = $clvValues->isEmpty() ? null : round($clvValues->avg(), 4);
+        $averageOdds = PaperBet::avg('placed_odds');
+        $avgOdds = $averageOdds !== null ? round((float) $averageOdds, 2) : null;
+        $averageClv = PaperBet::whereNotNull('clv')->avg('clv');
+        $avgClv = $averageClv !== null ? round((float) $averageClv, 4) : null;
+        $paperBets = PaperBet::with('match.homeTeam:id,short_name', 'match.awayTeam:id,short_name')
+            ->orderByDesc('placed_at_utc')
+            ->paginate(50)
+            ->withQueryString();
 
         // 2. Value Opportunities (CDC 25.6)
-        $upcoming = FootballMatch::with(['homeTeam', 'awayTeam', 'officialPrediction', 'oddsSnapshots.bookmaker'])
+        $marketId = Market::where('code', '1N2')->value('id');
+        $upcoming = FootballMatch::query()
+            ->select(['id', 'home_team_id', 'away_team_id', 'league_id', 'match_date_utc', 'status'])
+            ->with([
+                'homeTeam:id,name,short_name',
+                'awayTeam:id,name,short_name',
+                'league:id,name',
+                'officialPrediction' => function ($query): void {
+                    $query->select([
+                        'predictions.id',
+                        'predictions.match_id',
+                        'predictions.is_abstained',
+                        'predictions.prob_home',
+                        'predictions.prob_draw',
+                        'predictions.prob_away',
+                        'predictions.intervals_json',
+                    ]);
+                },
+                'oddsSnapshots' => function ($query) use ($marketId): void {
+                    $query->select([
+                        'id',
+                        'match_id',
+                        'bookmaker_id',
+                        'market_id',
+                        'selection',
+                        'decimal_odds',
+                        'snapshot_time_utc',
+                    ])
+                        ->where('market_id', $marketId)
+                        ->with('bookmaker:id,name');
+                },
+            ])
             ->whereIn('status', ['SCHEDULED', 'TIMED'])
             ->where('match_date_utc', '>=', now()->utc())
             ->orderBy('match_date_utc', 'asc')
@@ -35,7 +71,6 @@ class OddsMarketController extends Controller
 
         $valueOpportunities = [];
         $oddsMovements = [];
-        $marketId = Market::where('code', '1N2')->value('id');
         foreach ($upcoming as $match) {
             $pred = $match->officialPrediction;
             if (! $pred || $pred->is_abstained || ! $marketId) {
@@ -111,8 +146,12 @@ class OddsMarketController extends Controller
         // 3. Devigging Calculator Initial Values
         $calculatorResult = null;
         if ($request->filled('odds_home') && $request->filled('odds_draw') && $request->filled('odds_away')) {
-            $inputOdds = [(float)$request->odds_home, (float)$request->odds_draw, (float)$request->odds_away];
-            $method = $request->get('devig_method', 'shin');
+            $inputOdds = [
+                (float) $request->input('odds_home'),
+                (float) $request->input('odds_draw'),
+                (float) $request->input('odds_away'),
+            ];
+            $method = $request->input('devig_method', 'shin');
             $calculatorResult = $oddsService->removeMargin($inputOdds, $method);
         }
 
@@ -180,7 +219,7 @@ class OddsMarketController extends Controller
         ]);
 
         $match = FootballMatch::with('officialPrediction')->findOrFail($data['match_id']);
-        if (!in_array($match->status, ['SCHEDULED', 'TIMED'], true) || $match->match_date_utc->isPast()) {
+        if (!\in_array($match->status, ['SCHEDULED', 'TIMED'], true) || $match->match_date_utc->isPast()) {
             return redirect()->route('odds.index')->with('error', 'Un pronostic virtuel ne peut être créé que pour une rencontre à venir.');
         }
 

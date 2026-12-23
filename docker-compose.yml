@@ -131,6 +131,7 @@ services:
       - ./resources:/var/www/html/resources
       - ./routes:/var/www/html/routes
       - ./tests:/var/www/html/tests
+      - ./public/favicon.svg:/var/www/html/public/favicon.svg:ro
       - ./artisan:/var/www/html/artisan
       - ./composer.json:/var/www/html/composer.json
       - ./composer.lock:/var/www/html/composer.lock

@@ -1,5 +1,6 @@
 <!-- Modal Overlay d'Analyse Complète de Match (4 Onglets) -->
-<div id="match-modal-overlay" class="fixed inset-0 z-50 hidden overflow-y-auto bg-black/80 backdrop-blur-sm transition-opacity duration-200" aria-labelledby="modal-title" role="dialog" aria-modal="true">
+<div id="match-modal-overlay" class="fixed inset-0 z-50 hidden overflow-y-auto bg-black/80 backdrop-blur-sm transition-opacity duration-200" aria-hidden="true" aria-labelledby="modal-title" role="dialog" aria-modal="true">
+    <h2 id="modal-title" class="sr-only">Analyse du match</h2>
     <div class="flex min-h-screen items-center justify-center p-2 sm:p-4 md:p-6 text-center">
         <!-- Conteneur principal du modal -->
         <div id="match-modal-card" class="relative w-full max-w-4xl transform rounded-xl bg-canvas border border-line text-left shadow-2xl transition-[opacity,transform] overflow-hidden flex flex-col max-h-[92vh]">
@@ -22,7 +23,7 @@
                     <a id="modal-full-link" href="#" class="px-2.5 py-1 rounded bg-element hover:bg-line text-[11px] text-bronze mono transition-colors hidden sm:inline-block">
                         Plein écran ↗
                     </a>
-                    <button type="button" onclick="closeMatchModal()" class="rounded-lg p-1.5 text-ink-muted hover:text-ink hover:bg-element transition-colors cursor-pointer" aria-label="Fermer">
+                    <button id="modal-close-btn" type="button" onclick="closeMatchModal()" class="rounded-lg p-1.5 text-ink-muted hover:text-ink hover:bg-element transition-colors cursor-pointer" aria-label="Fermer">
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
                     </button>
                 </div>
@@ -68,16 +69,16 @@
             </div>
 
             <!-- Barre de Navigation des Onglets -->
-            <div class="px-5 bg-card border-b border-line flex items-center gap-1 sm:gap-3 overflow-x-auto shrink-0 text-xs font-semibold mono">
-                <button type="button" onclick="switchModalTab('pronostic')" id="tab-btn-pronostic" class="modal-tab-btn py-3 px-3 border-b-2 border-bronze text-bronze flex items-center gap-1.5 transition-colors cursor-pointer">
+            <div role="tablist" aria-label="Sections de l’analyse" class="px-5 bg-card border-b border-line flex items-center gap-1 sm:gap-3 overflow-x-auto shrink-0 text-xs font-semibold mono">
+                <button type="button" role="tab" aria-selected="true" aria-controls="modal-tab-content-pronostic" tabindex="0" onclick="switchModalTab('pronostic')" id="tab-btn-pronostic" class="modal-tab-btn py-3 px-3 border-b-2 border-bronze text-bronze flex items-center gap-1.5 transition-colors cursor-pointer">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path></svg>
                     <span>1. Pronostic</span>
                 </button>
-                <button type="button" onclick="switchModalTab('cotes')" id="tab-btn-cotes" class="modal-tab-btn py-3 px-3 border-b-2 border-transparent text-ink-muted hover:text-ink flex items-center gap-1.5 transition-colors cursor-pointer">
+                <button type="button" role="tab" aria-selected="false" aria-controls="modal-tab-content-cotes" tabindex="-1" onclick="switchModalTab('cotes')" id="tab-btn-cotes" class="modal-tab-btn py-3 px-3 border-b-2 border-transparent text-ink-muted hover:text-ink flex items-center gap-1.5 transition-colors cursor-pointer">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
                     <span>2. Cotes</span>
                 </button>
-                <button type="button" onclick="switchModalTab('forme')" id="tab-btn-forme" class="modal-tab-btn py-3 px-3 border-b-2 border-transparent text-ink-muted hover:text-ink flex items-center gap-1.5 transition-colors cursor-pointer">
+                <button type="button" role="tab" aria-selected="false" aria-controls="modal-tab-content-forme" tabindex="-1" onclick="switchModalTab('forme')" id="tab-btn-forme" class="modal-tab-btn py-3 px-3 border-b-2 border-transparent text-ink-muted hover:text-ink flex items-center gap-1.5 transition-colors cursor-pointer">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"></path></svg>
                     <span>3. Forme</span>
                 </button>
@@ -95,7 +96,7 @@
                 <!-- ───────────────────────────────────────────────────────── -->
                 <!-- ONGLET 1 : PRONOSTIC                                      -->
                 <!-- ───────────────────────────────────────────────────────── -->
-                <div id="modal-tab-content-pronostic" class="space-y-5">
+                <div id="modal-tab-content-pronostic" role="tabpanel" aria-labelledby="tab-btn-pronostic" tabindex="0" class="space-y-5">
                     <section id="modal-official-pick" class="hidden rounded-lg border border-bronze/50 bg-card-soft p-4" aria-live="polite">
                         <div class="flex flex-wrap items-center justify-between gap-2">
                             <div class="text-[11px] font-bold uppercase tracking-wider text-bronze mono">Pronostic officiel du modèle Python</div>
@@ -225,7 +226,7 @@
                 <!-- ───────────────────────────────────────────────────────── -->
                 <!-- ONGLET 3 : COTES RÉELLES & DÉVIGEAGE                      -->
                 <!-- ───────────────────────────────────────────────────────── -->
-                <div id="modal-tab-content-cotes" class="space-y-4 hidden">
+                <div id="modal-tab-content-cotes" role="tabpanel" aria-labelledby="tab-btn-cotes" tabindex="0" class="space-y-4 hidden">
                     <div class="p-4 rounded-lg bg-card border border-line space-y-3">
                         <div class="flex items-center justify-between pb-2.5 border-b border-line/60">
                             <div>
@@ -260,7 +261,7 @@
                 <!-- ───────────────────────────────────────────────────────── -->
                 <!-- ONGLET 4 : FORME & CONFRONTATIONS DIRECTES               -->
                 <!-- ───────────────────────────────────────────────────────── -->
-                <div id="modal-tab-content-forme" class="space-y-4 hidden">
+                <div id="modal-tab-content-forme" role="tabpanel" aria-labelledby="tab-btn-forme" tabindex="0" class="space-y-4 hidden">
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <!-- 5 Derniers Matchs Domicile -->
                         <div class="p-4 rounded-lg bg-card border border-line space-y-3">
@@ -306,6 +307,7 @@
 <script>
     let currentModalMatchId = null;
     let modalCloseTimer = null;
+    let modalReturnFocus = null;
 
     function openMatchModal(matchId) {
         currentModalMatchId = matchId;
@@ -316,7 +318,12 @@
         // Annule une fermeture encore en cours d'animation.
         clearTimeout(modalCloseTimer);
 
+        if (overlay.classList.contains('hidden')) {
+            modalReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        }
         overlay.classList.remove('hidden');
+        overlay.setAttribute('aria-hidden', 'false');
+        document.getElementById('modal-close-btn').focus();
         // Deux frames : l'état de départ (opacité 0) est peint avant le fondu.
         requestAnimationFrame(() => requestAnimationFrame(() => overlay.classList.add('is-open')));
         document.body.style.overflow = 'hidden';
@@ -346,22 +353,63 @@
         });
     }
 
+    document.querySelectorAll('.modal-tab-btn').forEach((button, index, buttons) => {
+        button.addEventListener('keydown', function(event) {
+            if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+
+            event.preventDefault();
+            const direction = event.key === 'ArrowRight' ? 1 : -1;
+            const nextIndex = (index + direction + buttons.length) % buttons.length;
+            const nextButton = buttons[nextIndex];
+            switchModalTab(nextButton.id.replace('tab-btn-', ''));
+            nextButton.focus();
+        });
+    });
+
     function closeMatchModal() {
         const overlay = document.getElementById('match-modal-overlay');
         if (!overlay || overlay.classList.contains('hidden')) return;
 
         // Fondu de fermeture, puis masquage (masquer tout de suite couperait l'animation).
         overlay.classList.remove('is-open');
+        overlay.setAttribute('aria-hidden', 'true');
         document.body.style.overflow = '';
         currentModalMatchId = null;
+        if (modalReturnFocus?.isConnected) {
+            modalReturnFocus.focus();
+        }
+        modalReturnFocus = null;
         clearTimeout(modalCloseTimer);
         modalCloseTimer = setTimeout(() => overlay.classList.add('hidden'), 220);
     }
 
-    // Fermeture avec la touche Échap
     document.addEventListener('keydown', function(e) {
+        const overlay = document.getElementById('match-modal-overlay');
+        if (!overlay || overlay.classList.contains('hidden') || overlay.getAttribute('aria-hidden') === 'true') return;
+
         if (e.key === 'Escape') {
+            e.preventDefault();
             closeMatchModal();
+            return;
+        }
+
+        if (e.key !== 'Tab') return;
+
+        const focusable = Array.from(overlay.querySelectorAll('a[href], button:not(:disabled), [tabindex]:not([tabindex="-1"])'))
+            .filter(element => element.getClientRects().length > 0);
+        if (focusable.length === 0) {
+            e.preventDefault();
+            return;
+        }
+
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (!overlay.contains(document.activeElement) || (e.shiftKey && document.activeElement === first)) {
+            e.preventDefault();
+            (e.shiftKey ? last : first).focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+            e.preventDefault();
+            first.focus();
         }
     });
 
@@ -378,6 +426,8 @@
             const btn = document.getElementById(`tab-btn-${t}`);
             const content = document.getElementById(`modal-tab-content-${t}`);
             if (btn && content) {
+                btn.setAttribute('aria-selected', t === tabName ? 'true' : 'false');
+                btn.tabIndex = t === tabName ? 0 : -1;
                 if (t === tabName) {
                     btn.classList.add('border-bronze', 'text-bronze');
                     btn.classList.remove('border-transparent', 'text-ink-muted');
@@ -446,6 +496,7 @@
         document.getElementById('modal-full-link').href = `/matches/${info.id}`;
 
         // Noms & Buts attendus
+        document.getElementById('modal-title').innerText = `${info.home_team} contre ${info.away_team}`;
         document.getElementById('modal-home-name').innerText = info.home_team;
         document.getElementById('modal-away-name').innerText = info.away_team;
         document.getElementById('card-label-home').innerText = '1 · ' + info.home_short;

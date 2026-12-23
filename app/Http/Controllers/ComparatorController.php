@@ -13,8 +13,8 @@ class ComparatorController extends Controller
     {
         $teams = Team::with('ratings')->orderBy('name', 'asc')->get();
 
-        $teamAId = $request->get('team_a', $teams->first()?->id);
-        $teamBId = $request->get('team_b', $teams->skip(1)->first()?->id);
+        $teamAId = $request->input('team_a', $teams->first()?->id);
+        $teamBId = $request->input('team_b', $teams->skip(1)->first()?->id);
 
         $teamA = Team::with('ratings')->find($teamAId);
         $teamB = Team::with('ratings')->find($teamBId);
@@ -27,13 +27,14 @@ class ComparatorController extends Controller
                     'match_id' => 'hypothetical_sim',
                     'home_team' => $teamA->name,
                     'away_team' => $teamB->name,
-                    'is_neutral_ground' => (bool)$request->get('is_neutral', false),
+                    'is_neutral_ground' => (bool) $request->input('is_neutral', false),
                     'quality_score' => 95.0,
                 ]);
-            } catch (\Throwable $exception) {
+            } catch (\RuntimeException $exception) {
                 // Le comparateur doit rester consultable même lorsque le
                 // service de prédiction est momentanément indisponible.
-                $simulationError = $exception->getMessage();
+                report($exception);
+                $simulationError = 'Le service de prédiction est indisponible. Réessayez plus tard.';
             }
         }
 

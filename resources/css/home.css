@@ -11,7 +11,7 @@ body.matchday {
     --hm-paper-2: #E9E2D3;
     --hm-ink: #14251D;
     --hm-ink-soft: #4F6055;
-    --hm-ink-faint: #77857B;
+    --hm-ink-faint: #4D5C51;
     --hm-rule: #C8BFAE;
     --hm-rule-soft: #DAD2C3;
     --hm-forest: #132B21;
@@ -42,7 +42,7 @@ html.dark body.matchday {
     --hm-paper-2: #16241C;
     --hm-ink: #F0EADB;
     --hm-ink-soft: #A9B5AA;
-    --hm-ink-faint: #7E8D82;
+    --hm-ink-faint: #8A9B8E;
     --hm-rule: #2C3B32;
     --hm-rule-soft: #223028;
     --hm-forest: #0A130F;
@@ -743,8 +743,23 @@ body.matchday .hm-fixture {
     align-items: start;
     padding: 15px 0 14px;
     border-bottom: 1px solid var(--hm-rule);
-    cursor: pointer;
     transition: border-color .16s ease;
+}
+
+body.matchday .hm-fixture-link {
+    display: block;
+    color: inherit;
+    text-decoration: none;
+}
+
+body.matchday .hm-fixture-link:focus-visible,
+body.matchday .hm-watch-item-link:focus-visible {
+    outline: 2px solid var(--hm-brick-ink);
+    outline-offset: 3px;
+}
+
+body.matchday .hm-fixture-when .hm-fixture-link {
+    min-width: 0;
 }
 
 body.matchday .hm-fixture--plain {
@@ -1406,7 +1421,12 @@ body.matchday .hm-watch-head p {
 body.matchday .hm-watch-item {
     padding: 15px 0 16px;
     border-top: 1px solid var(--hm-rule);
-    cursor: pointer;
+}
+
+body.matchday .hm-watch-item-link {
+    display: block;
+    color: inherit;
+    text-decoration: none;
 }
 
 body.matchday .hm-watch-item:hover .hm-watch-teams strong {
@@ -2182,6 +2202,13 @@ body.matchday #back-to-top:hover {
     body.matchday .hm-fixture-when {
         grid-column: 1;
         grid-row: 1;
+        display: flex;
+        align-items: baseline;
+        gap: 10px;
+        min-width: 0;
+    }
+
+    body.matchday .hm-fixture-when .hm-fixture-link {
         display: flex;
         align-items: baseline;
         gap: 10px;

@@ -4,7 +4,7 @@
             <div class="st-masthead-copy">
                 <p class="hm-kicker">Réglages · Centre de diagnostic</p>
                 <h1>Réglages <span class="st-serif">état des services et préférences.</span></h1>
-                <p class="st-deck">Vérifie l’intégrité des analyses, l’état des fournisseurs de données et les seuils du modèle.</p>
+                <p class="st-deck">Vérifiez l’intégrité des analyses, l’état des fournisseurs de données et les seuils du modèle.</p>
             </div>
             <div class="st-masthead-actions">
                 <form method="POST" action="{{ route('settings.verify-ledger') }}">

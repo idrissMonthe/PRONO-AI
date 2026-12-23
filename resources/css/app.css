@@ -28,16 +28,16 @@
     --color-line-soft: #DCD6C8;
     --color-line-strong: #B7C2B8;
     --color-ink: #1E2621;
-    --color-ink-muted: #5E6C63;
-    --color-ink-faint: #7A877E;
-    --color-bronze: #8B6930;
-    --color-bronze-soft: #A8813F;
-    --color-bronze-deep: #8F6E33;
-    --color-success: #2E6E51;
-    --color-danger: #A6453C;
-    --color-cyan: #0D8C95;
-    --color-cyan-bright: #5CBEC4;
-    --color-on-cyan: #04292C;
+    --color-ink-muted: #4C5A50;
+    --color-ink-faint: #4D5C51;
+    --color-bronze: #73521F;
+    --color-bronze-soft: #77571F;
+    --color-bronze-deep: #67491B;
+    --color-success: #286044;
+    --color-danger: #933A31;
+    --color-cyan: #00656B;
+    --color-cyan-bright: #00777D;
+    --color-on-cyan: #FFFFFF;
 
     --font-sans: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
@@ -56,7 +56,7 @@ html.dark {
     --color-line-strong: #3B463D;
     --color-ink: #EFEFE7;
     --color-ink-muted: #A2ACA3;
-    --color-ink-faint: #7C877E;
+    --color-ink-faint: #9AA69C;
     --color-bronze: #C3A16A;
     --color-bronze-soft: #D6B87F;
     --color-bronze-deep: #A88449;

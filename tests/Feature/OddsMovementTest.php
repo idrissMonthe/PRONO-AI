@@ -40,6 +40,10 @@ class OddsMovementTest extends TestCase
         $response->assertOk()
             ->assertSee('Évolution du marché sans marge')
             ->assertSee('Écart modèle / marché')
+            ->assertSee('for="odds_home"', false)
+            ->assertSee('for="odds_draw"', false)
+            ->assertSee('for="odds_away"', false)
+            ->assertSee('for="devig_method"', false)
             ->assertViewHas('oddsMovements', function (array $movements) use ($match): bool {
                 $homeMovement = collect($movements)->first(fn (array $movement): bool => $movement['match']->id === $match->id
                     && $movement['selection_code'] === 'HOME');
