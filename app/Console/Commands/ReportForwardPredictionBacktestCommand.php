@@ -2,10 +2,10 @@
 
 namespace App\Console\Commands;
 
-use App\Models\PredictionSnapshot;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Compare les probabilités réellement figées avant le coup d'envoi aux cotes
@@ -37,38 +37,56 @@ class ReportForwardPredictionBacktestCommand extends Command
         }
 
         $maxAgeHours = max(1, min(720, (int) $this->option('max-age-hours')));
-        $snapshots = PredictionSnapshot::query()
-            ->where('category', 'published')
-            ->where('published_at_utc', '>=', $fromUtc)
-            ->whereHas('match', function ($query) use ($fromUtc): void {
-                $query->where('status', 'FINISHED')
-                    ->whereNotNull('home_score')
-                    ->whereNotNull('away_score')
-                    ->where('match_date_utc', '>=', $fromUtc)
-                    ->whereColumn('prediction_snapshots.published_at_utc', '<', 'matches.match_date_utc');
-            })
-            ->with(['match.league', 'prediction.featureSnapshot'])
-            ->orderByDesc('published_at_utc')
-            ->get();
+
+        // Requête allégée : les gros JSON de variables sont lus un par un pour
+        // la seule dernière publication retenue par match. Charger toutes les
+        // relations d'un coup dépassait la mémoire du conteneur.
+        $rows = DB::table('prediction_snapshots as ps')
+            ->join('matches as m', 'm.id', '=', 'ps.match_id')
+            ->leftJoin('leagues as l', 'l.id', '=', 'm.league_id')
+            ->where('ps.category', 'published')
+            ->where('ps.published_at_utc', '>=', $fromUtc->toDateTimeString())
+            ->where('m.status', 'FINISHED')
+            ->whereNotNull('m.home_score')
+            ->whereNotNull('m.away_score')
+            ->where('m.match_date_utc', '>=', $fromUtc->toDateTimeString())
+            ->whereColumn('ps.published_at_utc', '<', 'm.match_date_utc')
+            ->orderByDesc('ps.published_at_utc')
+            ->orderByDesc('ps.id')
+            ->get([
+                'ps.match_id', 'ps.prediction_id', 'ps.published_at_utc', 'ps.model_version',
+                'm.match_date_utc', 'm.home_score', 'm.away_score', 'l.code as competition',
+            ]);
 
         $latestByMatch = [];
         $rejected = ['late_or_stale_forecast' => 0, 'missing_frozen_vectors' => 0, 'invalid_odds_timestamps' => 0];
 
-        foreach ($snapshots as $snapshot) {
-            $match = $snapshot->match;
-            $prediction = $snapshot->prediction;
-            $kickoff = $match?->match_date_utc;
-            $publishedAt = $snapshot->published_at_utc;
+        foreach ($rows as $row) {
+            $matchId = (int) $row->match_id;
+            $kickoff = CarbonImmutable::parse($row->match_date_utc, 'UTC');
+            $publishedAt = CarbonImmutable::parse($row->published_at_utc, 'UTC');
 
-            if (! $match || ! $prediction || ! $kickoff || ! $publishedAt
-                || $kickoff->getTimestamp() <= $publishedAt->getTimestamp()
+            if ($kickoff->getTimestamp() <= $publishedAt->getTimestamp()
                 || ($kickoff->getTimestamp() - $publishedAt->getTimestamp()) > ($maxAgeHours * 3600)) {
                 $rejected['late_or_stale_forecast']++;
 
                 continue;
             }
 
-            $features = (array) ($prediction->featureSnapshot?->variables ?? []);
+            // La requête est triée du plus récent au plus ancien : conserver la
+            // première publication admissible évite les doublons par match.
+            if (isset($latestByMatch[$matchId])) {
+                continue;
+            }
+
+            $rawVariables = $row->prediction_id
+                ? DB::table('feature_snapshots')->where('prediction_id', $row->prediction_id)->value('variables')
+                : null;
+            $features = is_string($rawVariables) ? json_decode($rawVariables, true) : null;
+            if (! is_array($features)) {
+                $features = [];
+            }
+
             $model = $this->probabilityVector($features['model_probabilities'] ?? null);
             $market = $this->probabilityVector($features['market_probabilities'] ?? null);
             if ($model === null || $market === null) {
@@ -83,24 +101,18 @@ class ReportForwardPredictionBacktestCommand extends Command
                 continue;
             }
 
-            // La requête est triée du plus récent au plus ancien : conserver la
-            // première publication admissible évite les doublons par match.
-            if (isset($latestByMatch[$match->id])) {
-                continue;
-            }
-
             $actual = match (true) {
-                (int) $match->home_score > (int) $match->away_score => 0,
-                (int) $match->home_score === (int) $match->away_score => 1,
+                (int) $row->home_score > (int) $row->away_score => 0,
+                (int) $row->home_score === (int) $row->away_score => 1,
                 default => 2,
             };
 
-            $latestByMatch[$match->id] = [
-                'competition' => $match->league?->code ?? 'unknown',
+            $latestByMatch[$matchId] = [
+                'competition' => $row->competition !== null ? (string) $row->competition : 'unknown',
                 'actual' => $actual,
                 'model' => $model,
                 'market' => $market,
-                'model_version' => $snapshot->model_version ?? 'unknown',
+                'model_version' => $row->model_version ?? 'unknown',
             ];
         }
 

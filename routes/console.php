@@ -29,6 +29,7 @@ use App\Console\Commands\UpdateOddsMovementCommand;
 use App\Console\Commands\RecalculateQualityCommand;
 use App\Console\Commands\OddsSampleCommand;
 use App\Console\Commands\ReportForwardPredictionBacktestCommand;
+use App\Console\Commands\ReportClvCommand;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
@@ -159,8 +160,11 @@ $task(Schedule::command(SyncOddsCommand::class, [
 
 // Bzzoiro (optionnel) : cotes consensus gratuites quand BZZOIRO_API_KEY est
 // renseignée. Sans clé, la tâche et la commande ne font aucun appel.
+// Quatre passages par jour accumulent plusieurs relevés par match (ouverture,
+// intermédiaire, clôture) ; environ 100 requêtes par passage, sous la limite
+// de 7 500 requêtes/jour de la clé gratuite.
 $task(Schedule::command(SyncBzzoiroOddsCommand::class)
-    ->dailyAt('12:10')
+    ->cron('10 0,6,12,18 * * *')
     ->timezone('Africa/Douala')
     ->when(fn (): bool => (bool) config('services.bzzoiro.enabled', true)
         && filled((string) config('services.bzzoiro.api_key')))
@@ -455,6 +459,14 @@ $task(Schedule::command(ReportForwardPredictionBacktestCommand::class)
     ->timezone('Africa/Douala')
     ->withoutOverlapping())
     ->appendOutputTo(storage_path('logs/oracle-forward-backtest.log'));
+
+// Suivi CLV : compare les probabilités figées avant le coup d'envoi et la
+// sélection publiée à la ligne de clôture 1N2. Aucune donnée modifiée.
+$task(Schedule::command(ReportClvCommand::class)
+    ->dailyAt('00:30')
+    ->timezone('Africa/Douala')
+    ->withoutOverlapping())
+    ->appendOutputTo(storage_path('logs/oracle-clv.log'));
 
 $task(Schedule::command(GeneratePredictionsCommand::class)
     ->everyFifteenMinutes()

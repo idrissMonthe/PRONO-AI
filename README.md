@@ -1340,6 +1340,45 @@ import réel simulé, dry-run sans écriture, match sans cotes laissé vide).
 - Décision : **non retenu**, rien d'importé en base ni de branché dans le
   moteur. Rapport : `docs/backtests/english-history.md`.
 
+### Collecte des cotes et suivi CLV (23/12/2026)
+
+- **Collecte pré-match** : `oracle:sync-bzzoiro-odds` passe d'un à quatre passages
+  par jour (00:10, 06:10, 12:10 et 18:10, Africa/Douala) pour accumuler plusieurs
+  relevés par match (ouverture, intermédiaire, clôture). Le quota gratuit Bzzoiro
+  (7 500 requêtes/jour) n'est pas dépassé. The Odds API n'a plus de crédits
+  aujourd'hui (réponse 401 `OUT_OF_USAGE_CREDIT`) ; `football-data-uk` continue
+  ses deux passages quotidiens.
+- Premier import Bzzoiro réel du 23/12/2026 : 4 368 snapshots, dont 71 matchs à
+  venir avec un 1N2 pré-match. `oracle:odds-sample` mesure l'échantillon terminé :
+  **517 matchs** avec série 1N2 complète avant le coup d'envoi (2026-11 : 161 ;
+  2026-12 : 356). La cible de 500 est atteinte ; la prochaine mesure du poids par
+  compétition attendra une accumulation supplémentaire (nouvel export
+  `oracle:export-xg-dataset --market-odds=prematch`, puis
+  `backtest_market_weight_by_competition.py`).
+- **CLV** : nouvelle commande `oracle:report-clv --from=2026-12-12`, planifiée
+  chaque jour à 00:30 WAT (`oracle-clv.log`, rapport
+  `storage/app/backtest/clv-report.json`). Pour chaque match terminé, elle prend
+  la dernière publication officielle avant le coup d'envoi et la ligne de
+  clôture 1N2 (série complète, même bookmaker et même horodatage, au plus tard au
+  coup d'envoi, marge retirée proportionnelle). Elle mesure l'écart moyen
+  modèle − clôture, la log loss des deux, la marge de clôture et le CLV de la
+  sélection publiée quand elle porte sur le 1N2 : CLV brut
+  `ln(cote à la publication / cote brute de clôture)` et CLV juste
+  `ln(cote à la publication / cote juste de clôture)`, comme les paris virtuels.
+- Résultat du 23/12/2026 (depuis le 12/12) : 257 matchs évalués, 24 sans ligne de
+  clôture. Écart moyen modèle − clôture : domicile −0,0007, nul +0,0071,
+  extérieur −0,0064. Log loss modèle 0,9562 contre 0,9477 pour la clôture
+  (Δ +0,0085 : le modèle fait légèrement moins bien que la ligne finale).
+  15 pronostics publiés portent sur le 1N2 ; 13 ont une cote à la publication :
+  CLV brut moyen +0,0087 (1 positif sur 13), CLV juste moyen −0,0600 pour une
+  marge moyenne de clôture de 6,83 %. Même lecture que le backtest : aucun
+  avantage mesurable sur le marché.
+- `oracle:report-forward-backtest` ne sature plus la mémoire : il ne charge plus
+  les JSON de variables de tous les snapshots, seulement ceux de la dernière
+  publication retenue par match. Rapport du 23/12/2026 : 236 matchs, log loss
+  modèle 0,9513 contre 0,9429 pour le marché.
+- Test : `tests/Feature/ReportClvCommandTest.php` (1 test, 17 assertions).
+
 ## Direction visuelle « Carnet de match » (déc. 2026)
 
 - Pages d’accueil (`dashboard`), Matchs (`matches.index`), Résultats (`results`), Montante (`montante.index`), Créer un coupon (`coupon-builder.index`), Mon coupon (`coupon.index`) et Réglages (`settings.index`) partagent le même cadre : en-tête et navigation vert forêt, papier chaud, typographie Archivo pour les titres et chiffres, Newsreader pour les textes. Les variables et le cadre commun sont dans `resources/css/home.css` (actifs via `body.matchday`).
